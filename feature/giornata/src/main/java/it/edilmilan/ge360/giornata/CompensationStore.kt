@@ -4,7 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -28,7 +28,7 @@ data class CompensationInvoiceLinkV1(
 }
 
 class CompensationStore(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, DATABASE, null, VERSION) {
+    PreservingSQLiteOpenHelper(context, DATABASE, VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE agreements(
@@ -71,7 +71,7 @@ class CompensationStore(context: Context) :
         db.execSQL("CREATE INDEX idx_comp_invoice_accrual ON invoice_links(accrual_id)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         // The first schema has no legacy data to migrate. Future versions must be additive.
         require(newVersion == VERSION && oldVersion == VERSION) {
             "Unsupported compensation database migration; original data must be preserved"

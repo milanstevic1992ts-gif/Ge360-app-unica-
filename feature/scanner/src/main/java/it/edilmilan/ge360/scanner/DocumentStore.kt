@@ -4,7 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -39,7 +39,7 @@ data class ScannerDocument(
     }
 }
 
-class DocumentStore(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
+class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
     private val appContext = context.applicationContext
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -74,7 +74,7 @@ class DocumentStore(context: Context) : SQLiteOpenHelper(context.applicationCont
         db.execSQL("CREATE INDEX idx_scanner_supplier ON $TABLE(supplier)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE $TABLE ADD COLUMN tool_name TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE $TABLE ADD COLUMN tool_type TEXT NOT NULL DEFAULT ''")

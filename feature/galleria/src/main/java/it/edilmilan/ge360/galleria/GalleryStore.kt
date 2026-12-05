@@ -4,7 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -51,7 +51,7 @@ data class GallerySummary(
     val drivePending: Int
 )
 
-class GalleryStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+class GalleryStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE gallery_photos(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -78,7 +78,6 @@ class GalleryStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
         db.execSQL("CREATE INDEX idx_gallery_hash ON gallery_photos(sha256)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
     fun list(jobsiteId: String = "", phase: String = "TUTTE", query: String = "", favoritesOnly: Boolean = false): List<GalleryPhoto> {
         val where = mutableListOf<String>()

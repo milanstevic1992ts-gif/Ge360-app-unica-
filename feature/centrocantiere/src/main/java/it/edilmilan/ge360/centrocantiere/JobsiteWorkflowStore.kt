@@ -4,7 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.preventivi.EstimateRecord
 import org.json.JSONArray
@@ -100,7 +100,7 @@ object LearningStatuses {
     const val DISMISSED = "IGNORATA"
 }
 
-class JobsiteWorkflowStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -170,7 +170,7 @@ class JobsiteWorkflowStore(context: Context) : SQLiteOpenHelper(context, DB_NAME
         createTaskPlanTable(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createTaskPlanTable(db)
     }
 

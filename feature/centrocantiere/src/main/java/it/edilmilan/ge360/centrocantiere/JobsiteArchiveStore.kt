@@ -4,7 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -62,7 +62,7 @@ object JobsiteMemoPriorities {
     val ALL = listOf(NORMAL, IMPORTANT, URGENT)
 }
 
-class JobsiteArchiveStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+class JobsiteArchiveStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE $FILES(
@@ -99,7 +99,6 @@ class JobsiteArchiveStore(context: Context) : SQLiteOpenHelper(context, DB_NAME,
         db.execSQL("CREATE INDEX idx_memo_job ON $MEMOS(jobsite_id, type, pinned DESC, updated_at DESC)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
     fun files(jobsiteId: String, category: String = ""): List<JobsiteArchiveFile> {
         if (jobsiteId.isBlank()) return emptyList()

@@ -4,7 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -90,7 +90,7 @@ data class JobResourceSummary(
     val openTasks: Int
 )
 
-class ToolsStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+class ToolsStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
     private val appContext = context.applicationContext
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -160,7 +160,6 @@ class ToolsStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB
         seedCatalog(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
     fun catalog(query: String = "", kind: ResourceKind? = null): List<CatalogResource> {
         val where = mutableListOf("active=1")

@@ -3,7 +3,7 @@ package it.edilmilan.ge360.attrezzi
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -230,7 +230,7 @@ object MaterialCalculationEngine {
     }
 }
 
-class MaterialCalculationStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+class MaterialCalculationStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE calculations(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -248,7 +248,6 @@ class MaterialCalculationStore(context: Context) : SQLiteOpenHelper(context, DB_
         db.execSQL("CREATE INDEX idx_material_calculations_job ON calculations(jobsite_id, created_at DESC)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
     fun save(record: MaterialCalculationRecord): Long {
         if (record.ge360Id.isBlank()) record.ge360Id = UUID.randomUUID().toString()
