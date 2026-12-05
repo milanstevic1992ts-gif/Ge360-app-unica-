@@ -36,18 +36,24 @@ data class BackupFileInfo(
 class BackupArchive(private val context: Context) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun backupDir(): File {
-        val base = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir
-        return File(base, "GE360/Backups").apply { mkdirs() }
+    // New working archives always live in private app storage, including
+    // local-only ZIPs created before the operator configures a passphrase.
+    fun backupDir(): File = File(context.filesDir, "GE360/Backups").apply {
+        check(isDirectory || mkdirs()) { "Archivio privato non disponibile" }
     }
+
+    private fun legacyBackupDir(): File? =
+        context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)?.let { File(it, "GE360/Backups") }
 
     private fun isGe360Archive(file: File) = file.isFile &&
         (file.name.endsWith(".ge360.zip") || file.name.endsWith(".ge360.enc"))
 
     fun latestLocal(): File? = localBackups().firstOrNull()
 
-    fun localBackups(): List<File> = backupDir().listFiles()?.filter(::isGe360Archive)
-        ?.sortedByDescending { it.lastModified() }.orEmpty()
+    fun localBackups(): List<File> = listOfNotNull(backupDir(), legacyBackupDir())
+        .distinctBy { it.absolutePath }
+        .flatMap { it.listFiles()?.filter(::isGe360Archive).orEmpty() }
+        .sortedByDescending { it.lastModified() }
 
     fun encryptionEnabled(): Boolean = BackupPassphraseStoreV8(context).isEnabled()
 
@@ -168,7 +174,9 @@ class BackupArchive(private val context: Context) {
             val info = if (secured) {
                 val encrypted = requireNotNull(encryptedStage)
                 EncryptedBackupV8.encrypt(stage, encrypted, requireNotNull(secret))
-                check(EncryptedBackupV8.isEncrypted(encrypted)) { "Archivio cifrato non valido" }
+                check(EncryptedBackupV8.authenticatedSha256(encrypted, requireNotNull(secret)) == zipInfo.sha256) {
+                    "Verifica autenticata del backup cifrato fallita"
+                }
                 check(encrypted.renameTo(target)) {
                     "Impossibile pubblicare il backup cifrato completo"
                 }
@@ -313,10 +321,17 @@ class BackupArchive(private val context: Context) {
     }
 
     private fun copyToSafRoot(rootUri: Uri, file: File): Uri {
-        // Once protection is enabled never push an old cleartext ZIP to
-        // persistent/Drive storage accidentally through a manual copy action.
-        if (encryptionEnabled()) require(file.name.endsWith(".ge360.enc")) {
-            "Questo ZIP storico non è cifrato. Crea un nuovo backup V8 prima di copiarlo."
+        // No plaintext backup exports, regardless of activation state.
+        // Verify the actual authenticated envelope, not the extension alone.
+        check(encryptionEnabled()) { "Attiva la cifratura prima di copiare backup fuori da GE360" }
+        require(file.name.endsWith(".ge360.enc") && EncryptedBackupV8.isEncrypted(file)) {
+            "Archivio non cifrato: crea un nuovo backup protetto prima di copiarlo"
+        }
+        val secret = BackupPassphraseStoreV8(context).readForBackup()
+        try {
+            EncryptedBackupV8.authenticatedSha256(file, secret)
+        } finally {
+            secret.fill('\u0000')
         }
         val root = DocumentFile.fromTreeUri(context, rootUri) ?: error("Cartella backup non accessibile")
         val folder = root.findFile("GE360 BACKUP")?.takeIf { it.isDirectory }
@@ -324,8 +339,7 @@ class BackupArchive(private val context: Context) {
         require(folder.findFile(file.name) == null) {
             "Backup già esistente: non sovrascrivere una copia precedente"
         }
-        val mime = if (file.name.endsWith(".ge360.enc"))
-            "application/octet-stream" else "application/zip"
+        val mime = "application/octet-stream"
         val target = folder.createFile(mime, file.name) ?: error("Impossibile creare backup")
         try {
             context.contentResolver.openOutputStream(target.uri, "w").use { output ->

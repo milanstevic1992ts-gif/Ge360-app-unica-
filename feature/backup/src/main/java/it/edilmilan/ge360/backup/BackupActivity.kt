@@ -35,6 +35,7 @@ class BackupActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         coordinator = BackupCoordinator(this)
         if (RestoreRecoveryState.hasPending(this)) {
             showRecoveryScreen()
@@ -66,7 +67,7 @@ class BackupActivity : AppCompatActivity() {
             AlertDialog.Builder(this).setTitle("Recupero con password").setView(input)
                 .setNegativeButton("Annulla", null)
                 .setPositiveButton("Recupera") { _, _ ->
-                    val password = input.text.toString().toCharArray()
+                    val password = readSecret(input)
                     input.text.clear()
                     performRecovery(password)
                 }.show()
@@ -150,7 +151,7 @@ class BackupActivity : AppCompatActivity() {
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(list)
         root.addView(TextView(this).apply {
-            text = "Cifratura V8: dopo l'attivazione, i NUOVI backup vengono protetti con password (AES-256-GCM). Salva la password fuori dal telefono: senza di essa non potrai recuperare i dati su un altro dispositivo. I vecchi ZIP non vengono cifrati automaticamente e vanno custoditi separatamente. La copia interna può sparire disinstallando l'app."
+            text = "Sicurezza backup: senza password GE360 crea solo copie locali private. Per copiare su telefono o Drive è obbligatorio un backup cifrato (AES-256-GCM). Custodisci la password fuori dal telefono. I vecchi ZIP non vengono cifrati automaticamente; proteggi anche le copie esterne già esistenti. La copia interna può sparire disinstallando l'app."
             textSize = 11f; setPadding(dp(2), dp(14), dp(2), 0)
         })
         return scroll
@@ -160,7 +161,13 @@ class BackupActivity : AppCompatActivity() {
         this.hint = hint
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         isSingleLine = true
+        isSaveEnabled = false
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
     }
+
+    private fun readSecret(input: EditText): CharArray =
+        CharArray(input.text.length) { index -> input.text[index] }
 
     /** One deliberate opt-in; existing .ge360.zip files are never rewritten. */
     private fun activateEncryption() {
@@ -188,18 +195,34 @@ class BackupActivity : AppCompatActivity() {
             .setView(layout)
             .setNegativeButton("Annulla", null)
             .setPositiveButton("ATTIVA", null).create()
+        dialog.setOnDismissListener { first.text.clear(); repeated.text.clear() }
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val password = first.text.toString().toCharArray()
-                val repeat = repeated.text.toString().toCharArray()
+                val password = readSecret(first)
+                val repeat = readSecret(repeated)
                 try {
                     require(password.contentEquals(repeat)) { "Le due password non coincidono" }
-                    coordinator.archive.enableEncryption(password)
-                    first.text.clear()
-                    repeated.text.clear()
+                    val workerSecret = password.copyOf()
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
                     dialog.dismiss()
-                    toast("Cifratura attiva per nuovi backup. Conserva la password!")
-                    refresh()
+                    status.text = "Configurazione protezione backup…"
+                    thread(name = "ge360-enable-encryption") {
+                        val result = try {
+                            runCatching { coordinator.archive.enableEncryption(workerSecret) }
+                        } finally {
+                            workerSecret.fill('\u0000')
+                        }
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            result.onSuccess {
+                                toast("Cifratura attiva per nuovi backup. Conserva la password!")
+                                refresh()
+                            }.onFailure {
+                                status.text = "Attivazione non confermata: " + (it.message ?: "Errore")
+                                toast(status.text.toString())
+                            }
+                        }
+                    }
                 } catch (error: Exception) {
                     toast(error.message ?: "Impossibile attivare la cifratura")
                 } finally {
@@ -244,7 +267,7 @@ class BackupActivity : AppCompatActivity() {
             .setView(layout)
             .setNegativeButton("Annulla", null)
             .setPositiveButton("VERIFICA E RIPARA") { _, _ ->
-                val password = input.text.toString().toCharArray()
+                val password = readSecret(input)
                 input.text.clear()
                 if (password.isEmpty()) {
                     toast("Password richiesta")
@@ -400,7 +423,7 @@ class BackupActivity : AppCompatActivity() {
             .setView(box)
             .setNegativeButton("Annulla", null)
             .setPositiveButton("CONTINUA") { _, _ ->
-                val password = passwordInput.text.toString().toCharArray()
+                val password = readSecret(passwordInput)
                 passwordInput.text.clear()
                 if (password.isEmpty()) {
                     password.fill('\u0000')
@@ -468,7 +491,8 @@ class BackupActivity : AppCompatActivity() {
         val latest = a.latestLocal()
         status.text = buildString {
             append("Cifratura nuovi backup: ")
-            append(if (a.encryptionEnabled()) "ATTIVA (password richiesta per restore)" else "NON ATTIVA")
+            append(if (a.encryptionEnabled()) "ATTIVA (password richiesta per restore)" else "NON ATTIVA — esportazioni bloccate")
+            if (!a.encryptionEnabled()) append("\nAttiva la password per ottenere copie recuperabili fuori dal dispositivo.")
             append("\nCopia di lavoro: ")
             append(if (latest == null) "nessun backup" else "${latest.name} · ${human(latest.length())}")
             append("\nBackup telefono persistente: ")
