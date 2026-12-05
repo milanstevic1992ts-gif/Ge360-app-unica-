@@ -4,7 +4,9 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.atomicWrite
+import it.edilmilan.ge360.core.common.db.requireSingleUpdate
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -84,7 +86,7 @@ data class JobsiteMilestone(
     }
 }
 
-class JobsiteStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+class JobsiteStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -113,7 +115,7 @@ class JobsiteStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
         createProgressHistoryTable(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createControlTables(db)
         if (oldVersion < 3) createProgressHistoryTable(db)
     }
@@ -198,15 +200,17 @@ class JobsiteStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
         return result
     }
 
-    fun save(record: JobsiteRecord): Long {
+    fun save(record: JobsiteRecord): Long = writableDatabase.atomicWrite {
         val now = System.currentTimeMillis()
         if (record.ge360Id.isBlank()) record.ge360Id = UUID.randomUUID().toString()
         if (record.code.isBlank()) record.code = nextCode()
         if (record.createdAt <= 0) record.createdAt = now
         record.updatedAt = now
         val values = toValues(record)
-        return if (record.id > 0) {
-            writableDatabase.update(TABLE, values, "id=?", arrayOf(record.id.toString()))
+        if (record.id > 0) {
+            val previous = get(record.id) ?: error("Cantiere non più presente")
+            require(previous.ge360Id == record.ge360Id) { "UUID cantiere non modificabile" }
+            requireSingleUpdate(writableDatabase.update(TABLE, values, "id=?", arrayOf(record.id.toString())))
             record.id
         } else {
             writableDatabase.insertOrThrow(TABLE, null, values).also { record.id = it }
@@ -214,18 +218,16 @@ class JobsiteStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
     }
 
     fun delete(id: Long) {
-        val job = get(id)
         val db = writableDatabase
-        db.beginTransaction()
-        try {
+        db.atomicWrite {
+            val job = get(id)
             if (job != null) {
                 db.delete(PROGRESS_TABLE, "jobsite_id=?", arrayOf(job.ge360Id))
                 db.delete(PROGRESS_SNAPSHOT_TABLE, "jobsite_id=?", arrayOf(job.ge360Id))
                 db.delete(MILESTONE_TABLE, "jobsite_id=?", arrayOf(job.ge360Id))
             }
             db.delete(TABLE, "id=?", arrayOf(id.toString()))
-            db.setTransactionSuccessful()
-        } finally { db.endTransaction() }
+        }
     }
 
     fun setStatus(id: Long, status: String) {

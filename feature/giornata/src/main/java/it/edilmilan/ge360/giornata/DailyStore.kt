@@ -4,7 +4,9 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.atomicWrite
+import it.edilmilan.ge360.core.common.db.requireSingleUpdate
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import org.json.JSONArray
 import org.json.JSONObject
@@ -160,7 +162,7 @@ data class PersonnelPlanStats(
 }
 
 
-class DailyStore(private val context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     init {
@@ -215,7 +217,7 @@ class DailyStore(private val context: Context) : SQLiteOpenHelper(context, DB_NA
         createPersonnelPlanningTable(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE work_sessions ADD COLUMN hourly_rate REAL NOT NULL DEFAULT 0")
             val legacy = legacyHourlyCost()
@@ -367,9 +369,9 @@ class DailyStore(private val context: Context) : SQLiteOpenHelper(context, DB_NA
         }
     }
 
-    fun startPersonnelSession(jobsite: JobsiteRecord, personnel: PersonnelRecord): WorkSession {
+    fun startPersonnelSession(jobsite: JobsiteRecord, personnel: PersonnelRecord): WorkSession = writableDatabase.atomicWrite {
         require(personnel.ge360Id.isNotBlank()) { "Persona senza UUID GE360" }
-        runningSessionForPersonnel(personnel.ge360Id, personnel.name)?.let { return it }
+        runningSessionForPersonnel(personnel.ge360Id, personnel.name)?.let { return@atomicWrite it }
         require(jobsite.ge360Id.isNotBlank()) { "Cantiere senza UUID GE360" }
         val now = System.currentTimeMillis()
         val session = WorkSession(
@@ -386,7 +388,7 @@ class DailyStore(private val context: Context) : SQLiteOpenHelper(context, DB_NA
             updatedAt = now
         )
         session.id = writableDatabase.insertOrThrow("work_sessions", null, sessionValues(session))
-        return session
+        session
     }
 
     fun sessionsForPersonnel(personnel: PersonnelRecord, fromDate: LocalDate? = null, toDate: LocalDate? = null): List<WorkSession> {
@@ -452,7 +454,7 @@ class DailyStore(private val context: Context) : SQLiteOpenHelper(context, DB_NA
         return out
     }
 
-    fun saveAssignment(record: PersonnelAssignment): Long {
+    fun saveAssignment(record: PersonnelAssignment): Long = writableDatabase.atomicWrite {
         require(record.personnelId.isNotBlank()) { "Persona obbligatoria" }
         require(record.jobsiteId.isNotBlank()) { "Cantiere obbligatorio" }
         require(runCatching { LocalDate.parse(record.workDate) }.isSuccess) { "Data non valida" }
@@ -468,8 +470,8 @@ class DailyStore(private val context: Context) : SQLiteOpenHelper(context, DB_NA
             record.createdAt = existing.createdAt
         }
         val values = assignmentValues(record)
-        return if (record.id > 0) {
-            writableDatabase.update(ASSIGNMENT_TABLE, values, "id=?", arrayOf(record.id.toString()))
+        if (record.id > 0) {
+            requireSingleUpdate(writableDatabase.update(ASSIGNMENT_TABLE, values, "id=?", arrayOf(record.id.toString())))
             record.id
         } else writableDatabase.insertOrThrow(ASSIGNMENT_TABLE, null, values).also { record.id = it }
     }
@@ -554,8 +556,8 @@ class DailyStore(private val context: Context) : SQLiteOpenHelper(context, DB_NA
         "work_sessions", null, "ended_at=0 AND personnel_id=''", null, null, null, "started_at DESC", "1"
     ).use { if (it.moveToFirst()) sessionFromCursor(it) else null }
 
-    fun startSession(jobsite: JobsiteRecord, collaborator: String): WorkSession {
-        runningSession()?.let { return it }
+    fun startSession(jobsite: JobsiteRecord, collaborator: String): WorkSession = writableDatabase.atomicWrite {
+        runningSession()?.let { return@atomicWrite it }
         require(jobsite.ge360Id.isNotBlank()) { "Cantiere senza UUID GE360" }
         val now = System.currentTimeMillis()
         val name = collaborator.trim().ifBlank { "Milan" }
@@ -573,16 +575,17 @@ class DailyStore(private val context: Context) : SQLiteOpenHelper(context, DB_NA
             updatedAt = now
         )
         session.id = writableDatabase.insertOrThrow("work_sessions", null, sessionValues(session))
-        return session
+        session
     }
 
-    fun stopSession(id: Long, note: String = ""): WorkSession? {
-        val session = getSession(id) ?: return null
-        if (session.endedAt <= 0) session.endedAt = System.currentTimeMillis()
+    fun stopSession(id: Long, note: String = ""): WorkSession? = writableDatabase.atomicWrite {
+        val session = getSession(id) ?: return@atomicWrite null
+        if (session.endedAt > 0) return@atomicWrite session
+        session.endedAt = System.currentTimeMillis()
         session.note = note.trim()
         session.updatedAt = System.currentTimeMillis()
-        writableDatabase.update("work_sessions", sessionValues(session), "id=?", arrayOf(id.toString()))
-        return session
+        requireSingleUpdate(writableDatabase.update("work_sessions", sessionValues(session), "id=? AND ended_at=0", arrayOf(id.toString())))
+        session
     }
 
     fun getSession(id: Long): WorkSession? = readableDatabase.query(
@@ -676,7 +679,7 @@ class DailyStore(private val context: Context) : SQLiteOpenHelper(context, DB_NA
         "daily_reports", null, "jobsite_id=? AND work_date=?", arrayOf(jobsiteId, workDate), null, null, null, "1"
     ).use { if (it.moveToFirst()) reportFromCursor(it) else null }
 
-    fun saveReport(report: DailyReport): Long {
+    fun saveReport(report: DailyReport): Long = writableDatabase.atomicWrite {
         require(report.jobsiteId.isNotBlank()) { "Seleziona un cantiere" }
         val now = System.currentTimeMillis()
         if (report.ge360Id.isBlank()) report.ge360Id = UUID.randomUUID().toString()
@@ -688,8 +691,8 @@ class DailyStore(private val context: Context) : SQLiteOpenHelper(context, DB_NA
             report.ge360Id = existing.ge360Id
             report.createdAt = existing.createdAt
         }
-        return if (report.id > 0) {
-            writableDatabase.update("daily_reports", reportValues(report), "id=?", arrayOf(report.id.toString()))
+        if (report.id > 0) {
+            requireSingleUpdate(writableDatabase.update("daily_reports", reportValues(report), "id=?", arrayOf(report.id.toString())))
             report.id
         } else writableDatabase.insertOrThrow("daily_reports", null, reportValues(report)).also { report.id = it }
     }

@@ -4,7 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -80,12 +80,7 @@ data class MaterialInventorySummary(
     val movements: Int
 )
 
-class MaterialInventoryStore(context: Context) : SQLiteOpenHelper(
-    context.applicationContext,
-    DB_NAME,
-    null,
-    DB_VERSION
-) {
+class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
     private val provenance = context.applicationContext.getSharedPreferences(
         "ge360_material_movement_provenance", Context.MODE_PRIVATE
     )
@@ -145,7 +140,6 @@ class MaterialInventoryStore(context: Context) : SQLiteOpenHelper(
         provenance.edit().putBoolean("complete_history_v1", true).commit()
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
     fun ensureCatalogMirror(catalog: List<CatalogResource>): Int {
         var created = 0

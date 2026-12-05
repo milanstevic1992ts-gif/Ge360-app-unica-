@@ -4,7 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -38,7 +38,7 @@ data class MaterialPlanRevisionV1(
 }
 
 class MaterialPlanStore(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, DATABASE, null, VERSION) {
+    PreservingSQLiteOpenHelper(context, DATABASE, VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE material_plan_revisions(
@@ -53,7 +53,7 @@ class MaterialPlanStore(context: Context) :
         )""")
         db.execSQL("CREATE INDEX idx_material_plans_scope ON material_plan_revisions(material_ge360_id,jobsite_ge360_id,confirmed_at DESC)")
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         error("Migrazione piani materiali non prevista; preservare i dati esistenti")
     }
 

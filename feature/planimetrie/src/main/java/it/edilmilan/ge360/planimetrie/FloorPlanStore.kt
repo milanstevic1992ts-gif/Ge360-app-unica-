@@ -3,7 +3,9 @@ package it.edilmilan.ge360.planimetrie
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.atomicWrite
+import it.edilmilan.ge360.core.common.db.requireSingleUpdate
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -100,7 +102,7 @@ data class FloorPlanRoom(
     }
 }
 
-class FloorPlanStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+class FloorPlanStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE floor_plans(
@@ -147,7 +149,7 @@ class FloorPlanStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null
         createBindingsTable(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createWallsTable(db)
         if (oldVersion < 3) createBindingsTable(db)
         else if (oldVersion < 4) {
@@ -303,7 +305,7 @@ class FloorPlanStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null
         )
     }
 
-    fun save(record: FloorPlanRecord) {
+    fun save(record: FloorPlanRecord) = writableDatabase.atomicWrite {
         val now = System.currentTimeMillis()
         if (record.ge360Id.isBlank()) record.ge360Id = UUID.randomUUID().toString()
         val existing = get(record.ge360Id)
@@ -322,7 +324,8 @@ class FloorPlanStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null
             put("updated_at", record.updatedAt)
         }
         record.id = if (record.id > 0L) {
-            writableDatabase.update("floor_plans", values, "id=?", arrayOf(record.id.toString()))
+            require(existing?.id == record.id) { "Identità rilievo non corrispondente" }
+            requireSingleUpdate(writableDatabase.update("floor_plans", values, "id=?", arrayOf(record.id.toString())))
             record.id
         } else {
             writableDatabase.insertOrThrow("floor_plans", null, values)
@@ -486,8 +489,7 @@ class FloorPlanStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null
         require(rows.filter { it.ge360Id.isNotBlank() }.distinctBy { it.ge360Id.lowercase(java.util.Locale.ROOT) }.size ==
             rows.count { it.ge360Id.isNotBlank() }) { "UUID parete duplicato" }
         val db = writableDatabase
-        db.beginTransaction()
-        try {
+        db.atomicWrite {
             db.delete("floor_plan_walls", "room_id=?", arrayOf(room.ge360Id))
             rows.forEachIndexed { index, source ->
                 val wall = source.copy(
@@ -498,18 +500,16 @@ class FloorPlanStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null
                 )
                 saveWall(wall)
             }
-            db.setTransactionSuccessful()
-        } finally { db.endTransaction() }
-
-        if (rows.isEmpty()) {
+            if (rows.isEmpty()) {
             room.mode = FloorPlanRoomModes.WALLS
             room.manualFloor = 0.0
             room.manualCeiling = 0.0
             room.manualWalls = 0.0
             room.manualPerimeter = 0.0
             saveRoom(room)
-        } else {
-            syncRoomFromWalls(room)
+            } else {
+                syncRoomFromWalls(room)
+            }
         }
     }
 
@@ -563,8 +563,8 @@ class FloorPlanStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null
     fun importJson(json: String, replaceAll: Boolean): Int {
         val root = JSONObject(json)
         require(root.optString("schema") == BACKUP_SCHEMA) { "Backup Planimetrie non compatibile" }
-        val rows = root.optJSONArray("floorPlans") ?: JSONArray()
-        val bindingRows = root.optJSONArray("workBindings")
+        val rows = root.getJSONArray("floorPlans")
+        val bindingRows = if (root.has("workBindings")) root.getJSONArray("workBindings") else null
         val incomingBindings = if (bindingRows == null) null else
             (0 until bindingRows.length()).map {
                 PlanWorkBindingV1.fromJson(bindingRows.getJSONObject(it))
@@ -572,13 +572,14 @@ class FloorPlanStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null
                 require(it.all { item -> item.valid() })
                 require(it.distinctBy { item -> item.ge360Id }.size == it.size)
             }
+        return writableDatabase.atomicWrite {
         if (replaceAll) {
             if (incomingBindings != null) writableDatabase.delete("floor_plan_work_bindings", null, null)
             clearAll()
         }
         var count = 0
         for (i in 0 until rows.length()) {
-            val o = rows.optJSONObject(i) ?: continue
+            val o = rows.getJSONObject(i)
             val planId = o.optString("ge360Id").ifBlank { UUID.randomUUID().toString() }
             val existing = get(planId)
             val plan = FloorPlanRecord(
@@ -595,17 +596,17 @@ class FloorPlanStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null
             )
             save(plan)
             val incomingRoomIds = mutableSetOf<String>()
-            val roomRows = o.optJSONArray("rooms") ?: JSONArray()
+            val roomRows = if (o.has("rooms")) o.getJSONArray("rooms") else JSONArray()
             for (j in 0 until roomRows.length()) {
-                val ro = roomRows.optJSONObject(j) ?: continue
+                val ro = roomRows.getJSONObject(j)
                 val room = roomFromJson(ro, planId)
                 incomingRoomIds += room.ge360Id
                 saveRoom(room)
-                val wallRows = ro.optJSONArray("walls")
+                val wallRows = if (ro.has("walls")) ro.getJSONArray("walls") else null
                 if (wallRows != null) {
                     val parsed = mutableListOf<FloorPlanWall>()
                     for (k in 0 until wallRows.length()) {
-                        wallRows.optJSONObject(k)?.let { parsed += wallFromJson(it, planId, room.ge360Id, k) }
+                        parsed += wallFromJson(wallRows.getJSONObject(k), planId, room.ge360Id, k)
                     }
                     replaceWalls(room, parsed)
                 }
@@ -629,7 +630,8 @@ class FloorPlanStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null
                 db.setTransactionSuccessful()
             } finally { db.endTransaction() }
         }
-        return count
+        count
+        }
     }
 
     private fun clearAll() {

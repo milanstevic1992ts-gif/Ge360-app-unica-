@@ -9,7 +9,9 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.atomicWrite
+import it.edilmilan.ge360.core.common.db.requireSingleUpdate
 import android.net.Uri
 import android.os.Environment
 import android.telephony.PhoneNumberUtils
@@ -70,7 +72,7 @@ object RelationshipRules {
     }
 }
 
-class ClientStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE clients (
@@ -136,7 +138,7 @@ class ClientStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, D
         db.setForeignKeyConstraintsEnabled(true)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createFactualTimeline(db)
         require(newVersion == DB_VERSION) { "Migrazione Clienti non supportata" }
     }
