@@ -1,0 +1,7 @@
+# GE360 Core Stability — Step 11
+
+Shared pure Kotlin EUR engine: BigDecimal for quantity/rate, integer cents for money, HALF_UP at defined boundaries, checked overflow. Quote lines rounded then summed; discount bounded to subtotal, surcharge on net, signed rounding bounded to zero total. Balance exposes overpayment, margin undefined for zero/negative revenue. No taxes or payment creation.
+
+Estimate schema 6→7 adds calculation_version default 1; no amount rewrite. Existing estimates and old backup imports use historical calculation (legacy Double/round); new estimates and duplicates use version 2. Version exported in JSON, unknown versions rejected and existing version immutable. New backup field is additive; older app versions cannot faithfully interpret v2 amounts, so do not import new backups on old APK. Old native JSON lacks historical calculated amounts; legacy reconstruction retains prior algorithm, not a guarantee of byte-identical historical totals. Compensation balance and confirmed material calculation now delegate to shared engine without changing existing ledger rules.
+
+No universal monetary schema migration; legacy REAL columns retained. No actual payments generated. Remaining read-model/UI aggregation and reconciliation of real deposits require targeted work; no retroactive revaluation. Android upgrade and restore tests required before merge. Ten core regression tests added.

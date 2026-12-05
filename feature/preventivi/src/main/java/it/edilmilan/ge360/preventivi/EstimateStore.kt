@@ -14,6 +14,7 @@ import java.time.LocalDate
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.round
+import it.edilmilan.ge360.core.common.economy.EconomicEngine
 
 object EstimateStatuses {
     const val DRAFT = "Bozza"
@@ -97,19 +98,45 @@ data class EstimateRecord(
     var finalTotal: Double = 0.0,
     var createdAt: Long = System.currentTimeMillis(),
     var updatedAt: Long = System.currentTimeMillis(),
-    var items: MutableList<EstimateItem> = mutableListOf()
+    var items: MutableList<EstimateItem> = mutableListOf(),
+    var calculationVersion: Int = 2
 )
 
 data class EstimateTotals(val subtotal: Double, val discount: Double, val surcharge: Double, val rounding: Double, val finalTotal: Double)
 
-fun calculateItemTotal(item: EstimateItem): Double {
+fun calculateItemTotal(item: EstimateItem, calculationVersion: Int = 2): Double {
     if (!item.included || item.optional) return 0.0
-    val total = if (item.priceMode == "body" || item.unit in listOf("corpo", "forfait")) item.unitPrice else item.quantity * item.unitPrice
-    return round2(total.coerceAtLeast(0.0))
+    val lump = item.priceMode == "body" || item.unit in listOf("corpo", "forfait")
+    if (calculationVersion == 1) {
+        val total = if (lump) item.unitPrice else item.quantity * item.unitPrice
+        return round2(total.coerceAtLeast(0.0))
+    }
+    require(calculationVersion == 2) { "Versione calcolo preventivo sconosciuta" }
+    return EconomicEngine.euroDouble(EconomicEngine.line(
+        EconomicEngine.decimal(item.quantity.coerceAtLeast(0.0)),
+        EconomicEngine.decimal(item.unitPrice.coerceAtLeast(0.0)), lump))
+}
+
+private fun adjustmentType(type: String) = when (type) {
+    "percent" -> EconomicEngine.Adjustment.PERCENT
+    "fixed" -> EconomicEngine.Adjustment.FIXED
+    else -> EconomicEngine.Adjustment.NONE
 }
 
 fun recalculateEstimate(record: EstimateRecord): EstimateTotals {
-    record.items.forEach { it.total = calculateItemTotal(it) }
+    require(record.calculationVersion in 1..2) { "Versione calcolo preventivo sconosciuta" }
+    if (record.calculationVersion == 2) {
+        val amounts = record.items.map { EconomicEngine.cents(calculateItemTotal(it, 2)) }
+        val result = EconomicEngine.quote(amounts, adjustmentType(record.discountType),
+            EconomicEngine.decimal(record.discountValue), adjustmentType(record.surchargeType),
+            EconomicEngine.decimal(record.surchargeValue), EconomicEngine.decimal(record.rounding))
+        record.items.zip(amounts).forEach { (item, amount) -> item.total = EconomicEngine.euroDouble(amount) }
+        record.subtotal = EconomicEngine.euroDouble(result.subtotal)
+        record.finalTotal = EconomicEngine.euroDouble(result.total)
+        return EstimateTotals(record.subtotal, EconomicEngine.euroDouble(result.discount),
+            EconomicEngine.euroDouble(result.surcharge), EconomicEngine.euroDouble(result.rounding), record.finalTotal)
+    }
+    record.items.forEach { it.total = calculateItemTotal(it, 1) }
     val subtotal = round2(record.items.sumOf { it.total })
     val discount = adjust(subtotal, record.discountType, record.discountValue)
     val afterDiscount = round2(subtotal - discount)
@@ -137,7 +164,8 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             title TEXT NOT NULL DEFAULT '', work_type TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'Bozza', document_type TEXT NOT NULL DEFAULT 'Provvisorio', validity_days INTEGER NOT NULL DEFAULT 30,
             general_description TEXT NOT NULL DEFAULT '', materials_included TEXT NOT NULL DEFAULT '', materials_client TEXT NOT NULL DEFAULT '', exclusions TEXT NOT NULL DEFAULT '', final_notes TEXT NOT NULL DEFAULT '',
             discount_type TEXT NOT NULL DEFAULT 'none', discount_value REAL NOT NULL DEFAULT 0, surcharge_type TEXT NOT NULL DEFAULT 'none', surcharge_value REAL NOT NULL DEFAULT 0,
-            rounding REAL NOT NULL DEFAULT 0, subtotal REAL NOT NULL DEFAULT 0, final_total REAL NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)""")
+            rounding REAL NOT NULL DEFAULT 0, subtotal REAL NOT NULL DEFAULT 0, final_total REAL NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+            calculation_version INTEGER NOT NULL DEFAULT 1 CHECK(calculation_version IN (1,2)))""")
         db.execSQL("""CREATE TABLE estimate_items(
             id INTEGER PRIMARY KEY AUTOINCREMENT, ge360_id TEXT NOT NULL UNIQUE, estimate_id INTEGER NOT NULL, price_list_code TEXT NOT NULL DEFAULT '',
             section_name TEXT NOT NULL DEFAULT '', room_name TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',
@@ -168,6 +196,7 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         if (oldVersion < 4) createMetricEconomicsTables(db)
         if (oldVersion < 5) createAgreementTables(db)
         else if (oldVersion < 6) migrateAgreementCorrectionsV6(db)
+        if (oldVersion < 7) db.execSQL("ALTER TABLE estimates ADD COLUMN calculation_version INTEGER NOT NULL DEFAULT 1 CHECK(calculation_version IN (1,2))")
     }
 
     private fun createMetricTables(db: SQLiteDatabase) {
@@ -1175,11 +1204,15 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         if (record.number.isBlank()) record.number = nextNumber()
         if (record.createdAt <= 0) record.createdAt = now
         record.updatedAt = now
-        recalculateEstimate(record)
         val db = writableDatabase
         db.beginTransaction()
         try {
             val reviewEvents = mutableListOf<MetricReviewEventV2>()
+            val previous = if (record.id > 0) get(record.id) ?: error("Preventivo non disponibile") else null
+            require(previous == null || previous.calculationVersion == record.calculationVersion) {
+                "Versione economica storica non modificabile"
+            }
+            recalculateEstimate(record)
             if (record.id > 0) {
                 val current = get(record.id) ?: error("Preventivo cancellato o non disponibile")
                 val sources = metricSourcesForEstimateId(record.id)
@@ -1267,7 +1300,7 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             record.items.forEach { item ->
                 item.estimateId = id
                 if (item.ge360Id.isBlank()) item.ge360Id = UUID.randomUUID().toString()
-                item.total = calculateItemTotal(item)
+                item.total = calculateItemTotal(item, record.calculationVersion)
                 item.id = db.insertOrThrow("estimate_items", null, itemValues(item))
             }
             reviewEvents.forEach { event ->
@@ -1289,7 +1322,7 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
     }
     fun duplicate(source: EstimateRecord): EstimateRecord = source.copy(
         id = 0, ge360Id = UUID.randomUUID().toString(), legacyId = "", number = "",
-        status = EstimateStatuses.DRAFT,
+        status = EstimateStatuses.DRAFT, calculationVersion = 2,
         createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis(),
         items = source.items.map { line ->
             val measured = metricProvenance(line.ge360Id) != null ||
@@ -1755,7 +1788,7 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         for (i in 0 until estimates.length()) {
             val src=estimates.getJSONObject(i); val legacyId=src.optString("id",""); val client=src.optJSONObject("client")?:JSONObject(); val est=src.optJSONObject("estimate")?:JSONObject()
             val r=EstimateRecord(
-                ge360Id=legacyId.ifBlank{UUID.randomUUID().toString()}, legacyId=legacyId, clientName=client.optString("name",""), title=est.optString("title",""), workType=est.optString("type",""),
+                calculationVersion=1, ge360Id=legacyId.ifBlank{UUID.randomUUID().toString()}, legacyId=legacyId, clientName=client.optString("name",""), title=est.optString("title",""), workType=est.optString("type",""),
                 status=EstimateStatuses.fromLegacy(src.optString("status","draft")), documentType=est.optString("documentType","provvisorio").replaceFirstChar{it.uppercase()}, validityDays=est.optInt("validityDays",30),
                 generalDescription=est.optString("generalDescription",""), materialsIncluded=est.optString("materialsIncluded",""), materialsClient=est.optString("materialsClient",""), exclusions=est.optString("exclusions",""), finalNotes=est.optString("finalNotes",""),
                 discountType=est.optJSONObject("discount")?.optString("type","none")?:"none", discountValue=est.optJSONObject("discount")?.optDouble("value",0.0)?:0.0,
@@ -1790,19 +1823,25 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         id=c.long("id"),ge360Id=c.str("ge360_id"),legacyId=c.str("legacy_id"),number=c.str("number"),clientId=c.long("client_id"),clientGe360Id=c.str("client_ge360_id"),clientName=c.str("client_name"),
         jobsiteId=c.str("jobsite_id"),jobsiteCode=c.str("jobsite_code"),jobsiteTitle=c.str("jobsite_title"),title=c.str("title"),workType=c.str("work_type"),status=c.str("status"),documentType=c.str("document_type"),validityDays=c.int("validity_days"),
         generalDescription=c.str("general_description"),materialsIncluded=c.str("materials_included"),materialsClient=c.str("materials_client"),exclusions=c.str("exclusions"),finalNotes=c.str("final_notes"),
-        discountType=c.str("discount_type"),discountValue=c.dbl("discount_value"),surchargeType=c.str("surcharge_type"),surchargeValue=c.dbl("surcharge_value"),rounding=c.dbl("rounding"),subtotal=c.dbl("subtotal"),finalTotal=c.dbl("final_total"),createdAt=c.long("created_at"),updatedAt=c.long("updated_at"),items=if(withItems)loadRecordItems(c.long("id"))else mutableListOf()
+        discountType=c.str("discount_type"),discountValue=c.dbl("discount_value"),surchargeType=c.str("surcharge_type"),surchargeValue=c.dbl("surcharge_value"),rounding=c.dbl("rounding"),subtotal=c.dbl("subtotal"),finalTotal=c.dbl("final_total"),createdAt=c.long("created_at"),updatedAt=c.long("updated_at"),items=if(withItems)loadRecordItems(c.long("id"))else mutableListOf(),calculationVersion=c.int("calculation_version")
     )
 
     private fun itemFromCursor(c:Cursor)=EstimateItem(id=c.long("id"),ge360Id=c.str("ge360_id"),estimateId=c.long("estimate_id"),priceListCode=c.str("price_list_code"),section=c.str("section_name"),room=c.str("room_name"),category=c.str("category"),name=c.str("name"),description=c.str("description"),quantity=c.dbl("quantity"),unit=c.str("unit"),unitPrice=c.dbl("unit_price"),priceMode=c.str("price_mode"),included=c.int("included")==1,optional=c.int("optional")==1,internalNote=c.str("internal_note"),total=c.dbl("total"))
     private fun priceFromCursor(c:Cursor)=PriceEntry(id=c.long("id"),code=c.str("code"),name=c.str("name"),category=c.str("category"),unit=c.str("unit"),suggestedPrice=if(c.isNull(c.getColumnIndexOrThrow("suggested_price")))null else c.dbl("suggested_price"),priceMode=c.str("price_mode"),active=c.int("active")==1,updatedAt=c.long("updated_at"))
 
     private fun recordValues(r:EstimateRecord)=ContentValues().apply{
-        put("ge360_id",r.ge360Id);put("legacy_id",r.legacyId);put("number",r.number);put("client_id",r.clientId);put("client_ge360_id",r.clientGe360Id);put("client_name",r.clientName);put("jobsite_id",r.jobsiteId);put("jobsite_code",r.jobsiteCode);put("jobsite_title",r.jobsiteTitle);put("title",r.title);put("work_type",r.workType);put("status",r.status);put("document_type",r.documentType);put("validity_days",r.validityDays);put("general_description",r.generalDescription);put("materials_included",r.materialsIncluded);put("materials_client",r.materialsClient);put("exclusions",r.exclusions);put("final_notes",r.finalNotes);put("discount_type",r.discountType);put("discount_value",r.discountValue);put("surcharge_type",r.surchargeType);put("surcharge_value",r.surchargeValue);put("rounding",r.rounding);put("subtotal",r.subtotal);put("final_total",r.finalTotal);put("created_at",r.createdAt);put("updated_at",r.updatedAt)
+        put("ge360_id",r.ge360Id);put("legacy_id",r.legacyId);put("number",r.number);put("client_id",r.clientId);put("client_ge360_id",r.clientGe360Id);put("client_name",r.clientName);put("jobsite_id",r.jobsiteId);put("jobsite_code",r.jobsiteCode);put("jobsite_title",r.jobsiteTitle);put("title",r.title);put("work_type",r.workType);put("status",r.status);put("document_type",r.documentType);put("validity_days",r.validityDays);put("general_description",r.generalDescription);put("materials_included",r.materialsIncluded);put("materials_client",r.materialsClient);put("exclusions",r.exclusions);put("final_notes",r.finalNotes);put("discount_type",r.discountType);put("discount_value",r.discountValue);put("surcharge_type",r.surchargeType);put("surcharge_value",r.surchargeValue);put("rounding",r.rounding);put("subtotal",r.subtotal);put("final_total",r.finalTotal);put("calculation_version",r.calculationVersion);put("created_at",r.createdAt);put("updated_at",r.updatedAt)
     }
     private fun itemValues(i:EstimateItem)=ContentValues().apply{put("ge360_id",i.ge360Id);put("estimate_id",i.estimateId);put("price_list_code",i.priceListCode);put("section_name",i.section);put("room_name",i.room);put("category",i.category);put("name",i.name);put("description",i.description);put("quantity",i.quantity);put("unit",i.unit);put("unit_price",i.unitPrice);put("price_mode",i.priceMode);put("included",if(i.included)1 else 0);put("optional",if(i.optional)1 else 0);put("internal_note",i.internalNote);put("total",i.total)}
 
-    private fun recordToJson(r:EstimateRecord)=JSONObject().apply{put("ge360Id",r.ge360Id);put("legacyId",r.legacyId);put("number",r.number);put("clientId",r.clientId);put("clientGe360Id",r.clientGe360Id);put("clientName",r.clientName);put("jobsiteId",r.jobsiteId);put("jobsiteCode",r.jobsiteCode);put("jobsiteTitle",r.jobsiteTitle);put("title",r.title);put("workType",r.workType);put("status",r.status);put("documentType",r.documentType);put("validityDays",r.validityDays);put("generalDescription",r.generalDescription);put("materialsIncluded",r.materialsIncluded);put("materialsClient",r.materialsClient);put("exclusions",r.exclusions);put("finalNotes",r.finalNotes);put("discountType",r.discountType);put("discountValue",r.discountValue);put("surchargeType",r.surchargeType);put("surchargeValue",r.surchargeValue);put("rounding",r.rounding);put("createdAt",r.createdAt);put("updatedAt",r.updatedAt);put("items",JSONArray().apply{r.items.forEach{put(itemToJson(it))}})}
-    private fun recordFromJson(o:JSONObject)=EstimateRecord(ge360Id=o.optString("ge360Id",UUID.randomUUID().toString()),legacyId=o.optString("legacyId",""),number=o.optString("number",""),clientId=o.optLong("clientId",0),clientGe360Id=o.optString("clientGe360Id",""),clientName=o.optString("clientName",""),jobsiteId=o.optString("jobsiteId",""),jobsiteCode=o.optString("jobsiteCode",""),jobsiteTitle=o.optString("jobsiteTitle",""),title=o.optString("title",""),workType=o.optString("workType",""),status=o.optString("status",EstimateStatuses.DRAFT),documentType=o.optString("documentType","Provvisorio"),validityDays=o.optInt("validityDays",30),generalDescription=o.optString("generalDescription",""),materialsIncluded=o.optString("materialsIncluded",""),materialsClient=o.optString("materialsClient",""),exclusions=o.optString("exclusions",""),finalNotes=o.optString("finalNotes",""),discountType=o.optString("discountType","none"),discountValue=o.optDouble("discountValue",0.0),surchargeType=o.optString("surchargeType","none"),surchargeValue=o.optDouble("surchargeValue",0.0),rounding=o.optDouble("rounding",0.0),createdAt=o.optLong("createdAt",System.currentTimeMillis()),updatedAt=o.optLong("updatedAt",System.currentTimeMillis()),items=mutableListOf<EstimateItem>().apply{val a=o.optJSONArray("items")?:JSONArray();for(i in 0 until a.length())add(itemFromJson(a.getJSONObject(i)))})
+    private fun recordToJson(r:EstimateRecord)=JSONObject().apply{put("ge360Id",r.ge360Id);put("legacyId",r.legacyId);put("number",r.number);put("clientId",r.clientId);put("clientGe360Id",r.clientGe360Id);put("clientName",r.clientName);put("jobsiteId",r.jobsiteId);put("jobsiteCode",r.jobsiteCode);put("jobsiteTitle",r.jobsiteTitle);put("title",r.title);put("workType",r.workType);put("status",r.status);put("documentType",r.documentType);put("validityDays",r.validityDays);put("generalDescription",r.generalDescription);put("materialsIncluded",r.materialsIncluded);put("materialsClient",r.materialsClient);put("exclusions",r.exclusions);put("finalNotes",r.finalNotes);put("discountType",r.discountType);put("discountValue",r.discountValue);put("surchargeType",r.surchargeType);put("surchargeValue",r.surchargeValue);put("rounding",r.rounding);put("calculationVersion",r.calculationVersion);put("createdAt",r.createdAt);put("updatedAt",r.updatedAt);put("items",JSONArray().apply{r.items.forEach{put(itemToJson(it))}})}
+    private fun recordFromJson(o:JSONObject)=EstimateRecord(calculationVersion=readCalculationVersion(o),ge360Id=o.optString("ge360Id",UUID.randomUUID().toString()),legacyId=o.optString("legacyId",""),number=o.optString("number",""),clientId=o.optLong("clientId",0),clientGe360Id=o.optString("clientGe360Id",""),clientName=o.optString("clientName",""),jobsiteId=o.optString("jobsiteId",""),jobsiteCode=o.optString("jobsiteCode",""),jobsiteTitle=o.optString("jobsiteTitle",""),title=o.optString("title",""),workType=o.optString("workType",""),status=o.optString("status",EstimateStatuses.DRAFT),documentType=o.optString("documentType","Provvisorio"),validityDays=o.optInt("validityDays",30),generalDescription=o.optString("generalDescription",""),materialsIncluded=o.optString("materialsIncluded",""),materialsClient=o.optString("materialsClient",""),exclusions=o.optString("exclusions",""),finalNotes=o.optString("finalNotes",""),discountType=o.optString("discountType","none"),discountValue=o.optDouble("discountValue",0.0),surchargeType=o.optString("surchargeType","none"),surchargeValue=o.optDouble("surchargeValue",0.0),rounding=o.optDouble("rounding",0.0),createdAt=o.optLong("createdAt",System.currentTimeMillis()),updatedAt=o.optLong("updatedAt",System.currentTimeMillis()),items=mutableListOf<EstimateItem>().apply{val a=o.optJSONArray("items")?:JSONArray();for(i in 0 until a.length())add(itemFromJson(a.getJSONObject(i)))})
+    private fun readCalculationVersion(o: JSONObject): Int {
+        if (!o.has("calculationVersion")) return 1
+        val value = o.get("calculationVersion")
+        require(value is Number && value.toString() in setOf("1", "2")) { "Versione economica backup non supportata" }
+        return value.toString().toInt()
+    }
     private fun itemToJson(i:EstimateItem)=JSONObject().apply{put("ge360Id",i.ge360Id);put("priceListCode",i.priceListCode);put("section",i.section);put("room",i.room);put("category",i.category);put("name",i.name);put("description",i.description);put("quantity",i.quantity);put("unit",i.unit);put("unitPrice",i.unitPrice);put("priceMode",i.priceMode);put("included",i.included);put("optional",i.optional);put("internalNote",i.internalNote)}
     private fun itemFromJson(o:JSONObject)=EstimateItem(ge360Id=o.optString("ge360Id",UUID.randomUUID().toString()),priceListCode=o.optString("priceListCode",""),section=o.optString("section","Resto della casa"),room=o.optString("room",""),category=o.optString("category","Personalizzate"),name=o.optString("name","Lavorazione"),description=o.optString("description",""),quantity=o.optDouble("quantity",1.0),unit=o.optString("unit","corpo"),unitPrice=o.optDouble("unitPrice",0.0),priceMode=o.optString("priceMode","unit"),included=o.optBoolean("included",true),optional=o.optBoolean("optional",false),internalNote=o.optString("internalNote",""))
     private fun priceToJson(p:PriceEntry)=JSONObject().apply{put("code",p.code);put("name",p.name);put("category",p.category);put("unit",p.unit);if(p.suggestedPrice==null)put("suggestedPrice",JSONObject.NULL)else put("suggestedPrice",p.suggestedPrice);put("priceMode",p.priceMode);put("active",p.active)}
@@ -1830,6 +1869,6 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         val UNITS=listOf("corpo","m²","ml","cad.","ora","giornata","forfait")
         val SECTIONS=listOf("Bagno","Resto della casa","Esterni","Opere extra")
         private const val DB_NAME="ge360_preventivi.db"
-        private const val DB_VERSION=6
+        private const val DB_VERSION=7
     }
 }

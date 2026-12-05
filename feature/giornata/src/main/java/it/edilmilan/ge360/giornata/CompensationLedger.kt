@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.giornata
 
+import it.edilmilan.ge360.core.common.economy.EconomicEngine
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
@@ -158,17 +159,15 @@ object CompensationLedgerRulesV1 {
             require(reversedIds.add(original.ge360Id)) { "Pagamento già stornato" }
         }
 
-        var paid = 0L
-        payments.filterNot { it.ge360Id in reversedIds }.forEach { payment ->
-            paid = Math.addExact(paid, payment.amountCents)
-        }
-        require(paid <= accrual.amountCents) {
+        val paid = EconomicEngine.sum(payments.filterNot { it.ge360Id in reversedIds }.map { it.amountCents })
+        val settlement = EconomicEngine.balance(accrual.amountCents, paid)
+        require(settlement.overpayment == 0L) {
             "Pagamenti registrati superiori al maturato confermato"
         }
         return CompensationBalanceV1(
             accruedCents = accrual.amountCents,
             paidCents = paid,
-            remainingCents = accrual.amountCents - paid,
+            remainingCents = settlement.remaining,
             paymentCount = payments.size,
             reversedPaymentCount = reversals.size
         )
