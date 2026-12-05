@@ -39,4 +39,9 @@ class TransactionBoundaryTest {
         }.isFailure)
         assertTrue(ended)
     }
+    @Test fun failedEndIsNotReportedAsSuccess() {
+        assertTrue(runCatching {
+            TransactionBoundary.run({}, {}, { error("commit failed") }) { 1 }
+        }.isFailure)
+    }
 }

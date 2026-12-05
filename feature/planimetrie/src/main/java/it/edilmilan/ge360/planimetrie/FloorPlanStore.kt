@@ -564,7 +564,7 @@ class FloorPlanStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_
         val root = JSONObject(json)
         require(root.optString("schema") == BACKUP_SCHEMA) { "Backup Planimetrie non compatibile" }
         val rows = root.getJSONArray("floorPlans")
-        val bindingRows = root.optJSONArray("workBindings")
+        val bindingRows = if (root.has("workBindings")) root.getJSONArray("workBindings") else null
         val incomingBindings = if (bindingRows == null) null else
             (0 until bindingRows.length()).map {
                 PlanWorkBindingV1.fromJson(bindingRows.getJSONObject(it))
@@ -596,13 +596,13 @@ class FloorPlanStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_
             )
             save(plan)
             val incomingRoomIds = mutableSetOf<String>()
-            val roomRows = o.optJSONArray("rooms") ?: JSONArray()
+            val roomRows = if (o.has("rooms")) o.getJSONArray("rooms") else JSONArray()
             for (j in 0 until roomRows.length()) {
                 val ro = roomRows.getJSONObject(j)
                 val room = roomFromJson(ro, planId)
                 incomingRoomIds += room.ge360Id
                 saveRoom(room)
-                val wallRows = ro.optJSONArray("walls")
+                val wallRows = if (ro.has("walls")) ro.getJSONArray("walls") else null
                 if (wallRows != null) {
                     val parsed = mutableListOf<FloorPlanWall>()
                     for (k in 0 until wallRows.length()) {
