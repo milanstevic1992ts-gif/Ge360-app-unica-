@@ -2,7 +2,7 @@ package it.edilmilan.ge360.backup
 
 /** Outcomes are independent: a valid local ZIP is not proof of an external copy. */
 internal enum class BackupDestination {
-    NOT_CONFIGURED, COPIED, FAILED, INTERRUPTED
+    NOT_CONFIGURED, COPIED, FAILED, INTERRUPTED, PROTECTION_REQUIRED
 }
 
 internal fun automaticBackupStatus(
@@ -19,6 +19,7 @@ internal fun automaticBackupStatus(
         BackupDestination.COPIED -> "OK"
         BackupDestination.FAILED -> "ERRORE"
         BackupDestination.INTERRUPTED -> "interrotto"
+        BackupDestination.PROTECTION_REQUIRED -> "bloccato: attiva cifratura"
     }
     return buildString {
         append(if (complete) "Backup automatico riuscito" else "Backup automatico parziale")

@@ -37,10 +37,11 @@ object BackupScratchV9 {
         var failed = 0
         val locations = listOf(
             context.cacheDir to { name: String -> isOwnedScratchName(name) },
-            File(context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS)
-                ?: context.filesDir, "GE360/Backups") to
+            File(context.filesDir, "GE360/Backups") to
                 { name: String -> isOwnedPartialArchiveName(name) }
-        )
+        ) + listOfNotNull(context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS)?.let {
+            File(it, "GE360/Backups") to { name: String -> isOwnedPartialArchiveName(name) }
+        })
         locations.forEach { (parent, matches) ->
             parent.listFiles()?.forEach { file ->
                 if (file.isFile && matches(file.name)) {
