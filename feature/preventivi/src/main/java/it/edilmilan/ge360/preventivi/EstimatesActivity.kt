@@ -187,7 +187,7 @@ class EstimatesActivity : AppCompatActivity() {
     private fun actions(r: EstimateRecord) {
         AlertDialog.Builder(this)
             .setTitle("${r.number} · ${r.clientName.ifBlank { "Senza cliente" }}")
-            .setItems(arrayOf("Apri / modifica", "Lavorazioni guidate, capitolato e prezzi", "Economia cantiere", "Condividi preventivo", "Prompt IA", "Duplica", "Varianti di metratura")) { _, i ->
+            .setItems(arrayOf("Apri / modifica", "Lavorazioni guidate, capitolato e prezzi", "Economia cantiere", "Condividi preventivo", "Prompt IA", "Duplica", "Varianti di metratura", "Calcola acconto e saldo")) { _, i ->
                 when (i) {
                     0 -> editHeader(r)
                     1 -> editItems(r)
@@ -196,6 +196,7 @@ class EstimatesActivity : AppCompatActivity() {
                     4 -> textDialog("Prompt preventivo", aiPrompt(r))
                     5 -> { store.duplicate(r); refresh(); toast("Preventivo duplicato") }
                     6 -> showMetricVariants(r.ge360Id)
+                    7 -> estimateSettlement(r)
                 }
             }.show()
     }
@@ -1284,6 +1285,53 @@ class EstimatesActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    /** Read-only settlement calculator. The operator supplies verified receipts
+     * for this quote; jobsite receipts are not silently attributed to it. */
+    private fun estimateSettlement(r: EstimateRecord) {
+        val current = store.get(r.id) ?: run { toast("Preventivo non disponibile"); return }
+        if (!current.finalTotal.isFinite() || current.finalTotal < 0.0) {
+            toast("Verifica il totale storico prima di calcolare il saldo")
+            return
+        }
+        val field = amountField(null, "Totale acconti già incassati €")
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(8))
+            addView(TextView(this@EstimatesActivity).apply {
+                text = "Totale salvato: ${euro(current.finalTotal)}\n\n" +
+                    "Inserisci solo gli incassi riferiti a questo preventivo. Il calcolo non registra pagamenti."
+            })
+            addView(field)
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Calcola acconto e saldo")
+            .setView(content).setNegativeButton("Annulla", null).setPositiveButton("Calcola", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                runCatching {
+                    val raw = field.text.toString().trim()
+                    require(Regex("^[0-9]+([,.][0-9]{1,2})?$").matches(raw)) {
+                        "Inserisci un importo non negativo con massimo due decimali (anche 0)"
+                    }
+                    val latest = store.get(current.id) ?: error("Preventivo non disponibile")
+                    require(latest.ge360Id == current.ge360Id && latest.updatedAt == current.updatedAt &&
+                        latest.finalTotal == current.finalTotal) { "Preventivo cambiato: riapri il calcolo" }
+                    val paid = EconomicEngine.cents(java.math.BigDecimal(raw.replace(',', '.')))
+                    EconomicEngine.balance(EconomicEngine.cents(latest.finalTotal), paid)
+                }.onSuccess { result ->
+                    dialog.dismiss()
+                    AlertDialog.Builder(this).setTitle("Calcolo saldo indicativo")
+                        .setMessage("Totale preventivo: ${euro(EconomicEngine.euroDouble(result.due))}\n" +
+                            "Acconti indicati: ${euro(EconomicEngine.euroDouble(result.paid))}\n" +
+                            "Residuo: ${euro(EconomicEngine.euroDouble(result.remaining))}\n" +
+                            "Eccedenza: ${euro(EconomicEngine.euroDouble(result.overpayment))}\n\n" +
+                            "Nessun movimento creato o modificato. Verifica gli incassi effettivi.")
+                        .setPositiveButton("Chiudi", null).show()
+                }.onFailure { field.error = it.message ?: "Importo non valido" }
+            }
+        }
+        dialog.show()
+    }
+
     private fun economics(r: EstimateRecord) {
         if (r.jobsiteId.isBlank()) {
             toast("Collega prima il preventivo a un cantiere")
@@ -1356,7 +1404,11 @@ class EstimatesActivity : AppCompatActivity() {
             "Stato: ${r.status} · Validità: ${r.validityDays} giorni\n" +
             descriptionText +
             "\nCAPITOLATO DELLE LAVORAZIONI\n$workText$optionalText$materialsText$exclusionsText\n\n" +
-            "RIEPILOGO ECONOMICO\nSubtotale: ${euro(t.subtotal)}\nTotale: ${euro(t.finalTotal)}" +
+            "RIEPILOGO ECONOMICO\nSubtotale: ${euro(t.subtotal)}\n" +
+            (if (t.discount != 0.0) "Sconto: ${euro(t.discount)}\n" else "") +
+            (if (t.surcharge != 0.0) "Maggiorazione: ${euro(t.surcharge)}\n" else "") +
+            (if (t.rounding != 0.0) "Arrotondamento: ${euro(t.rounding)}\n" else "") +
+            "Totale: ${euro(t.finalTotal)}" +
             technicalText + notesText
     }
 
