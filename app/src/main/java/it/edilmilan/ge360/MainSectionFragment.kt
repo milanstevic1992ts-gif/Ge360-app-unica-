@@ -309,13 +309,13 @@ class MainSectionFragment : Fragment() {
                 val description = buildString {
                     append("Revisione Android: ${preview.row.knownRevision ?: "—"}\n")
                     append("Revisione server: ${preview.row.remoteRevision}\n")
-                    append("Checksum contenuto: " + if (preview.checksumVerified) "verificato" else "non ricalcolato per questo modulo")
+                    append("Checksum contenuto: " + if (preview.checksumVerified) "verificato" else "non verificabile con il formato corrente")
                     append("\nCampi differenti: ${preview.totalDifferences}\n\n")
                     append(if (preview.differences.isEmpty()) "Nessuna differenza rilevata nei campi" else preview.differences.joinToString("\n"))
                     if (preview.totalDifferences > preview.differences.size) append("\n… altre differenze")
                     append("\n\n")
                     append(if (preview.canReconcile)
-                        "Il server contiene la versione dell'invio incerto. Puoi confermare la revisione senza modificare i dati Android. Eventuali modifiche successive restano in coda."
+                        "Il contenuto server corrisponde alla versione tentata. Puoi riconciliare la revisione senza modificare i dati Android. Eventuali modifiche successive restano in coda."
                     else "Confronto in sola lettura. Nessuna versione viene sovrascritta.")
                 }
                 val dialog = androidx.appcompat.app.AlertDialog.Builder(host)

@@ -28,16 +28,28 @@ internal object ConflictResolutionPolicy {
 
     /** Evidence of matching content, not proof of request identity. */
     fun canReconcile(entry: SyncQueueEntry?, known: Int?, knownChecksum: String?,
-                     remoteRevision: Int, remoteFingerprint: String, checksumVerified: Boolean): Boolean {
+                     remoteRevision: Int, remoteFingerprint: String, checksumVerified: Boolean,
+                     unchangedProof: Boolean = false): Boolean {
         if (!checksumVerified || entry == null || !entry.uncertain) return false
         val base = entry.attemptedBase ?: return false
         if (base == 0) {
             if (known != null && known != 0) return false
             if (!knownChecksum.isNullOrEmpty()) return false
         } else if (known != base || knownChecksum != entry.attemptedServerChecksum) return false
-        return remoteRevision.toLong() == base.toLong() + 1L &&
-            remoteFingerprint == entry.attemptedFingerprint
+        val revisionFits = remoteRevision.toLong() == base.toLong() + 1L ||
+            (base > 0 && remoteRevision == base && unchangedProof)
+        return revisionFits && remoteFingerprint == entry.attemptedFingerprint
     }
+
+    /** Bound to the exact attempted fingerprint and revision, not the newest local edit. */
+    fun encodeProof(entry: SyncQueueEntry, checksum: String): String {
+        require(entry.uncertain && checksum.matches(Regex("^[0-9a-f]{64}$")))
+        return "${entry.attemptedBase}|${entry.attemptedFingerprint}|$checksum"
+    }
+
+    fun proofMatches(entry: SyncQueueEntry?, proof: String?, remoteChecksum: String): Boolean =
+        entry?.uncertain == true && remoteChecksum.matches(Regex("^[0-9a-f]{64}$")) &&
+            proof == encodeProof(entry, remoteChecksum)
 
     fun mayRetryUncertain(entry: SyncQueueEntry?): Boolean = entry?.uncertain != true
 }

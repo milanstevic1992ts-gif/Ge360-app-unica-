@@ -53,4 +53,18 @@ class ConflictResolutionPolicyTest {
         assertTrue(ConflictResolutionPolicy.mayRetryUncertain(SyncQueueEntry(a, 1)))
         assertTrue(ConflictResolutionPolicy.mayRetryUncertain(null))
     }
+    @Test fun checksumProofIsBoundToOriginalAttempt() {
+        val entry = SyncQueueEntry(a, 1).markAttempt(2, b).copy(fingerprint = c)
+        val proof = ConflictResolutionPolicy.encodeProof(entry, c)
+        assertTrue(ConflictResolutionPolicy.proofMatches(entry, proof, c))
+        assertFalse(ConflictResolutionPolicy.proofMatches(entry, proof, b))
+        assertFalse(ConflictResolutionPolicy.proofMatches(entry.markAttempt(3, b), proof, c))
+        assertFalse(ConflictResolutionPolicy.proofMatches(entry.clearAttempt(), proof, c))
+    }
+    @Test fun sameRevisionRequiresVerifiedUnchangedProof() {
+        val entry = SyncQueueEntry(a, 1).markAttempt(2, b)
+        assertFalse(ConflictResolutionPolicy.canReconcile(entry, 2, b, 2, a, true))
+        assertTrue(ConflictResolutionPolicy.canReconcile(entry, 2, b, 2, a, true, unchangedProof = true))
+        assertFalse(ConflictResolutionPolicy.canReconcile(entry, 2, b, 2, c, true, unchangedProof = true))
+    }
 }
