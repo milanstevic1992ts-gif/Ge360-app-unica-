@@ -234,6 +234,39 @@ class MainSectionFragment : Fragment() {
             Tool("Backup", "Backup e ripristino", BackupActivity::class.java),
             Tool("Centro diagnostico", "Integrità dati, documenti e backup", DiagnosticsActivity::class.java)
         )
+        secondaryButton("Centro conflitti Data Hub") {
+            val app = requireContext().applicationContext
+            DataHubSyncCoordinator.inspectConflicts(app) { result ->
+                val host = activity ?: return@inspectConflicts
+                if (host.isFinishing || host.isDestroyed) return@inspectConflicts
+                result.onSuccess { rows ->
+                    val labels = rows.map { row ->
+                        val status = when (row.kind) {
+                            "CLEAN" -> "Allineato"
+                            "LOCAL_ONLY" -> "Modifiche Android / inizializzazione"
+                            "REMOTE_ONLY" -> "Modifiche server"
+                            "BOTH_CHANGED" -> "Modifiche concorrenti"
+                            "NO_BASELINE" -> "Baseline non verificata"
+                            "SERVER_MISSING" -> "Modulo remoto assente"
+                            "SERVER_REGRESSED" -> "Revisione server regressiva"
+                            "SAME_REVISION_DIFFERENT_CHECKSUM" -> "Checksum divergente"
+                            "UNCERTAIN_PUSH" -> "Invio incerto"
+                            "INCOMPLETE_PULL" -> "Ricezione incompleta"
+                            else -> row.kind
+                        }
+                        "${row.name} · $status\nRev. locale ${row.knownRevision ?: "—"} / server ${row.remoteRevision}"
+                    }
+                    androidx.appcompat.app.AlertDialog.Builder(host)
+                        .setTitle("Centro conflitti · ${rows.size} moduli")
+                        .setItems(labels.toTypedArray()) { _, index ->
+                            showConflictComparison(app, rows[index].name)
+                        }
+                        .setNegativeButton("Chiudi", null).show()
+                }.onFailure {
+                    Toast.makeText(host, "Confronto non disponibile: verifica server, coda e configurazione.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         secondaryButton("Ricevi Messaggi da Data Hub (anteprima)") {
             val app = requireContext().applicationContext
             DataHubSyncCoordinator.previewPull(app) { result ->
@@ -264,6 +297,40 @@ class MainSectionFragment : Fragment() {
                 // Callback is delivered on the main thread. The fragment may
                 // have been detached while the server was processing the request.
                 context?.let { Toast.makeText(it, result.message, Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
+    private fun showConflictComparison(app: android.content.Context, name: String) {
+        DataHubSyncCoordinator.compareConflict(app, name) { result ->
+            val host = activity ?: return@compareConflict
+            if (host.isFinishing || host.isDestroyed) return@compareConflict
+            result.onSuccess { preview ->
+                val description = buildString {
+                    append("Revisione Android: ${preview.row.knownRevision ?: "—"}\n")
+                    append("Revisione server: ${preview.row.remoteRevision}\n")
+                    append("Checksum contenuto: " + if (preview.checksumVerified) "verificato" else "non ricalcolato per questo modulo")
+                    append("\nCampi differenti: ${preview.totalDifferences}\n\n")
+                    append(if (preview.differences.isEmpty()) "Nessuna differenza rilevata nei campi" else preview.differences.joinToString("\n"))
+                    if (preview.totalDifferences > preview.differences.size) append("\n… altre differenze")
+                    append("\n\n")
+                    append(if (preview.canReconcile)
+                        "Il server contiene la versione dell'invio incerto. Puoi confermare la revisione senza modificare i dati Android. Eventuali modifiche successive restano in coda."
+                    else "Confronto in sola lettura. Nessuna versione viene sovrascritta.")
+                }
+                val dialog = androidx.appcompat.app.AlertDialog.Builder(host)
+                    .setTitle("Confronto · ${preview.row.name}").setMessage(description)
+                    .setNegativeButton("Chiudi", null)
+                if (preview.canReconcile) dialog.setPositiveButton("Riconcilia revisione") { _, _ ->
+                    DataHubSyncCoordinator.reconcileConflict(app, preview) { outcome ->
+                        context?.let {
+                            Toast.makeText(it, outcome.getOrNull() ?: "Riconciliazione non completata: ripeti il confronto.", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+                dialog.show()
+            }.onFailure {
+                Toast.makeText(host, "Snapshot non disponibile, incompatibile o non verificabile. Nessun dato sostituito.", Toast.LENGTH_LONG).show()
             }
         }
     }
