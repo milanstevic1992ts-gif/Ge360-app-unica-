@@ -72,4 +72,12 @@ class RestoreGraphV11Test {
     @Test fun contradictoryUuidFieldsRejected() {
         rejects(data(finance = mod("transactions", row(expense, "ge360_id" to missing))))
     }
+    @Test fun whitespaceCannotHideOrphanCanonicalUuid() {
+        rejects(data(jobs = mod("jobsites", row(job, "clientGe360Id" to " $missing "))))
+    }
+    @Test fun duplicateNumericClientMappingRejected() {
+        val a = row(client).put("backupId", 1)
+        val b = row(missing).put("backupId", 1)
+        rejects(data(clients = mod("clients", a, b)))
+    }
 }

@@ -86,6 +86,7 @@ internal object RestoreLinksV10 {
         var historical = 0
         fun link(id: String, available: Set<String>, kind: String) {
             if (id.isBlank()) return
+            require(!uuid.matches(id.trim()) || id == id.trim()) { "Riferimento UUID con spazi: $kind" }
             if (!uuid.matches(id)) {
                 historical++
                 return
@@ -154,6 +155,8 @@ internal object RestoreLinksV10 {
                 each(bindings) { binding ->
                     val planId = binding.optString("planGe360Id")
                     val roomId = binding.optString("roomGe360Id")
+                    require(!uuid.matches(planId.trim()) || planId == planId.trim()) { "UUID rilievo con spazi" }
+                    require(!uuid.matches(roomId.trim()) || roomId == roomId.trim()) { "UUID stanza con spazi" }
                     if (uuid.matches(planId)) {
                         checked++
                         require(planId in planRooms) {

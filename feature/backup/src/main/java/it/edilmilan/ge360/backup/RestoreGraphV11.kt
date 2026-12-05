@@ -71,7 +71,15 @@ internal object RestoreGraphV11 {
     fun check(incoming: Data, local: Data, replace: Boolean): RestoreLinksV10.Report {
         val i = incoming.links
         val l = local.links
-        JSONObject(i.clients).getJSONArray("clients")
+        val incomingClients = JSONObject(i.clients)
+        incomingClients.getJSONArray("clients")
+        // Numeric IDs are only a temporary mapping for relationship history
+        // inside this specific archive. They must never identify two clients.
+        val backupIds = hashSetOf<Long>()
+        rows(incomingClients, "clients").forEach { row ->
+            val number = row.optLong("backupId", 0)
+            if (number > 0) require(backupIds.add(number)) { "ID locale cliente ambiguo nel backup" }
+        }
         JSONObject(i.jobs).getJSONArray("jobsites")
         JSONObject(i.estimates).getJSONArray("estimates")
         JSONObject(incoming.finances).getJSONArray("transactions")
