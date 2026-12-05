@@ -130,6 +130,7 @@ object DataHubSyncCoordinator {
                             work(app)
                         }
                     }
+                    running.set(false)
                     // Do not display raw HTTP response bodies or server payloads.
                     deliverPull(result)
                 } finally { running.set(false) }
@@ -207,6 +208,11 @@ object DataHubSyncCoordinator {
             }
             marker.before
         } else {
+            // The previously acknowledged server checksum must also describe
+            // the actual clean local payload, not merely a syntactically valid ACK.
+            require(actual == prefs.getString(KEY_CHECKSUM_PREFIX + PULL_MODULE, null)) {
+                "Baseline Messaggi non verificabile: sincronizzazione o riconciliazione necessaria"
+            }
             require(PullSafety.eligible(prefs.getInt(KEY_REV_PREFIX + PULL_MODULE, 0),
                 remote.revision, prefs.getString(KEY_LOCAL_HASH + PULL_MODULE, null), localHash,
                 prefs.getString(KEY_CHECKSUM_PREFIX + PULL_MODULE, null), remote.checksum, false)) {

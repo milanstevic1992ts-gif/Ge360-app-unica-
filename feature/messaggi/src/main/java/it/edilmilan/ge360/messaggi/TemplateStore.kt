@@ -87,7 +87,9 @@ class TemplateStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
             put("last_used_at", template.lastUsedAt)
         }
         return if (template.id > 0) {
-            writableDatabase.update(TABLE, values, "id=?", arrayOf(template.id.toString()))
+            check(writableDatabase.update(TABLE, values, "id=?", arrayOf(template.id.toString())) == 1) {
+                "Modello non più presente: conserva il testo e salva come nuovo modello"
+            }
             template.id
         } else {
             writableDatabase.insertOrThrow(TABLE, null, values).also { template.id = it }

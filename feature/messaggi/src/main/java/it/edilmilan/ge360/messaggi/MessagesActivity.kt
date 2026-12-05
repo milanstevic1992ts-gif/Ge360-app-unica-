@@ -288,7 +288,11 @@ class MessagesActivity : AppCompatActivity() {
                 item.category = category.selectedItem.toString()
                 item.tags = tags.text.toString()
                 item.body = text.text.toString()
-                store.save(item)
+                val saved = runCatching { store.save(item) }
+                if (saved.isFailure) {
+                    Toast.makeText(this, "Salvataggio non riuscito: il modello potrebbe essere stato sostituito. Il testo resta aperto.", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
                 dialog.dismiss()
                 loadTemplates()
             }
