@@ -30,6 +30,7 @@ import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
+import it.edilmilan.ge360.core.common.economy.EconomicEngine
 import it.edilmilan.ge360.giornata.DailyStore
 import it.edilmilan.ge360.spese.FinanceStore
 import java.text.NumberFormat
@@ -938,7 +939,7 @@ class EstimatesActivity : AppCompatActivity() {
         updateTotal(r, total)
 
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Lavorazioni guidate, capitolato e prezzi")
+            .setTitle(if (r.calculationVersion == 1) "Lavorazioni e prezzi · Calcolo storico" else "Lavorazioni e prezzi · Calcolo in centesimi")
             .setView(root)
             .setPositiveButton("Salva", null)
             .setNegativeButton("Annulla", null)
@@ -1227,7 +1228,8 @@ class EstimatesActivity : AppCompatActivity() {
         val standard = r.items.count { it.priceListCode.startsWith(StandardWorkCatalog.PREFIX) }
         val bathroomSpecific = r.items.count { it.priceListCode.startsWith(BathroomWorkCatalog.PREFIX) }
         val guided = r.items.count { GuidedWorkCatalog.isGuidedCode(it.priceListCode) }
-        view.text = "Subtotale ${euro(t.subtotal)} · Totale ${euro(t.finalTotal)} · ${r.items.count { it.included && !it.optional }} voci · ${standard + bathroomSpecific + guided} tecniche"
+        view.text = "Subtotale ${euro(t.subtotal)} · Totale ${euro(t.finalTotal)} · ${r.items.count { it.included && !it.optional }} voci · ${standard + bathroomSpecific + guided} tecniche" +
+            if (r.calculationVersion == 1) " · Metodo storico" else ""
     }
 
     private fun showPriceList() {
@@ -1290,10 +1292,14 @@ class EstimatesActivity : AppCompatActivity() {
         val finance = finances.jobsiteSummary(r.jobsiteId)
         val breakdown = daily.laborBreakdownForJobsite(r.jobsiteId)
         val minutes = breakdown.sumOf { it.minutes }
-        val laborCost = breakdown.sumOf { it.cost }
+        val now = System.currentTimeMillis()
+        val laborCents = EconomicEngine.sum(daily.sessionsForJobsite(r.jobsiteId).map { it.laborCostCents(now) })
+        val laborCost = EconomicEngine.euroDouble(laborCents)
         val unratedMinutes = breakdown.sumOf { it.unratedMinutes }
-        val knownCosts = finance.expense + laborCost
-        val margin = r.finalTotal - knownCosts
+        val result = EconomicEngine.profit(EconomicEngine.cents(r.finalTotal),
+            listOf(EconomicEngine.cents(finance.expense), laborCents))
+        val knownCosts = EconomicEngine.euroDouble(result.costs)
+        val margin = EconomicEngine.euroDouble(result.profit)
         val laborLines = if (breakdown.isEmpty()) {
             "Nessuna ora registrata in Giornata"
         } else breakdown.joinToString("\n") { row ->
@@ -1320,6 +1326,7 @@ class EstimatesActivity : AppCompatActivity() {
                 "MARGINE OPERATIVO STIMATO: ${euro(margin)}\n\n" +
                 "Incassi registrati: ${euro(finance.income)}\n" +
                 "Saldo di cassa: ${euro(finance.balance)}" + warning + "\n\n" +
+                "Gli incassi sono del cantiere, non necessariamente di questo preventivo: non costituiscono un saldo cliente verificato. " +
                 "Nota: non è utile netto. Imposte, costi indiretti, ammortamenti e variazioni restano separati. " +
                 "Se un collaboratore è già contabilizzato in Spese, evita di conteggiare due volte lo stesso costo."
         )

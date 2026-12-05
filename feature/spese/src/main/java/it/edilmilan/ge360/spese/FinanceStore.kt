@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
 import it.edilmilan.ge360.core.common.db.atomicWrite
 import it.edilmilan.ge360.core.common.db.requireSingleUpdate
+import it.edilmilan.ge360.core.common.economy.EconomicEngine
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -235,9 +236,11 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
 
     fun jobsiteSummary(jobsiteId: String): JobsiteFinanceSummary {
         val rows = forJobsite(jobsiteId)
-        val income = rows.filter { it.type == FinanceType.INCOME }.sumOf { it.amount }
-        val expense = rows.filter { it.type == FinanceType.EXPENSE }.sumOf { it.amount }
-        return JobsiteFinanceSummary(income, expense, income - expense, rows.size)
+        val income = EconomicEngine.sum(rows.filter { it.type == FinanceType.INCOME }.map { EconomicEngine.cents(it.amount) })
+        val expense = EconomicEngine.sum(rows.filter { it.type == FinanceType.EXPENSE }.map { EconomicEngine.cents(it.amount) })
+        val result = EconomicEngine.profit(income, listOf(expense))
+        return JobsiteFinanceSummary(EconomicEngine.euroDouble(income), EconomicEngine.euroDouble(expense),
+            EconomicEngine.euroDouble(result.profit), rows.size)
     }
 
     /**
