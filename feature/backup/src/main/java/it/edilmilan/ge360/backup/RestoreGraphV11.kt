@@ -9,7 +9,12 @@ internal object RestoreGraphV11 {
     data class Data(val links: RestoreLinksV10.Snapshot, val daily: String?, val finances: String)
     private val uuid = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
     private fun key(value: String) = if (uuid.matches(value)) value.lowercase(Locale.ROOT) else value
-    private fun id(row: JSONObject) = row.optString("ge360Id").ifBlank { row.optString("ge360_id") }
+    private fun id(row: JSONObject): String {
+        val camel = row.optString("ge360Id")
+        val snake = row.optString("ge360_id")
+        require(camel.isBlank() || snake.isBlank() || camel == snake) { "Identificativi UUID contraddittori" }
+        return camel.ifBlank { snake }
+    }
     private fun rows(root: JSONObject, field: String): List<JSONObject> {
         if (!root.has(field)) return emptyList()
         val a = root.getJSONArray(field)
@@ -46,7 +51,9 @@ internal object RestoreGraphV11 {
         val previous = old?.let(::JSONObject) ?: JSONObject()
         fields.forEach { field ->
             val incomingRows = rows(next, field)
-            val oldRows = if (replace) emptyList() else rows(previous, field)
+            // These two legacy sidecars survive a replace when absent.
+            val preserved = !next.has(field) && field in setOf("factualTimeline", "workBindings")
+            val oldRows = if (replace && !preserved) emptyList() else rows(previous, field)
             val combined = mergeRows(oldRows, incomingRows, field) { a, b ->
                 if (field == "floorPlans") {
                     JSONObject(b.toString()).put("rooms",
@@ -64,9 +71,13 @@ internal object RestoreGraphV11 {
     fun check(incoming: Data, local: Data, replace: Boolean): RestoreLinksV10.Report {
         val i = incoming.links
         val l = local.links
+        JSONObject(i.clients).getJSONArray("clients")
+        JSONObject(i.jobs).getJSONArray("jobsites")
+        JSONObject(i.estimates).getJSONArray("estimates")
+        JSONObject(incoming.finances).getJSONArray("transactions")
         val effective = RestoreLinksV10.Snapshot(
             clients = requireNotNull(module(l.clients, i.clients, replace, "clients", "factualTimeline")),
-            jobs = requireNotNull(module(l.jobs, i.jobs, replace, "jobsites", "progressItems", "milestones")),
+            jobs = requireNotNull(module(l.jobs, i.jobs, replace, "jobsites", "progressItems", "milestones", "progressSnapshots")),
             estimates = requireNotNull(module(l.estimates, i.estimates, replace, "estimates")),
             scanner = requireNotNull(module(l.scanner, i.scanner, replace, "documents")),
             gallery = requireNotNull(module(l.gallery, i.gallery, replace, "photos")),
@@ -77,6 +88,10 @@ internal object RestoreGraphV11 {
         val finances = requireNotNull(module(local.finances, incoming.finances, replace, "transactions"))
         val base = RestoreLinksV10.check(effective, replaceAll = true)
         val jobs = rows(JSONObject(effective.jobs), "jobsites").associateBy(::id)
+        val clients = rows(JSONObject(effective.clients), "clients").associateBy(::id)
+        val estimates = rows(JSONObject(effective.estimates), "estimates")
+        val items = estimates.flatMap { rows(it, "items") }
+        verifyIds(items, "voci di tutti i preventivi")
         val expenses = rows(JSONObject(finances), "transactions")
         verifyIds(expenses, "spese")
         val expenseById = expenses.associateBy(::id)
@@ -94,6 +109,12 @@ internal object RestoreGraphV11 {
             require(value in available) { "Riferimento UUID non presente: $kind" }
         }
         fun job(value: String) = link(value, jobs.keys, "cantiere")
+        rows(JSONObject(effective.jobs), "progressSnapshots").forEach { job(it.optString("jobsiteId")) }
+        rows(JSONObject(effective.clients), "factualTimeline").forEach { event ->
+            link(event.optString("clientGe360Id"), clients.keys, "cliente della cronologia")
+            job(event.optString("jobsiteGe360Id"))
+        }
+        records += items.size
         expenses.forEach { expense ->
             if (!expense.optString("scope").equals("private", true)) job(expense.optString("jobsite_id"))
         }

@@ -18,8 +18,9 @@ class RestoreGraphV11Test {
     private fun data(jobs: String = mod("jobsites", row(job, "clientGe360Id" to client)),
                      daily: String? = null, finance: String = mod("transactions"),
                      scanner: String = mod("documents"), plans: String? = null,
-                     clients: String = mod("clients", row(client))) =
-        RestoreGraphV11.Data(RestoreLinksV10.Snapshot(clients, jobs, mod("estimates"), scanner,
+                     clients: String = mod("clients", row(client)),
+                     estimates: String = mod("estimates")) =
+        RestoreGraphV11.Data(RestoreLinksV10.Snapshot(clients, jobs, estimates, scanner,
             mod("photos"), plans), daily, finance)
     private fun rejects(incoming: RestoreGraphV11.Data, local: RestoreGraphV11.Data = data(), replace: Boolean = true) {
         assertTrue(runCatching { RestoreGraphV11.check(incoming, local, replace) }.isFailure)
@@ -59,5 +60,16 @@ class RestoreGraphV11Test {
         val local = data(daily = mod("reports", row(room, "jobsiteId" to job, "workDate" to "2026-12-05")))
         val incoming = data(daily = mod("reports", row(missing, "jobsiteId" to job, "workDate" to "2026-12-05")))
         rejects(incoming, local, false)
+    }
+    @Test fun duplicateItemAcrossEstimatesRejected() {
+        val a = row(job).put("items", JSONArray().put(row(room)))
+        val b = row(missing).put("items", JSONArray().put(row(room)))
+        rejects(data(estimates = mod("estimates", a, b)))
+    }
+    @Test fun requiredArrayCannotBeSilentlyMissing() {
+        rejects(data(jobs = "{}"))
+    }
+    @Test fun contradictoryUuidFieldsRejected() {
+        rejects(data(finance = mod("transactions", row(expense, "ge360_id" to missing))))
     }
 }
