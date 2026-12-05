@@ -398,7 +398,21 @@ class FloorPlanStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null
             put("sort_order", room.sortOrder)
             put("updated_at", room.updatedAt)
         }
-        writableDatabase.insertWithOnConflict("floor_plan_rooms", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            require(get(room.floorPlanId) != null) { "Rilievo della stanza non presente" }
+            db.query("floor_plan_rooms", arrayOf("ge360_id", "floor_plan_id"),
+                "ge360_id = ? COLLATE NOCASE", arrayOf(room.ge360Id), null, null, null).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    require(cursor.getString(0) == room.ge360Id && cursor.getString(1) == room.floorPlanId) {
+                        "UUID stanza già assegnato a un altro rilievo"
+                    }
+                    check(db.update("floor_plan_rooms", v, "ge360_id=?", arrayOf(room.ge360Id)) == 1)
+                } else db.insertOrThrow("floor_plan_rooms", null, v)
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
 
     fun deleteRoom(roomId: String) {
@@ -442,7 +456,22 @@ class FloorPlanStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null
             put("sort_order", wall.sortOrder)
             put("updated_at", wall.updatedAt)
         }
-        writableDatabase.insertWithOnConflict("floor_plan_walls", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.query("floor_plan_rooms", arrayOf("ge360_id"),
+                "ge360_id=? AND floor_plan_id=?", arrayOf(wall.roomId, wall.floorPlanId),
+                null, null, null).use { require(it.moveToFirst()) { "Stanza della parete non presente" } }
+            db.query("floor_plan_walls", arrayOf("ge360_id", "floor_plan_id", "room_id"),
+                "ge360_id = ? COLLATE NOCASE", arrayOf(wall.ge360Id), null, null, null).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    require(cursor.getString(0) == wall.ge360Id && cursor.getString(1) == wall.floorPlanId &&
+                        cursor.getString(2) == wall.roomId) { "UUID parete già assegnato a un'altra stanza" }
+                    check(db.update("floor_plan_walls", values, "ge360_id=?", arrayOf(wall.ge360Id)) == 1)
+                } else db.insertOrThrow("floor_plan_walls", null, values)
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
 
     fun deleteWall(wallId: String) {
@@ -454,6 +483,8 @@ class FloorPlanStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null
     }
 
     fun replaceWalls(room: FloorPlanRoom, rows: List<FloorPlanWall>) {
+        require(rows.filter { it.ge360Id.isNotBlank() }.distinctBy { it.ge360Id.lowercase(java.util.Locale.ROOT) }.size ==
+            rows.count { it.ge360Id.isNotBlank() }) { "UUID parete duplicato" }
         val db = writableDatabase
         db.beginTransaction()
         try {
@@ -465,17 +496,7 @@ class FloorPlanStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null
                     sortOrder = index,
                     updatedAt = System.currentTimeMillis()
                 )
-                val values = ContentValues().apply {
-                    put("ge360_id", wall.ge360Id)
-                    put("floor_plan_id", wall.floorPlanId)
-                    put("room_id", wall.roomId)
-                    put("length", wall.length.coerceAtLeast(0.0))
-                    put("direction", WallDirections.normalized(wall.direction))
-                    put("note", wall.note.trim())
-                    put("sort_order", wall.sortOrder)
-                    put("updated_at", wall.updatedAt)
-                }
-                db.insertWithOnConflict("floor_plan_walls", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                saveWall(wall)
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }

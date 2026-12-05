@@ -175,16 +175,33 @@ class ClientStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, D
 
     fun save(client: ClientRecord): Long {
         val now = System.currentTimeMillis()
-        ensureIdentity(client)
-        client.pulse = client.pulse.coerceIn(0, 100)
-        client.updatedAt = now
-        if (client.createdAt <= 0) client.createdAt = now
-        val values = toValues(client)
-        return if (client.id > 0) {
-            writableDatabase.update("clients", values, "id=?", arrayOf(client.id.toString()))
-            client.id
-        } else {
-            writableDatabase.insertOrThrow("clients", null, values).also { client.id = it }
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            if (client.id > 0) {
+                val previous = get(client.id) ?: error("Cliente non più presente")
+                if (previous.ge360Id.isNotBlank()) {
+                    if (client.ge360Id.isBlank()) client.ge360Id = previous.ge360Id
+                    require(client.ge360Id == previous.ge360Id) { "UUID cliente non modificabile" }
+                }
+            }
+            ensureIdentity(client)
+            db.query("clients", arrayOf("id"), "ge360_id = ? COLLATE NOCASE AND id <> ?",
+                arrayOf(client.ge360Id, client.id.toString()), null, null, null, "1").use {
+                require(!it.moveToFirst()) { "Identificativo cliente già assegnato" }
+            }
+            client.pulse = client.pulse.coerceIn(0, 100)
+            client.updatedAt = now
+            if (client.createdAt <= 0) client.createdAt = now
+            val values = toValues(client)
+            val saved = if (client.id > 0) {
+                check(db.update("clients", values, "id=?", arrayOf(client.id.toString())) == 1)
+                client.id
+            } else db.insertOrThrow("clients", null, values).also { client.id = it }
+            db.setTransactionSuccessful()
+            return saved
+        } finally {
+            db.endTransaction()
         }
     }
 
