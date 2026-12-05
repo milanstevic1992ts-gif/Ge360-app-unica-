@@ -249,6 +249,37 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         EstimateIntegrityPolicy.protected(record.status,
             hasAcceptance(readableDatabase, record.ge360Id) || historicalLock(record.ge360Id))
 
+    private fun verifyProtectedContent(record: EstimateRecord) {
+        val accepted = integrityHistory(record.ge360Id).firstOrNull {
+            it.type == "ACCEPTED" || it.type == "PROTECTED_BASELINE"
+        }
+        if (accepted != null) {
+            val original = integritySnapshot(accepted)
+            require(EstimateIntegrityPolicy.mayTransition(original.status, record.status) &&
+                fullSnapshot(record.copy(status=original.status)) == fullSnapshot(original)) {
+                "Contenuto protetto divergente dallo storico: consulta la versione originale"
+            }
+        }
+        EstimateLifecycleStore(appContext).use { lifecycle ->
+            val raw = lifecycle.acceptedSnapshot(record.ge360Id)
+            if (raw != null) {
+                val original = JSONObject(raw)
+                val current = JSONObject(EstimateLifecycleStore.snapshotJson(record))
+                val originalStatus = original.getString("status")
+                require(EstimateIntegrityPolicy.mayTransition(originalStatus, record.status)) {
+                    "Stato divergente dallo snapshot accettato"
+                }
+                original.remove("status")
+                current.remove("status")
+                // Both snapshots use the existing lifecycle writer. Compare
+                // known fields, including saved totals, not mutable row IDs.
+                require(original.toString() == current.toString()) {
+                    "Contenuto divergente dallo snapshot accettato legacy"
+                }
+            }
+        }
+    }
+
     private fun addIntegrityEvent(db: SQLiteDatabase, record: EstimateRecord, type: String,
                                   sharedText: String? = null) {
         val snapshot = if (sharedText == null) fullSnapshot(record)
@@ -269,6 +300,7 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             require(current.updatedAt == record.updatedAt && fullSnapshot(current) == fullSnapshot(record)) {
                 "Preventivo cambiato: ripeti la condivisione"
             }
+            if (isProtected(current)) verifyProtectedContent(current)
             addIntegrityEvent(writableDatabase, current, "SHARE_PREPARED", text)
         }
     }
@@ -1355,6 +1387,7 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
                 require(EstimateIntegrityPolicy.mayWrite(previous.status, record.status, locked, unchanged)) {
                     "Preventivo protetto: crea una revisione, variante o extra"
                 }
+                if (locked) verifyProtectedContent(previous)
                 if (locked && importedAmounts) require(previous.subtotal == record.subtotal &&
                     previous.finalTotal == record.finalTotal && previous.items.map { it.total } == record.items.map { it.total }) {
                     "Importi storici divergenti"
@@ -1366,7 +1399,22 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
                 // edit or another save of identical contents.
                 if (unchanged) {
                     record.subtotal = previous.subtotal; record.finalTotal = previous.finalTotal
-                    record.items.zip(previous.items).forEach { (item, old) -> item.total = old.total }
+                    record.items.zip(previous.items).forEach { (item, old) ->
+                        item.total = old.total; item.id = old.id; item.estimateId = old.estimateId
+                    }
+                    // Status changes do not rewrite any commercial rows.
+                    val changed = previous.status != record.status
+                    val revision = if (changed) now else previous.updatedAt
+                    if (changed) {
+                        requireSingleUpdate(db.update("estimates", ContentValues().apply {
+                            put("status", record.status); put("updated_at", revision)
+                        }, "id=? AND updated_at=?", arrayOf(record.id.toString(), editorRevision.toString())))
+                        val type = if (!locked && EstimateIntegrityPolicy.protected(record.status, false)) "ACCEPTED" else "STATUS"
+                        addIntegrityEvent(db, previous.copy(status=record.status), type)
+                    }
+                    db.setTransactionSuccessful()
+                    record.updatedAt = revision
+                    return previous.id
                 }
             }
             if (!unchanged && !importedAmounts) recalculateEstimate(record)
