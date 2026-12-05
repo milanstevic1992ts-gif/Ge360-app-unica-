@@ -1319,11 +1319,13 @@ class EstimatesActivity : AppCompatActivity() {
                     EconomicEngine.balance(EconomicEngine.cents(latest.finalTotal), paid)
                 }.onSuccess { result ->
                     dialog.dismiss()
+                    val formatter = java.text.NumberFormat.getCurrencyInstance(Locale.ITALY)
+                    fun money(cents: Long) = formatter.format(EconomicEngine.euros(cents))
                     AlertDialog.Builder(this).setTitle("Calcolo saldo indicativo")
-                        .setMessage("Totale preventivo: ${euro(EconomicEngine.euroDouble(result.due))}\n" +
-                            "Acconti indicati: ${euro(EconomicEngine.euroDouble(result.paid))}\n" +
-                            "Residuo: ${euro(EconomicEngine.euroDouble(result.remaining))}\n" +
-                            "Eccedenza: ${euro(EconomicEngine.euroDouble(result.overpayment))}\n\n" +
+                        .setMessage("Totale preventivo: ${money(result.due)}\n" +
+                            "Acconti indicati: ${money(result.paid)}\n" +
+                            "Residuo: ${money(result.remaining)}\n" +
+                            "Eccedenza: ${money(result.overpayment)}\n\n" +
                             "Nessun movimento creato o modificato. Verifica gli incassi effettivi.")
                         .setPositiveButton("Chiudi", null).show()
                 }.onFailure { field.error = it.message ?: "Importo non valido" }
