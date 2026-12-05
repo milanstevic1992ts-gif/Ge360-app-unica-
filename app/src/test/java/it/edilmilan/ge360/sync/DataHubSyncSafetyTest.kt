@@ -20,4 +20,8 @@ class DataHubSyncSafetyTest {
     @Test fun divergedRevisionIsBlocked() {
         assertFalse(DataHubSyncSafety.canPush(true, 6, 7))
     }
+    @Test fun negativeRevisionsNeverAuthorizeWrites() {
+        assertFalse(DataHubSyncSafety.canPush(true, -1, -1))
+        assertFalse(DataHubSyncSafety.canPush(false, 0, -1))
+    }
 }

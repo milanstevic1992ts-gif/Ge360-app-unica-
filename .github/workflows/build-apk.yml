@@ -37,6 +37,7 @@ jobs:
         continue-on-error: true
         run: |
           gradle \
+            :app:testDebugUnitTest \
             :core:common:testDebugUnitTest \
             :core:backup:testDebugUnitTest \
             :feature:backup:testDebugUnitTest \

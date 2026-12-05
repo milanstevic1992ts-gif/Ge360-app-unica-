@@ -47,7 +47,8 @@ class JsonHttpClient {
         method: String = "GET",
         body: JSONObject? = null,
         timeoutMs: Int = 10_000,
-        extraHeaders: Map<String, String> = emptyMap()
+        extraHeaders: Map<String, String> = emptyMap(),
+        followRedirects: Boolean = true
     ): BridgeHttpResponse {
         require(config.configured) { "Servizio non configurato" }
         if (config.baseUrl.startsWith("http://", true) && !config.allowInsecureHttp) {
@@ -55,6 +56,7 @@ class JsonHttpClient {
         }
         val cleanPath = if (path.startsWith('/')) path else "/$path"
         val connection = (URL(config.baseUrl.trimEnd('/') + cleanPath).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = followRedirects
             requestMethod = method.uppercase()
             connectTimeout = timeoutMs
             readTimeout = timeoutMs

@@ -1,0 +1,80 @@
+package it.edilmilan.ge360.sync
+
+import org.json.JSONObject
+
+/** Fail closed: an HTTP 2xx is not a module acknowledgement. */
+internal object DataHubProtocol {
+    private val moduleName = Regex("^[a-z0-9][a-z0-9_-]{0,63}$")
+    private val sha = Regex("^[0-9a-f]{64}$")
+    data class State(val revision: Int, val checksum: String)
+    data class Ack(val name: String, val status: String, val revision: Int, val checksum: String) {
+        val accepted: Boolean get() = status in setOf("created", "updated", "unchanged")
+    }
+    private fun string(row: JSONObject, field: String): String =
+        row.get(field) as? String ?: error("Campo Data Hub non valido: $field")
+    private fun revision(row: JSONObject): Int {
+        val value = row.get("serverRevision")
+        require(value is Number && value.toString().matches(Regex("^[0-9]+$"))) { "Revisione server non valida" }
+        return value.toString().toIntOrNull() ?: error("Revisione server fuori intervallo")
+    }
+    private fun name(row: JSONObject): String = string(row, "name").also {
+        require(moduleName.matches(it)) { "Nome modulo Data Hub non valido" }
+    }
+    private fun checksum(row: JSONObject, rev: Int): String = string(row, "checksum").also {
+        require(sha.matches(it) || (rev == 0 && it.isEmpty())) { "Checksum Data Hub non valido" }
+    }
+
+    fun state(response: JSONObject): Map<String, State> {
+        val rows = response.getJSONArray("modules")
+        val result = linkedMapOf<String, State>()
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            val name = name(row)
+            val rev = revision(row)
+            require(rev > 0) { "Modulo server con revisione non valida" }
+            require(result.put(name, State(rev, checksum(row, rev))) == null) { "Modulo duplicato nello stato Data Hub" }
+        }
+        return result
+    }
+
+    fun acknowledgements(
+        response: JSONObject,
+        device: String,
+        expected: Map<String, Int>,
+        previousChecksums: Map<String, String> = emptyMap()
+    ): List<Ack> {
+        require(expected.isNotEmpty())
+        require(string(response, "status") == "ok" && string(response, "deviceId") == device) {
+            "Risposta Data Hub non associata alla richiesta"
+        }
+        val rows = response.getJSONArray("results")
+        require(rows.length() == expected.size) { "Numero conferme Data Hub errato" }
+        val seen = hashSetOf<String>()
+        val result = mutableListOf<Ack>()
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            val name = name(row)
+            val base = expected[name] ?: error("Conferma per modulo non inviato")
+            require(seen.add(name)) { "Conferma Data Hub duplicata" }
+            val status = string(row, "status")
+            val rev = revision(row)
+            val digest = checksum(row, rev)
+            when (status) {
+                "created" -> require(base == 0 && rev == 1) { "Revisione creazione incoerente" }
+                "updated" -> require(base > 0 && rev.toLong() == base.toLong() + 1L) { "Revisione aggiornamento incoerente" }
+                "unchanged" -> require(base > 0 && rev == base) { "Revisione invariata incoerente" }
+                "conflict" -> Unit
+                "checksum_mismatch" -> require(rev == 0) { "Revisione errore checksum incoerente" }
+                else -> error("Esito Data Hub sconosciuto")
+            }
+            val previous = previousChecksums[name]
+            if (previous != null) {
+                if (status == "unchanged") require(digest == previous) { "Checksum invariato incoerente" }
+                if (status == "updated") require(digest != previous) { "Checksum aggiornato incoerente" }
+            }
+            result += Ack(name, status, rev, digest)
+        }
+        require(seen == expected.keys) { "Conferme Data Hub incomplete" }
+        return result
+    }
+}
