@@ -17,6 +17,7 @@ import it.edilmilan.ge360.centrocantiere.JobsiteArchiveStore
 import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.backup.BackupArchive
+import it.edilmilan.ge360.core.backup.BackupOperationGate
 import it.edilmilan.ge360.core.backup.BackupEntrySource
 import it.edilmilan.ge360.core.backup.BackupFileInfo
 import it.edilmilan.ge360.core.backup.EncryptedBackupV8
@@ -65,7 +66,10 @@ class BackupCoordinator(private val context: Context) {
         val warnings: List<String>
     )
 
-    fun createBackup(includeGalleryFiles: Boolean, copyToDrive: Boolean): CreateResult {
+    fun createBackup(includeGalleryFiles: Boolean, copyToDrive: Boolean): CreateResult =
+        BackupOperationGate.runExclusive { createBackupLocked(includeGalleryFiles, copyToDrive) }
+
+    private fun createBackupLocked(includeGalleryFiles: Boolean, copyToDrive: Boolean): CreateResult {
         val clients = ClientStore(context)
         val jobs = JobsiteStore(context)
         val workflow = JobsiteWorkflowStore(context)
@@ -228,7 +232,10 @@ class BackupCoordinator(private val context: Context) {
      * Decryption happens in private cache, with the GCM tag validated before
      * any database mutation. Callers MUST delete the returned temporary ZIP.
      */
-    fun importFromUri(uri: Uri, recoveryPassword: CharArray? = null): File {
+    fun importFromUri(uri: Uri, recoveryPassword: CharArray? = null): File =
+        BackupOperationGate.runExclusive { importFromUriLocked(uri, recoveryPassword) }
+
+    private fun importFromUriLocked(uri: Uri, recoveryPassword: CharArray?): File {
         val inputCopy = File(context.cacheDir,
             "ge360-restore-source-" + UUID.randomUUID().toString() + ".tmp")
         var decoded: File? = null
@@ -263,7 +270,8 @@ class BackupCoordinator(private val context: Context) {
         }
     }
 
-    fun restore(file: File, replaceAll: Boolean): RestoreResult = restoreInternal(file, replaceAll, guardRollback = true)
+    fun restore(file: File, replaceAll: Boolean): RestoreResult =
+        BackupOperationGate.runExclusive { restoreInternal(file, replaceAll, guardRollback = true) }
 
     private fun restoreInternal(file: File, replaceAll: Boolean, guardRollback: Boolean): RestoreResult {
         archive.inspect(file, verifyHashes = true)
