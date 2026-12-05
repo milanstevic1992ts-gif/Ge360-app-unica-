@@ -194,7 +194,9 @@ class EstimatesActivity : AppCompatActivity() {
                     2 -> economics(r)
                     3 -> runCatching {
                         val fresh = store.get(r.id) ?: error("Preventivo non disponibile")
-                        share(customerSummary(fresh), "Preventivo ${fresh.number}")
+                        val text = customerSummary(fresh)
+                        store.recordPreparedShare(fresh, text)
+                        share(text, "Preventivo ${fresh.number}")
                     }.onFailure { toast(it.message ?: "Condivisione non disponibile") }
                     4 -> textDialog("Prompt preventivo", aiPrompt(r))
                     5 -> { store.duplicate(r); refresh(); toast("Preventivo duplicato") }
@@ -1337,7 +1339,10 @@ class EstimatesActivity : AppCompatActivity() {
                             val historical = store.integritySnapshot(event)
                             // Historical view displays the actual stored snapshot, not
                             // current catalog clauses or recalculated amounts.
-                            val text = "Versione storica verificata\n${event.type}\n" +
+                            val savedText = org.json.JSONObject(event.snapshot).optString("preparedShareText", "")
+                            val text = if (savedText.isNotEmpty())
+                                "Testo preparato per condivisione (non prova di consegna)\n\n$savedText\n\nSHA-256: ${event.hash}"
+                            else "Versione storica verificata\n${event.type}\n" +
                                 "Totale: ${euro(historical.finalTotal)}\nSubtotale: ${euro(historical.subtotal)}\n\n" +
                                 historical.items.joinToString("\n\n") { customerItem(it) } +
                                 "\n\nSHA-256: ${event.hash}"

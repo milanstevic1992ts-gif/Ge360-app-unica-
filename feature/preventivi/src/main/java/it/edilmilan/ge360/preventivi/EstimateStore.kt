@@ -249,14 +249,28 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         EstimateIntegrityPolicy.protected(record.status,
             hasAcceptance(readableDatabase, record.ge360Id) || historicalLock(record.ge360Id))
 
-    private fun addIntegrityEvent(db: SQLiteDatabase, record: EstimateRecord, type: String) {
-        val snapshot = fullSnapshot(record)
+    private fun addIntegrityEvent(db: SQLiteDatabase, record: EstimateRecord, type: String,
+                                  sharedText: String? = null) {
+        val snapshot = if (sharedText == null) fullSnapshot(record)
+            else JSONObject(fullSnapshot(record)).put("preparedShareText", sharedText).toString()
         val hash = EstimateIntegrityPolicy.sha256(snapshot)
         db.insertOrThrow("estimate_integrity_history", null, ContentValues().apply {
             put("event_uuid", UUID.randomUUID().toString()); put("estimate_uuid", record.ge360Id)
             put("event_type", type); put("created_at", System.currentTimeMillis())
             put("snapshot_json", snapshot); put("snapshot_hash", hash)
         })
+    }
+
+    /** Captures the exact text prepared for the Android share chooser.
+     * This is not evidence that the recipient actually received it. */
+    fun recordPreparedShare(record: EstimateRecord, text: String) {
+        writableDatabase.atomicWrite {
+            val current = get(record.id) ?: error("Preventivo non disponibile")
+            require(current.updatedAt == record.updatedAt && fullSnapshot(current) == fullSnapshot(record)) {
+                "Preventivo cambiato: ripeti la condivisione"
+            }
+            addIntegrityEvent(writableDatabase, current, "SHARE_PREPARED", text)
+        }
     }
 
     fun integrityHistory(uuid: String): List<IntegrityEvent> {
@@ -1358,7 +1372,7 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             if (!unchanged && !importedAmounts) recalculateEstimate(record)
             require(record.subtotal.isFinite() && record.finalTotal.isFinite() &&
                 record.items.all { it.total.isFinite() }) { "Importi non finiti" }
-            record.updatedAt = if (importing && previous == null) editorRevision else now
+            val persistedRevision = if (importing && previous == null) editorRevision else now
             if (record.id > 0) {
                 val current = get(record.id) ?: error("Preventivo cancellato o non disponibile")
                 val sources = metricSourcesForEstimateId(record.id)
@@ -1437,11 +1451,11 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
                 }
             }
             val id = if (record.id > 0) {
-                val updated = db.update("estimates", recordValues(record),
+                val updated = db.update("estimates", recordValues(record.copy(updatedAt = persistedRevision)),
                     "id=? AND updated_at=?", arrayOf(record.id.toString(), editorRevision.toString()))
                 check(updated == 1) { "Preventivo cambiato durante il salvataggio" }
                 record.id
-            } else db.insertOrThrow("estimates", null, recordValues(record)).also { record.id = it }
+            } else db.insertOrThrow("estimates", null, recordValues(record.copy(updatedAt = persistedRevision))).also { record.id = it }
             db.delete("estimate_items", "estimate_id=?", arrayOf(id.toString()))
             record.items.forEach { item ->
                 item.estimateId = id
@@ -1461,6 +1475,7 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             if (!importing && (!unchanged || previous?.status != record.status || eventType == "ACCEPTED"))
                 addIntegrityEvent(db, record, eventType)
             db.setTransactionSuccessful()
+            record.updatedAt = persistedRevision
             return id
         } finally { db.endTransaction() }
     }

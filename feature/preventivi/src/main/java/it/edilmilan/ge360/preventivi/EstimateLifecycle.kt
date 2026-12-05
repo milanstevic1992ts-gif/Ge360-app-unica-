@@ -85,14 +85,20 @@ class EstimateLifecycleStore(context: Context) : PreservingSQLiteOpenHelper(
 
     fun acceptedSnapshot(estimateGe360Id: String): String? = readableDatabase.query(
         "accepted_snapshots",
-        arrayOf("snapshot_json"),
+        arrayOf("snapshot_json", "snapshot_hash"),
         "estimate_ge360_id=?",
         arrayOf(estimateGe360Id),
         null,
         null,
         null,
         "1"
-    ).use { if (it.moveToFirst()) it.getString(0) else null }
+    ).use {
+        if (!it.moveToFirst()) null else {
+            val snapshot = it.getString(0)
+            require(EstimateIntegrityPolicy.verified(snapshot, it.getString(1))) { "Snapshot storico non verificabile" }
+            snapshot
+        }
+    }
 
     fun freezeAccepted(record: EstimateRecord, signer: String = "", note: String = "") {
         require(record.ge360Id.isNotBlank()) { "Preventivo senza ge360Id" }
@@ -317,6 +323,11 @@ class EstimateLifecycleStore(context: Context) : PreservingSQLiteOpenHelper(
             val events = root.optJSONArray("events") ?: JSONArray()
             for (i in 0 until events.length()) {
                 val row = events.getJSONObject(i)
+                val snapshot = row.getString("snapshotJson")
+                require(EstimateIntegrityPolicy.verified(snapshot, row.getString("snapshotHash")) &&
+                    JSONObject(snapshot).getString("ge360Id") == row.getString("estimateGe360Id")) {
+                    "Evento storico legacy non verificabile"
+                }
                 val exists = db.rawQuery(
                     "SELECT 1 FROM estimate_events WHERE estimate_ge360_id=? AND event_type=? AND snapshot_hash=? AND created_at=? LIMIT 1",
                     arrayOf(row.optString("estimateGe360Id"), row.optString("eventType"), row.optString("snapshotHash"), row.optLong("createdAt").toString())
@@ -361,13 +372,22 @@ class EstimateLifecycleStore(context: Context) : PreservingSQLiteOpenHelper(
             val relations = root.optJSONArray("relations") ?: JSONArray()
             for (i in 0 until relations.length()) {
                 val row = relations.getJSONObject(i)
-                db.insertWithOnConflict("estimate_relations", null, ContentValues().apply {
+                val incoming = EstimateRelation(row.getString("childGe360Id"), row.getString("parentGe360Id"),
+                    row.getString("relationType"), row.getInt("sequenceNo"), row.getLong("createdAt"))
+                require(incoming.childGe360Id != incoming.parentGe360Id &&
+                    incoming.type in EstimateRelationTypes.ALL && incoming.sequence > 0) { "Relazione legacy non valida" }
+                val old = relationForChild(incoming.childGe360Id)
+                if (old != null) {
+                    require(old == incoming) { "Relazione legacy divergente" }
+                    continue
+                }
+                db.insertOrThrow("estimate_relations", null, ContentValues().apply {
                     put("child_ge360_id", row.optString("childGe360Id"))
                     put("parent_ge360_id", row.optString("parentGe360Id"))
                     put("relation_type", row.optString("relationType"))
                     put("sequence_no", row.optInt("sequenceNo", 1))
                     put("created_at", row.optLong("createdAt"))
-                }, SQLiteDatabase.CONFLICT_REPLACE)
+                })
                 count++
             }
             db.setTransactionSuccessful()
