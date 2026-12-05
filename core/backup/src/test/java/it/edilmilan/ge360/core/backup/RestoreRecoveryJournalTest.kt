@@ -75,5 +75,7 @@ class RestoreRecoveryJournalTest {
         assertThrows(IllegalStateException::class.java) { journal.publish(source, sha(source.readBytes())) }
         assertTrue(journal.hasPending())
         assertEquals("archive", journal.verifiedPending().readText())
+        assertThrows(IllegalStateException::class.java) { journal.prepareReplay() }
+        assertEquals("archive", RestoreRecoveryJournal(root).prepareReplay().readText())
     }
 }

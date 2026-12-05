@@ -294,10 +294,13 @@ class BackupCoordinator(private val context: Context) {
         BackupOperationGate.runExclusive {
             val journal = RestoreRecoveryState.journal(context)
             journal.requireIdle()
+            var mutationAuthorized = false
             val result = try {
-                restoreInternal(file, replaceAll, guardRollback = true)
+                restoreInternal(file, replaceAll, guardRollback = true) { mutationAuthorized = true }
             } catch (error: Throwable) {
-                if (!journal.hasPending()) throw error
+                // Publication errors have not authorized writes. In particular,
+                // never start a rollback if fsync of the pending marker failed.
+                if (!mutationAuthorized || !journal.hasPending()) throw error
                 val rollback = runCatching { recoverInterruptedRestore() }
                 if (rollback.isFailure) {
                     throw IllegalStateException(
@@ -316,7 +319,7 @@ class BackupCoordinator(private val context: Context) {
     fun recoverInterruptedRestore(password: CharArray? = null) =
         BackupOperationGate.runExclusive {
             val journal = RestoreRecoveryState.journal(context)
-            val snapshot = journal.verifiedPending()
+            val snapshot = journal.prepareReplay()
             restoreSafetySnapshot(snapshot, password)
             journal.complete(snapshot)
         }
@@ -327,7 +330,12 @@ class BackupCoordinator(private val context: Context) {
             zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).use { it.readText() }
         }
 
-    private fun restoreInternal(file: File, replaceAll: Boolean, guardRollback: Boolean): RestoreResult {
+    private fun restoreInternal(
+        file: File,
+        replaceAll: Boolean,
+        guardRollback: Boolean,
+        onReadyToMutate: () -> Unit = {}
+    ): RestoreResult {
         archive.inspect(file, verifyHashes = true)
         val manifest = archive.readManifest(file)
         require(manifest.optString("schema") == "ge360.backup.v1") { "Versione backup non supportata" }
@@ -360,6 +368,7 @@ class BackupCoordinator(private val context: Context) {
             val safety = createBackupLocked(includeGalleryFiles = true, copyToDrive = false, requireCompleteMedia = true)
             // Publish the durable marker BEFORE opening/importing destination stores.
             RestoreRecoveryState.journal(context).publish(safety.info.file, safety.info.sha256)
+            onReadyToMutate()
             warnings += "Backup completo di sicurezza creato prima del ripristino: ${safety.info.file.name}"
         }
 

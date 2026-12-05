@@ -77,6 +77,14 @@ class RestoreRecoveryJournal(
         return file
     }
 
+    /** A replay must not start if the recovery marker cannot be made durable. */
+    fun prepareReplay(): File {
+        val file = verifiedPending()
+        syncDirectory(requireNotNull(directory.parentFile))
+        syncDirectory(directory)
+        return file
+    }
+
     fun complete(file: File) {
         check(pendingFiles().singleOrNull() == file) { "Registro recupero cambiato" }
         check(file.delete()) { "Impossibile chiudere il registro recupero" }
