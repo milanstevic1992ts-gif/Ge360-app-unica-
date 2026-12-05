@@ -84,6 +84,7 @@ object DataHubSyncCoordinator {
     private const val KEY_SERVER_URL = "revision_server_url"
     private const val KEY_LOCAL_HASH = "local_hash_v1_"
     private const val KEY_PENDING = "pending_v1_"
+    private const val KEY_ATTEMPT_PROOF = "attempt_wire_checksum_v1_"
     private const val KEY_PULL = "pull_inflight_messaggi_v1"
     private const val PULL_MODULE = "messaggi"
 
@@ -221,6 +222,132 @@ object DataHubSyncCoordinator {
         return PullPreview(endpoint, remote.revision, remote.checksum, before, remote.checksum,
             remote.count, local.getJSONArray("templates").length(), marker != null, changed) to remote
     }
+    data class ConflictRow(val name: String, val kind: String, val knownRevision: Int?, val remoteRevision: Int)
+    data class ConflictPreview(
+        val endpoint: String, val row: ConflictRow, val remoteChecksum: String,
+        val remoteFingerprint: String, val localFingerprint: String,
+        val queueRecord: String?, val knownChecksum: String?, val attemptProof: String?,
+        val differences: List<String>, val totalDifferences: Int,
+        val checksumVerified: Boolean, val canReconcile: Boolean, val converged: Boolean
+    )
+
+    private data class ConflictContext(
+        val prefs: android.content.SharedPreferences,
+        val config: it.edilmilan.ge360.core.bridge.BridgeServiceConfig,
+        val endpoint: String, val server: Map<String, DataHubProtocol.State>,
+        val snapshots: List<ModuleSnapshot>
+    )
+
+    private fun conflictContext(context: Context): ConflictContext {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val config = SecureBridgeSettings(context).get(BridgeService.JARVIS)
+        val endpoint = config.baseUrl.trimEnd('/')
+        require(config.configured && prefs.getString(KEY_SERVER_URL, null) == endpoint) {
+            "Endpoint non riconosciuto"
+        }
+        val server = DataHubProtocol.state(JsonHttpClient().request(config, "/api/v1/sync/state",
+            timeoutMs = STATE_TIMEOUT_MS, followRedirects = false).jsonObject())
+        return ConflictContext(prefs, config, endpoint, server, collectSnapshots(context))
+    }
+
+    private fun classifyConflict(c: ConflictContext, snapshot: ModuleSnapshot): ConflictRow {
+        val name = snapshot.name
+        val knownKey = KEY_REV_PREFIX + name
+        val known = if (c.prefs.contains(knownKey)) c.prefs.getInt(knownKey, 0) else null
+        val remote = c.server[name]
+        val entry = c.prefs.getString(KEY_PENDING + name, null)?.let(SyncQueueEntry.Companion::decode)
+        val kind = ConflictResolutionPolicy.classify(known, c.prefs.getString(KEY_CHECKSUM_PREFIX + name, null),
+            c.prefs.getString(KEY_LOCAL_HASH + name, null),
+            LocalSnapshotFingerprint.calculate(snapshot.schema, snapshot.payload),
+            remote?.revision ?: 0, remote?.checksum, entry?.uncertain == true,
+            name == PULL_MODULE && c.prefs.contains(KEY_PULL))
+        return ConflictRow(name, kind.name, known, remote?.revision ?: 0)
+    }
+
+    fun inspectConflicts(context: Context, callback: (Result<List<ConflictRow>>) -> Unit) =
+        pullAsync(context, callback) { app ->
+            val c = conflictContext(app)
+            val rows = c.snapshots.map { classifyConflict(c, it) }
+            rows.sortedWith(compareBy<ConflictRow> { it.kind == "CLEAN" }.thenBy { it.name })
+        }
+
+    fun compareConflict(context: Context, name: String, callback: (Result<ConflictPreview>) -> Unit) =
+        pullAsync(context, callback) { app -> prepareConflict(app, name) }
+
+    private fun prepareConflict(context: Context, name: String): ConflictPreview {
+        val c = conflictContext(context)
+        val local = c.snapshots.single { it.name == name }
+        val row = classifyConflict(c, local)
+        val remote = c.server[name] ?: error("Modulo assente sul server: nessuna sostituzione consentita")
+        // Name is taken only from the known local module list.
+        val wire = JsonHttpClient().request(c.config, "/api/v1/sync/module/$name",
+            timeoutMs = STATE_TIMEOUT_MS, followRedirects = false).jsonObject()
+        require(wire.get("name") == name && wire.get("schema") == local.schema &&
+            wire.get("serverRevision") is Number &&
+            wire.get("serverRevision").toString() == remote.revision.toString() &&
+            wire.get("checksum") == remote.checksum) { "Snapshot remoto cambiato o incompatibile" }
+        val remotePayload = wire.getJSONObject("payload")
+        val verified = if (name == PULL_MODULE) {
+            MessagePullProtocol.parse(wire, remote)
+            true
+        } else WireChecksumCandidate.candidate(remotePayload) == remote.checksum
+        val remoteHash = LocalSnapshotFingerprint.calculate(local.schema, remotePayload)
+        val localHash = LocalSnapshotFingerprint.calculate(local.schema, local.payload)
+        val rawQueue = c.prefs.getString(KEY_PENDING + name, null)
+        val entry = rawQueue?.let(SyncQueueEntry.Companion::decode)
+        val knownChecksum = c.prefs.getString(KEY_CHECKSUM_PREFIX + name, null)
+        val proof = c.prefs.getString(KEY_ATTEMPT_PROOF + name, null)
+        val matchingProof = ConflictResolutionPolicy.proofMatches(entry, proof, remote.checksum)
+        // Old outbox entries have no exact wire proof. Only the strict
+        // integer/string Messaggi schema can reconcile those legacy entries.
+        val pullPending = c.prefs.contains(KEY_PULL)
+        val attempted = !pullPending && (matchingProof || (name == PULL_MODULE && proof == null)) &&
+            ConflictResolutionPolicy.canReconcile(entry, row.knownRevision, knownChecksum,
+                remote.revision, remoteHash, verified,
+                unchangedProof = matchingProof && remote.checksum == entry?.attemptedServerChecksum)
+        val converged = !pullPending && ConflictResolutionPolicy.canAdoptConverged(
+            row.knownRevision, knownChecksum, c.prefs.getString(KEY_LOCAL_HASH + name, null),
+            remote.revision, localHash, remoteHash,
+            verified && WireChecksumCandidate.outbound(local.payload) == remote.checksum,
+            entry?.uncertain == true)
+        val differences = ConflictSnapshotComparison.compare(local.payload, remotePayload)
+        return ConflictPreview(c.endpoint, row, remote.checksum, remoteHash, localHash,
+            rawQueue, knownChecksum, proof, differences.take(30).map { diff ->
+                // Display field names, never row values. Arrays compared as multisets;
+                // unequal records are not asserted to be edits of the same identity.
+                val field = diff.field.take(80).replace(Regex("[^A-Za-z0-9_.-]"), "?")
+                when {
+                    diff.orderOnly -> "$field: stesso contenuto, ordine diverso"
+                    diff.onlyLocal != null -> "$field: Android ${diff.localCount}, server ${diff.remoteCount} · solo Android ${diff.onlyLocal}, solo server ${diff.onlyRemote}"
+                    else -> "$field: contenuto o struttura differente"
+                }
+            }, differences.size, verified, attempted || converged, converged)
+    }
+
+    fun reconcileConflict(context: Context, preview: ConflictPreview, callback: (Result<String>) -> Unit) =
+        pullAsync(context, callback) { app ->
+            require(preview.canReconcile)
+            val fresh = prepareConflict(app, preview.row.name)
+            require(fresh == preview && fresh.canReconcile) { "Versioni cambiate: ripeti il confronto" }
+            val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val entry = fresh.queueRecord?.let(SyncQueueEntry.Companion::decode)
+            require(fresh.converged || entry?.uncertain == true)
+            val editor = prefs.edit()
+                .putInt(KEY_REV_PREFIX + fresh.row.name, fresh.row.remoteRevision)
+                .putString(KEY_CHECKSUM_PREFIX + fresh.row.name, fresh.remoteChecksum)
+                .putString(KEY_LOCAL_HASH + fresh.row.name, fresh.remoteFingerprint)
+                .remove(KEY_ATTEMPT_PROOF + fresh.row.name)
+            // Do not touch the business database. A newer local edit remains
+            // queued; even edits after this scan are detected by the next push.
+            val remaining = SyncQueueEntry.capture(entry?.clearAttempt(), fresh.remoteFingerprint,
+                fresh.localFingerprint, System.currentTimeMillis())
+            if (remaining == null) editor.remove(KEY_PENDING + fresh.row.name)
+            else editor.putString(KEY_PENDING + fresh.row.name, remaining.encode())
+            check(persist(editor)) { "Riconciliazione non salvata" }
+            if (remaining == null) "Contenuto server verificato e revisione riconciliata"
+            else "Versione server verificata; ulteriori modifiche Android conservate in coda"
+        }
+
     private const val MIN_INTERVAL_MS = 15_000L
     private const val STATE_TIMEOUT_MS = 10_000
     private const val PUSH_TIMEOUT_MS = 30_000
@@ -355,7 +482,7 @@ object DataHubSyncCoordinator {
             val previous = prefs.getString(KEY_PENDING + name, null)?.let(SyncQueueEntry.Companion::decode)
             val confirmed = prefs.getString(KEY_LOCAL_HASH + name, null)
             val entry = SyncQueueEntry.capture(previous, confirmed, fingerprints.getValue(name), System.currentTimeMillis())
-            if (entry == null) capture.remove(KEY_PENDING + name)
+            if (entry == null) capture.remove(KEY_PENDING + name).remove(KEY_ATTEMPT_PROOF + name)
             else {
                 queue[name] = entry
                 capture.putString(KEY_PENDING + name, entry.encode())
@@ -406,11 +533,11 @@ object DataHubSyncCoordinator {
                 conflictNames += name
             } else if (entry == null) {
                 unchanged++
-            } else if (fingerprints.getValue(name) == localHash) {
-                // The old request could still be processing even if GET returned
-                // the original revision. Keep a reverted ambiguous intent visible.
+            } else if (!ConflictResolutionPolicy.mayRetryUncertain(entry)) {
+                // Reading the old state is not proof that the previous POST
+                // finished. Preserve its evidence rather than send a new write.
                 uncertain++
-                issues += "Modifica annullata localmente, ma invio precedente non confermato"
+                issues += "Invio precedente non confermato: apri Centro conflitti"
             } else {
                 bases[name] = revision
                 ready[name] = JSONObject()
@@ -443,6 +570,9 @@ object DataHubSyncCoordinator {
                     val entry = queue.getValue(name).markAttempt(bases.getValue(name), server[name]?.checksum.orEmpty())
                     queue[name] = entry
                     marking.putString(KEY_PENDING + name, entry.encode())
+                    val checksum = WireChecksumCandidate.outbound(ready.getValue(name).getJSONObject("payload"))
+                    if (checksum == null) marking.remove(KEY_ATTEMPT_PROOF + name)
+                    else marking.putString(KEY_ATTEMPT_PROOF + name, ConflictResolutionPolicy.encodeProof(entry, checksum))
                 }
                 if (!persist(marking)) {
                     failed += names.size
@@ -460,7 +590,9 @@ object DataHubSyncCoordinator {
                         failed += names.size
                         val rejected = prefs.edit()
                         names.forEach { name ->
-                            rejected.putString(KEY_PENDING + name, queue.getValue(name).afterRejectedRetry(beforeAttempt.getValue(name)).encode())
+                            val remaining = queue.getValue(name).afterRejectedRetry(beforeAttempt.getValue(name))
+                            rejected.putString(KEY_PENDING + name, remaining.encode())
+                            if (!remaining.uncertain) rejected.remove(KEY_ATTEMPT_PROOF + name)
                         }
                         if (!persist(rejected)) issues += "Stato rifiuto non salvato"
                     } else {
@@ -475,10 +607,12 @@ object DataHubSyncCoordinator {
                     editor.putInt(KEY_REV_PREFIX + it.name, it.revision)
                     editor.putString(KEY_CHECKSUM_PREFIX + it.name, it.checksum)
                     editor.putString(KEY_LOCAL_HASH + it.name, fingerprints.getValue(it.name))
-                    editor.remove(KEY_PENDING + it.name)
+                    editor.remove(KEY_PENDING + it.name).remove(KEY_ATTEMPT_PROOF + it.name)
                 }
                 acks.filterNot { it.accepted }.forEach {
-                    editor.putString(KEY_PENDING + it.name, queue.getValue(it.name).afterRejectedRetry(beforeAttempt.getValue(it.name)).encode())
+                    val remaining = queue.getValue(it.name).afterRejectedRetry(beforeAttempt.getValue(it.name))
+                    editor.putString(KEY_PENDING + it.name, remaining.encode())
+                    if (!remaining.uncertain) editor.remove(KEY_ATTEMPT_PROOF + it.name)
                 }
                 if (persist(editor)) {
                     pushed += accepted.count { it.status != "unchanged" }
