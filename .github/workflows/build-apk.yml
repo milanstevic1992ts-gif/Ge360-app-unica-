@@ -39,6 +39,7 @@ jobs:
           gradle \
             :core:common:testDebugUnitTest \
             :core:backup:testDebugUnitTest \
+            :feature:backup:testDebugUnitTest \
             :feature:agenda:testDebugUnitTest \
             :feature:giornata:testDebugUnitTest \
             :feature:attrezzi:testDebugUnitTest \
