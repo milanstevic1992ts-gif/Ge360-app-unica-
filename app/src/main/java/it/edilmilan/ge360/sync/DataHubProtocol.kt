@@ -37,7 +37,12 @@ internal object DataHubProtocol {
         return result
     }
 
-    fun acknowledgements(response: JSONObject, device: String, expected: Map<String, Int>): List<Ack> {
+    fun acknowledgements(
+        response: JSONObject,
+        device: String,
+        expected: Map<String, Int>,
+        previousChecksums: Map<String, String> = emptyMap()
+    ): List<Ack> {
         require(expected.isNotEmpty())
         require(string(response, "status") == "ok" && string(response, "deviceId") == device) {
             "Risposta Data Hub non associata alla richiesta"
@@ -61,6 +66,11 @@ internal object DataHubProtocol {
                 "conflict" -> Unit
                 "checksum_mismatch" -> require(rev == 0) { "Revisione errore checksum incoerente" }
                 else -> error("Esito Data Hub sconosciuto")
+            }
+            val previous = previousChecksums[name]
+            if (previous != null) {
+                if (status == "unchanged") require(digest == previous) { "Checksum invariato incoerente" }
+                if (status == "updated") require(digest != previous) { "Checksum aggiornato incoerente" }
             }
             result += Ack(name, status, rev, digest)
         }

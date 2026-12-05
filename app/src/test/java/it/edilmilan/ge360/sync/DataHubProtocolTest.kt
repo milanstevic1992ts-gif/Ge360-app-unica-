@@ -57,4 +57,19 @@ class DataHubProtocolTest {
         assertTrue(runCatching { DataHubProtocol.state(JSONObject().put("modules", JSONArray().put(row()).put(row()))) }.isFailure)
         assertTrue(runCatching { DataHubProtocol.state(JSONObject().put("modules", JSONArray().put(row(revision = 0)))) }.isFailure)
     }
+    @Test fun unchangedMustMatchKnownServerChecksum() {
+        val expected = mapOf("clienti" to 2)
+        assertTrue(runCatching {
+            DataHubProtocol.acknowledgements(reply(row(status = "unchanged", revision = 2)),
+                "android-test", expected, mapOf("clienti" to "b".repeat(64)))
+        }.isFailure)
+        assertTrue(DataHubProtocol.acknowledgements(reply(row(status = "unchanged", revision = 2)),
+            "android-test", expected, mapOf("clienti" to digest)).single().accepted)
+    }
+    @Test fun updateCannotClaimIdenticalChecksum() {
+        assertTrue(runCatching {
+            DataHubProtocol.acknowledgements(reply(row(status = "updated", revision = 3)),
+                "android-test", mapOf("clienti" to 2), mapOf("clienti" to digest))
+        }.isFailure)
+    }
 }

@@ -84,6 +84,9 @@ object DataHubSyncCoordinator {
     private const val PUSH_TIMEOUT_MS = 30_000
     private val running = AtomicBoolean(false)
     @Volatile private var lastAttemptElapsed: Long? = null
+    // A failed synchronous preferences commit may still mutate the in-memory
+    // SharedPreferences instance. Do not trust it for any later POST this process.
+    @Volatile private var persistenceUncertain = false
 
     private fun deliver(callback: ((SyncSummary) -> Unit)?, result: SyncSummary) {
         if (callback != null) Handler(Looper.getMainLooper()).post { callback(result) }
@@ -110,6 +113,10 @@ object DataHubSyncCoordinator {
     ) {
         val app = context.applicationContext
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (persistenceUncertain) {
+            deliver(callback, skipped("Salvataggio revisioni non confermato: riavvia GE360 prima di riprovare"))
+            return
+        }
         if (!running.compareAndSet(false, true)) {
             deliver(callback, skipped("Sincronizzazione già in corso"))
             return
@@ -183,7 +190,10 @@ object DataHubSyncCoordinator {
         // Preserve old revisions for the original configured endpoint on first
         // upgrade; subsequent URL changes cannot borrow another server's revision.
         if (storedEndpoint == null) {
-            check(prefs.edit().putString(KEY_SERVER_URL, endpoint).commit()) { "Salvataggio endpoint non confermato" }
+            if (!runCatching { prefs.edit().putString(KEY_SERVER_URL, endpoint).commit() }.getOrDefault(false)) {
+                persistenceUncertain = true
+                return SyncSummary(true, 0, 0, 0, snapshots.size, "Salvataggio endpoint non confermato")
+            }
         } else if (storedEndpoint != endpoint) {
             return SyncSummary(true, 0, 0, snapshots.size, 0,
                 "Endpoint Data Hub cambiato: riconciliazione esplicita necessaria")
@@ -223,6 +233,11 @@ object DataHubSyncCoordinator {
             val batches = listOf(ready.keys.filter { it != "compensi" }, ready.keys.filter { it == "compensi" })
                 .filter { it.isNotEmpty() }
             for (names in batches) {
+                if (persistenceUncertain) {
+                    failed += names.size
+                    issues += "Invio sospeso: salvataggio revisioni non confermato"
+                    continue
+                }
                 if (Thread.currentThread().isInterrupted) {
                     failed += names.size
                     issues += "Sincronizzazione interrotta prima dell'invio"
@@ -234,7 +249,8 @@ object DataHubSyncCoordinator {
                     val response = http.request(config, "/api/v1/sync/push", "POST", body,
                         timeoutMs = PUSH_TIMEOUT_MS, followRedirects = false)
                     DataHubProtocol.acknowledgements(response.jsonObject(), device,
-                        names.associateWith { bases.getValue(it) })
+                        names.associateWith { bases.getValue(it) },
+                        names.mapNotNull { name -> server[name]?.let { name to it.checksum } }.toMap())
                 } catch (error: Exception) {
                     // A POST can be committed even when its response is lost.
                     // Do not retry or adopt a revision based on the next state alone.
@@ -254,8 +270,9 @@ object DataHubSyncCoordinator {
                     pushed += accepted.count { it.status != "unchanged" }
                     unchanged += accepted.count { it.status == "unchanged" }
                 } else {
+                    persistenceUncertain = true
                     uncertain += accepted.size
-                    issues += "Revisioni ricevute ma salvataggio locale non confermato"
+                    issues += "Revisioni ricevute ma salvataggio locale non confermato; riavvia GE360"
                 }
                 acks.filterNot { it.accepted }.forEach {
                     if (it.status == "conflict") conflictNames += it.name
@@ -411,7 +428,10 @@ object DataHubSyncCoordinator {
         val current = prefs.getString(KEY_DEVICE_ID, "").orEmpty()
         if (current.isNotBlank()) return current
         val created = "android-${UUID.randomUUID()}"
-        check(prefs.edit().putString(KEY_DEVICE_ID, created).commit()) { "Identità dispositivo non salvata" }
+        if (!runCatching { prefs.edit().putString(KEY_DEVICE_ID, created).commit() }.getOrDefault(false)) {
+            persistenceUncertain = true
+            error("Identità dispositivo non salvata")
+        }
         return created
     }
 }
