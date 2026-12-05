@@ -67,4 +67,14 @@ class ConflictResolutionPolicyTest {
         assertTrue(ConflictResolutionPolicy.canReconcile(entry, 2, b, 2, a, true, unchangedProof = true))
         assertFalse(ConflictResolutionPolicy.canReconcile(entry, 2, b, 2, c, true, unchangedProof = true))
     }
+    @Test fun convergentIndependentEditsCanAdoptWithoutImport() {
+        assertTrue(ConflictResolutionPolicy.canAdoptConverged(2, b, a, 3, c, c, true, false))
+    }
+    @Test fun convergenceRequiresExactContentAndKnownBaseline() {
+        assertFalse(ConflictResolutionPolicy.canAdoptConverged(2, b, a, 3, a, c, true, false))
+        assertFalse(ConflictResolutionPolicy.canAdoptConverged(2, b, a, 3, c, c, false, false))
+        assertFalse(ConflictResolutionPolicy.canAdoptConverged(null, null, null, 3, c, c, true, false))
+        assertFalse(ConflictResolutionPolicy.canAdoptConverged(2, b, a, 3, c, c, true, true))
+        assertFalse(ConflictResolutionPolicy.canAdoptConverged(2, b, a, 2, c, c, true, false))
+    }
 }

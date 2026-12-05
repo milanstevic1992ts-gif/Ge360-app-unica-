@@ -228,7 +228,7 @@ object DataHubSyncCoordinator {
         val remoteFingerprint: String, val localFingerprint: String,
         val queueRecord: String?, val knownChecksum: String?, val attemptProof: String?,
         val differences: List<String>, val totalDifferences: Int,
-        val checksumVerified: Boolean, val canReconcile: Boolean
+        val checksumVerified: Boolean, val canReconcile: Boolean, val converged: Boolean
     )
 
     private data class ConflictContext(
@@ -300,10 +300,16 @@ object DataHubSyncCoordinator {
         val matchingProof = ConflictResolutionPolicy.proofMatches(entry, proof, remote.checksum)
         // Old outbox entries have no exact wire proof. Only the strict
         // integer/string Messaggi schema can reconcile those legacy entries.
-        val allowed = !c.prefs.contains(KEY_PULL) && (matchingProof || (name == PULL_MODULE && proof == null)) &&
+        val pullPending = c.prefs.contains(KEY_PULL)
+        val attempted = !pullPending && (matchingProof || (name == PULL_MODULE && proof == null)) &&
             ConflictResolutionPolicy.canReconcile(entry, row.knownRevision, knownChecksum,
                 remote.revision, remoteHash, verified,
                 unchangedProof = matchingProof && remote.checksum == entry?.attemptedServerChecksum)
+        val converged = !pullPending && ConflictResolutionPolicy.canAdoptConverged(
+            row.knownRevision, knownChecksum, c.prefs.getString(KEY_LOCAL_HASH + name, null),
+            remote.revision, localHash, remoteHash,
+            verified && WireChecksumCandidate.outbound(local.payload) == remote.checksum,
+            entry?.uncertain == true)
         val differences = ConflictSnapshotComparison.compare(local.payload, remotePayload)
         return ConflictPreview(c.endpoint, row, remote.checksum, remoteHash, localHash,
             rawQueue, knownChecksum, proof, differences.take(30).map { diff ->
@@ -315,7 +321,7 @@ object DataHubSyncCoordinator {
                     diff.onlyLocal != null -> "$field: Android ${diff.localCount}, server ${diff.remoteCount} · solo Android ${diff.onlyLocal}, solo server ${diff.onlyRemote}"
                     else -> "$field: contenuto o struttura differente"
                 }
-            }, differences.size, verified, allowed)
+            }, differences.size, verified, attempted || converged, converged)
     }
 
     fun reconcileConflict(context: Context, preview: ConflictPreview, callback: (Result<String>) -> Unit) =
@@ -324,7 +330,8 @@ object DataHubSyncCoordinator {
             val fresh = prepareConflict(app, preview.row.name)
             require(fresh == preview && fresh.canReconcile) { "Versioni cambiate: ripeti il confronto" }
             val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val entry = SyncQueueEntry.decode(requireNotNull(fresh.queueRecord))
+            val entry = fresh.queueRecord?.let(SyncQueueEntry.Companion::decode)
+            require(fresh.converged || entry?.uncertain == true)
             val editor = prefs.edit()
                 .putInt(KEY_REV_PREFIX + fresh.row.name, fresh.row.remoteRevision)
                 .putString(KEY_CHECKSUM_PREFIX + fresh.row.name, fresh.remoteChecksum)
@@ -332,7 +339,7 @@ object DataHubSyncCoordinator {
                 .remove(KEY_ATTEMPT_PROOF + fresh.row.name)
             // Do not touch the business database. A newer local edit remains
             // queued; even edits after this scan are detected by the next push.
-            val remaining = SyncQueueEntry.capture(entry.clearAttempt(), fresh.remoteFingerprint,
+            val remaining = SyncQueueEntry.capture(entry?.clearAttempt(), fresh.remoteFingerprint,
                 fresh.localFingerprint, System.currentTimeMillis())
             if (remaining == null) editor.remove(KEY_PENDING + fresh.row.name)
             else editor.putString(KEY_PENDING + fresh.row.name, remaining.encode())

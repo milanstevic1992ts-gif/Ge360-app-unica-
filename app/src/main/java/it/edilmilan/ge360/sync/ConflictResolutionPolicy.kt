@@ -51,5 +51,13 @@ internal object ConflictResolutionPolicy {
         entry?.uncertain == true && remoteChecksum.matches(Regex("^[0-9a-f]{64}$")) &&
             proof == encodeProof(entry, remoteChecksum)
 
+    /** Explicitly accept a newer server revision only when both current payloads agree. */
+    fun canAdoptConverged(known: Int?, knownChecksum: String?, confirmedLocal: String?,
+                         remoteRevision: Int, localFingerprint: String, remoteFingerprint: String,
+                         exactChecksumMatch: Boolean, uncertain: Boolean): Boolean =
+        !uncertain && exactChecksumMatch && known != null && known > 0 &&
+            !knownChecksum.isNullOrBlank() && confirmedLocal != null &&
+            remoteRevision > known && localFingerprint == remoteFingerprint
+
     fun mayRetryUncertain(entry: SyncQueueEntry?): Boolean = entry?.uncertain != true
 }

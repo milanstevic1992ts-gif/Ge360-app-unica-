@@ -314,9 +314,11 @@ class MainSectionFragment : Fragment() {
                     append(if (preview.differences.isEmpty()) "Nessuna differenza rilevata nei campi" else preview.differences.joinToString("\n"))
                     if (preview.totalDifferences > preview.differences.size) append("\n… altre differenze")
                     append("\n\n")
-                    append(if (preview.canReconcile)
-                        "Il contenuto server corrisponde alla versione tentata. Puoi riconciliare la revisione senza modificare i dati Android. Eventuali modifiche successive restano in coda."
-                    else "Confronto in sola lettura. Nessuna versione viene sovrascritta.")
+                    append(when {
+                        preview.converged -> "Android e server hanno lo stesso contenuto verificato. Puoi riallineare la revisione senza sostituire dati."
+                        preview.canReconcile -> "Il contenuto server corrisponde alla versione tentata. Puoi riconciliare la revisione senza modificare i dati Android. Eventuali modifiche successive restano in coda."
+                        else -> "Confronto in sola lettura. Nessuna versione viene sovrascritta."
+                    })
                 }
                 val dialog = androidx.appcompat.app.AlertDialog.Builder(host)
                     .setTitle("Confronto · ${preview.row.name}").setMessage(description)
