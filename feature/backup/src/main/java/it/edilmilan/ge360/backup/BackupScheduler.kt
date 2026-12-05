@@ -68,15 +68,18 @@ class BackupJobService : JobService() {
                             val coordinator = BackupCoordinator(this)
                             val driveConfigured = coordinator.archive.driveRoot() != null
                             val localConfigured = coordinator.archive.persistentLocalRoot() != null
-                            val created = coordinator.createBackup(includeGalleryFiles = true, copyToDrive = true)
+                            val encrypted = coordinator.archive.encryptionEnabled()
+                            val created = coordinator.createBackup(includeGalleryFiles = true, copyToDrive = encrypted)
                             val drive = when {
                                 !driveConfigured -> BackupDestination.NOT_CONFIGURED
+                                !encrypted -> BackupDestination.PROTECTION_REQUIRED
                                 created.copiedToDrive -> BackupDestination.COPIED
                                 Thread.currentThread().isInterrupted -> BackupDestination.INTERRUPTED
                                 else -> BackupDestination.FAILED
                             }
                             val local = when {
                                 !localConfigured -> BackupDestination.NOT_CONFIGURED
+                                !encrypted -> BackupDestination.PROTECTION_REQUIRED
                                 Thread.currentThread().isInterrupted -> BackupDestination.INTERRUPTED
                                 !coordinator.archive.persistentLocalReady() -> BackupDestination.FAILED
                                 else -> if (runCatching {

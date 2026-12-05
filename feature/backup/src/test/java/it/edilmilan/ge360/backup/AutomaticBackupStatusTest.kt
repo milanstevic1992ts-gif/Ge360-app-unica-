@@ -44,4 +44,11 @@ class AutomaticBackupStatusTest {
         assertTrue(status.startsWith("Backup automatico parziale"))
         assertTrue(status.contains("Cartella telefono: interrotto"))
     }
+    @Test fun encryptionRequiredIsPartialNotSuccessful() {
+        val status = automaticBackupStatus(
+            BackupDestination.PROTECTION_REQUIRED, BackupDestination.PROTECTION_REQUIRED, 0
+        )
+        org.junit.Assert.assertTrue(status.startsWith("Backup automatico parziale"))
+        org.junit.Assert.assertTrue(status.contains("bloccato: attiva cifratura"))
+    }
 }

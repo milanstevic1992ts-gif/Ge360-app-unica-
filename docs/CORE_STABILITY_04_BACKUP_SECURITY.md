@@ -7,7 +7,7 @@
 - Existing GE360ENC header and AES-256-GCM format stay compatible. New PBKDF2-HMAC-SHA256 archives use 600000 iterations; older 310000 remain readable. Explicit cipher.doFinal authenticates the tag, file sync precedes publication, and the decrypted hash must match the verified ZIP before publishing a new encrypted archive.
 - Wrapped password envelopes gain versioned AAD bound to their Keystore alias; legacy wraps still readable. New key is proven before committing preferences. Old aliases are retained conservatively; no cleanup of a potentially referenced alias on ambiguous commit.
 - Credential metadata present but incomplete is treated as encryption enabled; no downgrade to plaintext. Repair with a different password is refused when the old credential remains readable.
-- No immutable String conversion of entered or unwrapped passphrases in changed paths; temporary arrays wiped best effort. Backup screen FLAG_SECURE, password inputs excluded from view state/autofill, encryption setup on worker.
+- No immutable String conversion of entered or unwrapped passphrases in changed paths; temporary arrays wiped best effort. Backup screen and password dialogs FLAG_SECURE, password inputs excluded from view state/autofill, encryption setup on worker.
 
 ## Limits
 
@@ -15,4 +15,4 @@ Local-only ZIP is not cryptographic protection; activate password and create an 
 
 ## Validation
 
-Seven new JVM JUnit cases plus existing V8 tests; compile and run manual Android workflow and test Keystore loss, correct/wrong repair password, legacy wraps, failed credential commit, archive corruption/truncation, low storage, large photo backups, external export block, old restore, and Step 03 recovery. No database or archive schema change.
+Eight new JVM JUnit cases (including export status) plus existing V8 tests; compile and run manual Android workflow and test Keystore loss, correct/wrong repair password, legacy wraps, failed credential commit, archive corruption/truncation, low storage, large photo backups, external export block, old restore, and Step 03 recovery. No database or archive schema change.

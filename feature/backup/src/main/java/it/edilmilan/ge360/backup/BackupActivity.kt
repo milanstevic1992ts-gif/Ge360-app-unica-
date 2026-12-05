@@ -70,7 +70,7 @@ class BackupActivity : AppCompatActivity() {
                     val password = readSecret(input)
                     input.text.clear()
                     performRecovery(password)
-                }.show()
+                }.create().showProtected(input)
         }
         root.addView(retry)
         root.addView(withPassword)
@@ -169,6 +169,13 @@ class BackupActivity : AppCompatActivity() {
     private fun readSecret(input: EditText): CharArray =
         CharArray(input.text.length) { index -> input.text[index] }
 
+    private fun AlertDialog.showProtected(vararg inputs: EditText) {
+        window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        setOnDismissListener { inputs.forEach { it.text.clear() } }
+        show()
+        window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
     /** One deliberate opt-in; existing .ge360.zip files are never rewritten. */
     private fun activateEncryption() {
         if (coordinator.archive.encryptionEnabled()) {
@@ -195,7 +202,6 @@ class BackupActivity : AppCompatActivity() {
             .setView(layout)
             .setNegativeButton("Annulla", null)
             .setPositiveButton("ATTIVA", null).create()
-        dialog.setOnDismissListener { first.text.clear(); repeated.text.clear() }
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val password = readSecret(first)
@@ -231,7 +237,7 @@ class BackupActivity : AppCompatActivity() {
                 }
             }
         }
-        dialog.show()
+        dialog.showProtected(first, repeated)
     }
 
     /**
@@ -292,7 +298,7 @@ class BackupActivity : AppCompatActivity() {
                         }
                     }
                 }
-            }.show()
+            }.create().showProtected(input)
     }
 
     private fun runBackup(full: Boolean) {
@@ -300,19 +306,31 @@ class BackupActivity : AppCompatActivity() {
         thread(name = "ge360-manual-backup") {
             val result = runCatching {
                 BackupOperationGate.runExclusive {
-                    val created = coordinator.createBackup(full, copyToDrive = coordinator.archive.driveReady())
-                    val localCopied = if (coordinator.archive.persistentLocalReady()) {
-                        runCatching { coordinator.archive.copyToPersistentLocal(created.info.file) }.isSuccess
-                    } else false
-                    created to localCopied
+                    val encrypted = coordinator.archive.encryptionEnabled()
+                    val driveConfigured = coordinator.archive.driveRoot() != null
+                    val localConfigured = coordinator.archive.persistentLocalRoot() != null
+                    val created = coordinator.createBackup(full, copyToDrive = encrypted && coordinator.archive.driveReady())
+                    val drive = when {
+                        !driveConfigured -> BackupDestination.NOT_CONFIGURED
+                        !encrypted -> BackupDestination.PROTECTION_REQUIRED
+                        created.copiedToDrive -> BackupDestination.COPIED
+                        else -> BackupDestination.FAILED
+                    }
+                    val local = when {
+                        !localConfigured -> BackupDestination.NOT_CONFIGURED
+                        !encrypted -> BackupDestination.PROTECTION_REQUIRED
+                        !coordinator.archive.persistentLocalReady() -> BackupDestination.FAILED
+                        runCatching { coordinator.archive.copyToPersistentLocal(created.info.file) }.isSuccess -> BackupDestination.COPIED
+                        else -> BackupDestination.FAILED
+                    }
+                    created to automaticBackupStatus(drive, local, created.galleryFilesSkipped)
+                        .replaceFirst("Backup automatico", "Backup manuale")
                 }
             }
             runOnUiThread {
-                result.onSuccess { (created, localCopied) ->
-                    toast("Backup verificato: ${created.info.file.name}")
-                    status.text = "Backup OK · ${human(created.info.sizeBytes)} · SHA-256 ${created.info.sha256.take(12)}…" +
-                        (if (localCopied) " · copia telefono OK" else "") +
-                        (if (created.copiedToDrive) " · Drive OK" else "")
+                result.onSuccess { (created, outcome) ->
+                    toast(outcome.substringBefore(" · "))
+                    status.text = outcome + " · ${human(created.info.sizeBytes)} · SHA-256 ${created.info.sha256.take(12)}…"
                     if (full && created.galleryFilesSkipped > 0) toast("${created.galleryFilesSkipped} foto non leggibili sono state saltate")
                     refreshList()
                 }.onFailure { status.text = "Errore backup: ${it.message}"; toast(status.text.toString()) }
@@ -431,7 +449,7 @@ class BackupActivity : AppCompatActivity() {
                 } else {
                     performRestore(uri, replace, password)
                 }
-            }.show()
+            }.create().showProtected(passwordInput)
     }
 
     private fun performRestore(uri: Uri, replace: Boolean, password: CharArray?) {
