@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import it.edilmilan.ge360.core.backup.BackupBusyException
 import it.edilmilan.ge360.core.backup.BackupOperationGate
+import it.edilmilan.ge360.core.backup.RestoreRecoveryState
 import kotlin.concurrent.thread
 
 object BackupScheduler {
@@ -49,6 +50,12 @@ class BackupJobService : JobService() {
 
     override fun onStartJob(params: JobParameters?): Boolean {
         if (!BackupScheduler.isEnabled(this)) return false
+        if (RestoreRecoveryState.hasPending(this)) {
+            getSharedPreferences("ge360_backup_schedule", Context.MODE_PRIVATE).edit()
+                .putString("last_status", "Backup automatico sospeso: recupero dati necessario")
+                .apply()
+            return false
+        }
         // Do not discard an interrupted worker while SAF may still be writing.
         if (worker != null) return false
         stopped = false
