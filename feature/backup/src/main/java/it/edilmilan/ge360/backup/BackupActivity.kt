@@ -20,6 +20,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import it.edilmilan.ge360.core.backup.BackupScratchV9
+import it.edilmilan.ge360.core.backup.BackupOperationGate
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -209,11 +210,13 @@ class BackupActivity : AppCompatActivity() {
         status.text = if (full) "Creazione backup completo…" else "Creazione backup…"
         thread(name = "ge360-manual-backup") {
             val result = runCatching {
-                val created = coordinator.createBackup(full, copyToDrive = coordinator.archive.driveReady())
-                val localCopied = if (coordinator.archive.persistentLocalReady()) {
-                    runCatching { coordinator.archive.copyToPersistentLocal(created.info.file) }.isSuccess
-                } else false
-                created to localCopied
+                BackupOperationGate.runExclusive {
+                    val created = coordinator.createBackup(full, copyToDrive = coordinator.archive.driveReady())
+                    val localCopied = if (coordinator.archive.persistentLocalReady()) {
+                        runCatching { coordinator.archive.copyToPersistentLocal(created.info.file) }.isSuccess
+                    } else false
+                    created to localCopied
+                }
             }
             runOnUiThread {
                 result.onSuccess { (created, localCopied) ->
@@ -249,21 +252,29 @@ class BackupActivity : AppCompatActivity() {
     }
 
     private fun copyLatestPersistentLocal() {
-        val file = coordinator.archive.latestLocal() ?: return toast("Nessun backup disponibile")
-        if (!coordinator.archive.persistentLocalReady()) return toast("Configura prima la cartella backup sul telefono")
         status.text = "Copia nella cartella telefono…"
         thread {
-            val result = runCatching { coordinator.archive.copyToPersistentLocal(file) }
+            val result = runCatching {
+                BackupOperationGate.runExclusive {
+                    val file = coordinator.archive.latestLocal() ?: error("Nessun backup disponibile")
+                    check(coordinator.archive.persistentLocalReady()) { "Configura prima la cartella backup sul telefono" }
+                    coordinator.archive.copyToPersistentLocal(file)
+                }
+            }
             runOnUiThread { result.onSuccess { toast("Backup copiato sul telefono"); refresh() }.onFailure { toast("Errore copia locale: ${it.message}") } }
         }
     }
 
     private fun copyLatestToDrive() {
-        val file = coordinator.archive.latestLocal() ?: return toast("Nessun backup disponibile")
-        if (!coordinator.archive.driveReady()) return toast("Configura prima la cartella Drive")
         status.text = "Copia su Drive…"
         thread {
-            val result = runCatching { coordinator.archive.copyToDrive(file) }
+            val result = runCatching {
+                BackupOperationGate.runExclusive {
+                    val file = coordinator.archive.latestLocal() ?: error("Nessun backup disponibile")
+                    check(coordinator.archive.driveReady()) { "Configura prima la cartella Drive" }
+                    coordinator.archive.copyToDrive(file)
+                }
+            }
             runOnUiThread { result.onSuccess { toast("Backup copiato su Drive"); refresh() }.onFailure { toast("Errore Drive: ${it.message}") } }
         }
     }
@@ -337,14 +348,18 @@ class BackupActivity : AppCompatActivity() {
     private fun performRestore(uri: Uri, replace: Boolean, password: CharArray?) {
         status.text = "Verifica cifratura, checksum e ripristino…"
         thread(name = "ge360-restore") {
-            var temporary: java.io.File? = null
             val result = try {
                 runCatching {
-                    temporary = coordinator.importFromUri(uri, password)
-                    coordinator.restore(requireNotNull(temporary), replace)
+                    BackupOperationGate.runExclusive {
+                        val temporary = coordinator.importFromUri(uri, password)
+                        try {
+                            coordinator.restore(temporary, replace)
+                        } finally {
+                            temporary.delete()
+                        }
+                    }
                 }
             } finally {
-                temporary?.delete()
                 password?.fill('\u0000')
             }
             runOnUiThread {
@@ -370,8 +385,12 @@ class BackupActivity : AppCompatActivity() {
         if (resultCode != Activity.RESULT_OK) return
         val uri = data?.data ?: return
         when (requestCode) {
-            REQ_LOCAL -> { coordinator.archive.setPersistentLocalRoot(uri); JobsiteReplicaCoordinator.requestSync(this); toast("Cartella backup telefono salvata"); refresh() }
-            REQ_DRIVE -> { coordinator.archive.setDriveRoot(uri); JobsiteReplicaCoordinator.requestSync(this); toast("Cartella Drive salvata"); refresh() }
+            REQ_LOCAL -> runCatching { coordinator.archive.setPersistentLocalRoot(uri) }
+                .onSuccess { JobsiteReplicaCoordinator.requestSync(this); toast("Cartella backup telefono salvata"); refresh() }
+                .onFailure { toast(it.message ?: "Impossibile salvare la cartella telefono") }
+            REQ_DRIVE -> runCatching { coordinator.archive.setDriveRoot(uri) }
+                .onSuccess { JobsiteReplicaCoordinator.requestSync(this); toast("Cartella Drive salvata"); refresh() }
+                .onFailure { toast(it.message ?: "Impossibile salvare la cartella Drive") }
             REQ_RESTORE -> askRestore(uri)
             REQ_KEY_REPAIR -> askKeyRepair(uri)
         }

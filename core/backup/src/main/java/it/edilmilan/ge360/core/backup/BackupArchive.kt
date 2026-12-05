@@ -51,8 +51,9 @@ class BackupArchive(private val context: Context) {
 
     fun encryptionEnabled(): Boolean = BackupPassphraseStoreV8(context).isEnabled()
 
-    fun enableEncryption(password: CharArray) =
+    fun enableEncryption(password: CharArray) = BackupOperationGate.runExclusive {
         BackupPassphraseStoreV8(context).enable(password)
+    }
 
     /**
      * Restore scheduled-backup access after Android Keystore loss.
@@ -60,7 +61,11 @@ class BackupArchive(private val context: Context) {
      * an independently chosen encrypted GE360 archive from the document picker.
      * No local key/prefs mutation occurs until all checks have passed.
      */
-    fun recoverLocalKeyFromUri(uri: Uri, password: CharArray) {
+    fun recoverLocalKeyFromUri(uri: Uri, password: CharArray) = BackupOperationGate.runExclusive {
+        recoverLocalKeyLocked(uri, password)
+    }
+
+    private fun recoverLocalKeyLocked(uri: Uri, password: CharArray) {
         require(encryptionEnabled()) { "La cifratura dei nuovi backup non è attiva" }
         val proof = File(context.cacheDir,
             "ge360-recovery-source-" + UUID.randomUUID().toString() + ".tmp")
@@ -101,6 +106,15 @@ class BackupArchive(private val context: Context) {
         manifest: JSONObject,
         prefix: String = "GE360",
         validateBeforePublish: ((File) -> Unit)? = null
+    ): BackupFileInfo = BackupOperationGate.runExclusive {
+        createLocked(entries, manifest, prefix, validateBeforePublish)
+    }
+
+    private fun createLocked(
+        entries: List<BackupEntrySource>,
+        manifest: JSONObject,
+        prefix: String,
+        validateBeforePublish: ((File) -> Unit)?
     ): BackupFileInfo {
         val runtimeVersion = runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
@@ -251,15 +265,19 @@ class BackupArchive(private val context: Context) {
         }
     }
 
-    fun rotate(keep: Int = 10) {
+    fun rotate(keep: Int = 10) = BackupOperationGate.runExclusive {
         localBackups().drop(keep.coerceAtLeast(1)).forEach { runCatching { it.delete() } }
     }
 
     fun persistentLocalRoot(): Uri? = prefs.getString("persistent_local_root", null)?.let(Uri::parse)
     fun driveRoot(): Uri? = prefs.getString("drive_root", null)?.let(Uri::parse)
 
-    fun setPersistentLocalRoot(uri: Uri) = rememberRoot("persistent_local_root", uri)
-    fun setDriveRoot(uri: Uri) = rememberRoot("drive_root", uri)
+    fun setPersistentLocalRoot(uri: Uri) = BackupOperationGate.runExclusive {
+        rememberRoot("persistent_local_root", uri)
+    }
+    fun setDriveRoot(uri: Uri) = BackupOperationGate.runExclusive {
+        rememberRoot("drive_root", uri)
+    }
 
     private fun rememberRoot(key: String, uri: Uri) {
         runCatching {
@@ -282,16 +300,16 @@ class BackupArchive(private val context: Context) {
         }.getOrDefault(false)
     }
 
-    fun copyToPersistentLocal(file: File): Uri {
+    fun copyToPersistentLocal(file: File): Uri = BackupOperationGate.runExclusive {
         val uri = copyToSafRoot(persistentLocalRoot() ?: error("Cartella locale persistente non configurata"), file)
         prefs.edit().putLong("last_persistent_local_at", System.currentTimeMillis()).apply()
-        return uri
+        uri
     }
 
-    fun copyToDrive(file: File): Uri {
+    fun copyToDrive(file: File): Uri = BackupOperationGate.runExclusive {
         val uri = copyToSafRoot(driveRoot() ?: error("Cartella Drive backup non configurata"), file)
         prefs.edit().putLong("last_drive_backup_at", System.currentTimeMillis()).apply()
-        return uri
+        uri
     }
 
     private fun copyToSafRoot(rootUri: Uri, file: File): Uri {

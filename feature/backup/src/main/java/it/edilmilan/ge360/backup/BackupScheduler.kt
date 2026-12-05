@@ -6,6 +6,10 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import it.edilmilan.ge360.core.backup.BackupBusyException
+import it.edilmilan.ge360.core.backup.BackupOperationGate
 import kotlin.concurrent.thread
 
 object BackupScheduler {
@@ -38,61 +42,82 @@ object BackupScheduler {
 }
 
 class BackupJobService : JobService() {
-    @Volatile private var stopped = false
-    @Volatile private var worker: Thread? = null
+    // All service lifecycle state is confined to the main thread.
+    private val main = Handler(Looper.getMainLooper())
+    private var stopped = false
+    private var worker: Thread? = null
 
     override fun onStartJob(params: JobParameters?): Boolean {
         if (!BackupScheduler.isEnabled(this)) return false
-        if (worker?.isAlive == true) return false
+        // Do not discard an interrupted worker while SAF may still be writing.
+        if (worker != null) return false
         stopped = false
-        worker = thread(name = "ge360-backup") {
-            val result = runCatching {
-                if (Thread.currentThread().isInterrupted) error("Backup interrotto")
-                val coordinator = BackupCoordinator(this)
-                val driveConfigured = coordinator.archive.driveRoot() != null
-                val localConfigured = coordinator.archive.persistentLocalRoot() != null
-                val created = coordinator.createBackup(includeGalleryFiles = true, copyToDrive = true)
-                val drive = when {
-                    !driveConfigured -> BackupDestination.NOT_CONFIGURED
-                    created.copiedToDrive -> BackupDestination.COPIED
-                    Thread.currentThread().isInterrupted -> BackupDestination.INTERRUPTED
-                    else -> BackupDestination.FAILED
+        val started = thread(start = false, name = "ge360-backup") {
+            val owner = Thread.currentThread()
+            try {
+                val result = runCatching {
+                    BackupOperationGate.runExclusive {
+                            if (Thread.currentThread().isInterrupted) error("Backup interrotto")
+                            val coordinator = BackupCoordinator(this)
+                            val driveConfigured = coordinator.archive.driveRoot() != null
+                            val localConfigured = coordinator.archive.persistentLocalRoot() != null
+                            val created = coordinator.createBackup(includeGalleryFiles = true, copyToDrive = true)
+                            val drive = when {
+                                !driveConfigured -> BackupDestination.NOT_CONFIGURED
+                                created.copiedToDrive -> BackupDestination.COPIED
+                                Thread.currentThread().isInterrupted -> BackupDestination.INTERRUPTED
+                                else -> BackupDestination.FAILED
+                            }
+                            val local = when {
+                                !localConfigured -> BackupDestination.NOT_CONFIGURED
+                                Thread.currentThread().isInterrupted -> BackupDestination.INTERRUPTED
+                                !coordinator.archive.persistentLocalReady() -> BackupDestination.FAILED
+                                else -> if (runCatching {
+                                    coordinator.archive.copyToPersistentLocal(created.info.file)
+                                }.isSuccess) BackupDestination.COPIED else BackupDestination.FAILED
+                            }
+                            automaticBackupStatus(drive, local, created.galleryFilesSkipped)
+                    }
                 }
-                val local = when {
-                    !localConfigured -> BackupDestination.NOT_CONFIGURED
-                    Thread.currentThread().isInterrupted -> BackupDestination.INTERRUPTED
-                    !coordinator.archive.persistentLocalReady() -> BackupDestination.FAILED
-                    else -> if (runCatching {
-                        coordinator.archive.copyToPersistentLocal(created.info.file)
-                    }.isSuccess) BackupDestination.COPIED else BackupDestination.FAILED
+                getSharedPreferences("ge360_backup_schedule", Context.MODE_PRIVATE).edit()
+                    .putString("last_status", result.fold(
+                        onSuccess = { it },
+                        onFailure = {
+                            if (it is BackupBusyException) {
+                                "Backup automatico saltato: altra operazione in corso"
+                            } else {
+                                "Backup automatico fallito: ${it.message ?: it.javaClass.simpleName}"
+                            }
+                        }
+                    ))
+                    .putLong("last_attempt_at", System.currentTimeMillis())
+                    .apply()
+            } finally {
+                main.post {
+                    // A stale completion must never clear another job's worker.
+                    if (worker === owner) {
+                        worker = null
+                        if (!stopped) jobFinished(params, false)
+                    }
                 }
-                automaticBackupStatus(drive, local, created.galleryFilesSkipped)
             }
-            getSharedPreferences("ge360_backup_schedule", Context.MODE_PRIVATE).edit()
-                .putString("last_status", result.fold(
-                    onSuccess = { it },
-                    onFailure = { "Backup automatico fallito: ${it.message ?: it.javaClass.simpleName}" }
-                ))
-                .putLong("last_attempt_at", System.currentTimeMillis())
-                .apply()
-            if (!stopped && !Thread.currentThread().isInterrupted) jobFinished(params, false)
-            worker = null
         }
+        worker = started
+        started.start()
         return true
     }
 
     override fun onStopJob(params: JobParameters?): Boolean {
         stopped = true
         worker?.interrupt()
-        worker = null
-        // Nessun retry immediato: evita di sovrapporre un nuovo backup a I/O che il provider SAF potrebbe ancora chiudere.
+        // The worker clears its own reference only after leaving protected I/O.
+        // No immediate retry; the next periodic run or a manual backup may retry.
         return false
     }
 
     override fun onDestroy() {
         stopped = true
         worker?.interrupt()
-        worker = null
         super.onDestroy()
     }
 }
