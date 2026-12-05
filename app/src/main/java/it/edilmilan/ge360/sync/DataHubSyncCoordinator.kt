@@ -123,17 +123,15 @@ object DataHubSyncCoordinator {
         }
         try {
             thread(name = "ge360-datahub-pull", isDaemon = true) {
-                try {
-                    val result = runCatching {
+                val result = try {
+                    runCatching {
                         BackupOperationGate.runExclusive {
                             RestoreRecoveryState.journal(app).requireIdle()
                             work(app)
                         }
                     }
-                    running.set(false)
-                    // Do not display raw HTTP response bodies or server payloads.
-                    deliverPull(result)
                 } finally { running.set(false) }
+                deliverPull(result)
             }
         } catch (_: Exception) {
             running.set(false)

@@ -150,6 +150,8 @@ class DiagnosticsActivity : AppCompatActivity() {
         rows += "Ultima sync Data Hub" to if (syncAt > 0) formatDate(syncAt) else "Mai completata"
         rows += "Stato Data Hub" to syncStatus.ifBlank { "Nessun tentativo registrato" }
         rows += "Moduli Data Hub in coda" to DataHubSyncCoordinator.pendingCount(applicationContext).toString()
+        rows += "Recupero ricezione Data Hub" to if (DataHubSyncCoordinator.pullRecoveryPending(applicationContext))
+            "Ricezione Messaggi da verificare" else "Nessuna ricezione sospesa"
         rows += "Ultimo crash" to if (crash.isBlank()) "Nessun crash registrato" else "Registrato ${if (crashAt > 0) formatDate(crashAt) else ""}".trim()
 
         val result = lastScan
