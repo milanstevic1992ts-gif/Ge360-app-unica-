@@ -112,9 +112,15 @@ fun calculateItemTotal(item: EstimateItem, calculationVersion: Int = 2): Double 
         return round2(total.coerceAtLeast(0.0))
     }
     require(calculationVersion == 2) { "Versione calcolo preventivo sconosciuta" }
-    return EconomicEngine.euroDouble(EconomicEngine.line(
+    return EconomicEngine.euroDouble(calculateItemCents(item))
+}
+
+private fun calculateItemCents(item: EstimateItem): Long {
+    if (!item.included || item.optional) return 0L
+    return EconomicEngine.line(
         EconomicEngine.decimal(item.quantity.coerceAtLeast(0.0)),
-        EconomicEngine.decimal(item.unitPrice.coerceAtLeast(0.0)), lump))
+        EconomicEngine.decimal(item.unitPrice.coerceAtLeast(0.0)),
+        item.priceMode == "body" || item.unit in listOf("corpo", "forfait"))
 }
 
 private fun adjustmentType(type: String) = when (type) {
@@ -126,7 +132,7 @@ private fun adjustmentType(type: String) = when (type) {
 fun recalculateEstimate(record: EstimateRecord): EstimateTotals {
     require(record.calculationVersion in 1..2) { "Versione calcolo preventivo sconosciuta" }
     if (record.calculationVersion == 2) {
-        val amounts = record.items.map { EconomicEngine.cents(calculateItemTotal(it, 2)) }
+        val amounts = record.items.map(::calculateItemCents)
         val result = EconomicEngine.quote(amounts, adjustmentType(record.discountType),
             EconomicEngine.decimal(record.discountValue), adjustmentType(record.surchargeType),
             EconomicEngine.decimal(record.surchargeValue), EconomicEngine.decimal(record.rounding))

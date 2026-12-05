@@ -20,6 +20,7 @@ import it.edilmilan.ge360.attrezzi.MaterialsActivity
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.core.common.Ge360Contracts
+import it.edilmilan.ge360.core.common.economy.EconomicEngine
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.applyGe360Card
 import it.edilmilan.ge360.core.common.ui.applyGe360Primary
@@ -149,7 +150,13 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
 
     private fun calculate(): Analytics {
         val financeRows = financeStore.forJobsite(jobsite.ge360Id)
-        val income = financeRows.filter { it.type == FinanceType.INCOME }.sumOf { it.amount.coerceAtLeast(0.0) }
+        val now = System.currentTimeMillis()
+        fun money(cents: Long) = EconomicEngine.euroDouble(cents)
+        fun expenseCents(rows: List<FinanceRecord>) = EconomicEngine.sum(rows.map { EconomicEngine.cents(it.amount) })
+        fun laborCents(rows: List<WorkSession>) = EconomicEngine.sum(rows.map { it.laborCostCents(now) })
+        val incomeCents = EconomicEngine.sum(financeRows.filter { it.type == FinanceType.INCOME }
+            .map { EconomicEngine.cents(it.amount.coerceAtLeast(0.0)) })
+        val income = money(incomeCents)
         val expenses = financeRows.filter { it.type == FinanceType.EXPENSE }
 
         val people = dailyStore.personnel(false)
@@ -164,24 +171,32 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
         val sessions = dailyStore.sessionsForJobsite(jobsite.ge360Id)
         val internalSessions = sessions.filterNot(::isExternal)
         val externalSessions = sessions.filter(::isExternal)
-        val internalLaborCost = internalSessions.sumOf { it.laborCost() }
-        val externalLaborEstimate = externalSessions.sumOf { it.laborCost() }
-        val internalMinutes = internalSessions.sumOf { it.durationMinutes() }
-        val allMinutes = sessions.sumOf { it.durationMinutes() }
+        val internalLaborCents = laborCents(internalSessions)
+        val externalLaborCents = laborCents(externalSessions)
+        val internalLaborCost = money(internalLaborCents)
+        val externalLaborEstimate = money(externalLaborCents)
+        val internalMinutes = internalSessions.sumOf { it.durationMinutes(now) }
+        val allMinutes = sessions.sumOf { it.durationMinutes(now) }
 
-        val personnelPayments = expenses.filter { category(it) == "collaboratori" }.sumOf { it.amount }
-        val externalFinance = expenses.filter {
+        val personnelPayments = money(expenseCents(expenses.filter { category(it) == "collaboratori" }))
+        val externalFinanceCents = expenseCents(expenses.filter {
             category(it) in setOf("collaboratori esterni", "subappalti")
-        }.sumOf { it.amount }
-        val materialFinance = expenses.filter { category(it) == "materiali" }.sumOf { it.amount }
-        val waste = expenses.filter { category(it) == "smaltimenti" }.sumOf { it.amount }
-        val transport = expenses.filter { category(it) in setOf("trasporti", "carburante") }.sumOf { it.amount }
-        val tools = expenses.filter { category(it) == "attrezzi" }.sumOf { it.amount }
+        })
+        val materialFinanceCents = expenseCents(expenses.filter { category(it) == "materiali" })
+        val wasteCents = expenseCents(expenses.filter { category(it) == "smaltimenti" })
+        val transportCents = expenseCents(expenses.filter { category(it) in setOf("trasporti", "carburante") })
+        val toolsCents = expenseCents(expenses.filter { category(it) == "attrezzi" })
         val reserved = setOf(
             "collaboratori", "collaboratori esterni", "subappalti", "materiali",
             "smaltimenti", "trasporti", "carburante", "attrezzi"
         )
-        val other = expenses.filter { category(it) !in reserved }.sumOf { it.amount }
+        val otherCents = expenseCents(expenses.filter { category(it) !in reserved })
+        val externalFinance = money(externalFinanceCents)
+        val materialFinance = money(materialFinanceCents)
+        val waste = money(wasteCents)
+        val transport = money(transportCents)
+        val tools = money(toolsCents)
+        val other = money(otherCents)
 
         val materialMovements = materialStore.movements(limit = 1000)
             .filter { it.jobsiteId == jobsite.ge360Id && it.type == MaterialStockMovement.TYPE_CONSUME }
@@ -192,20 +207,26 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
                 unitCost = materialStore.findByGe360(row.materialGe360Id)?.avgUnitCost?.coerceAtLeast(0.0) ?: 0.0
                 if (unitCost > 0.0) estimatedMaterialRows++
             }
-            val value = abs(row.quantity) * unitCost
+            val value = EconomicEngine.line(EconomicEngine.decimal(abs(row.quantity)),
+                EconomicEngine.decimal(unitCost))
             row to value
         }
-        val stockMaterialCost = materialValueRows.sumOf { it.second }
+        val stockMaterialCents = EconomicEngine.sum(materialValueRows.map { it.second })
+        val stockMaterialCost = money(stockMaterialCents)
 
         // Regola prudente: se lo stesso materiale compare sia come spesa sia come consumo di magazzino,
         // usare il valore maggiore evita di sommarlo due volte. Il dettaglio mostra entrambe le fonti.
-        val attributedMaterialCost = max(materialFinance, stockMaterialCost)
-        // Per gli esterni prevale il pagamento effettivamente registrato; se manca, usa il costo ore/giornate come stima.
-        val externalCost = if (externalFinance > 0.0) externalFinance else externalLaborEstimate
+        val attributedMaterialCents = max(materialFinanceCents, stockMaterialCents)
+        val attributedMaterialCost = money(attributedMaterialCents)
+        // Per gli esterni prevale il pagamento registrato; altrimenti stima ore.
+        val externalCostCents = if (externalFinanceCents > 0L) externalFinanceCents else externalLaborCents
+        val externalCost = money(externalCostCents)
 
-        val totalCost = internalLaborCost + attributedMaterialCost + externalCost + waste + transport + tools + other
-        val profit = income - totalCost
-        val marginPct = if (income > 0.0001) profit / income * 100.0 else null
+        val result = EconomicEngine.profit(incomeCents, listOf(internalLaborCents,
+            attributedMaterialCents, externalCostCents, wasteCents, transportCents, toolsCents, otherCents))
+        val totalCost = money(result.costs)
+        val profit = money(result.profit)
+        val marginPct = result.marginPercent?.toDouble()
 
         val costSlices = listOf(
             DonutSlice("Manodopera interna", internalLaborCost, PALETTE[0]),
@@ -221,8 +242,8 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
             .groupBy { it.personnelId.ifBlank { it.collaborator.trim().lowercase(Locale.ROOT) } }
             .map { (_, rows) ->
                 val name = rows.firstOrNull()?.collaborator?.trim().orEmpty().ifBlank { "Senza nome" }
-                val value = rows.sumOf { it.laborCost() }
-                val minutes = rows.sumOf { it.durationMinutes() }
+                val value = money(laborCents(rows))
+                val minutes = rows.sumOf { it.durationMinutes(now) }
                 name to Pair(value, minutes)
             }
             .filter { it.second.first > 0.0001 }
@@ -233,7 +254,7 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
 
         val materialSlices = materialValueRows
             .groupBy { it.first.materialName.ifBlank { "Materiale" } }
-            .map { (name, rows) -> name to rows.sumOf { it.second } }
+            .map { (name, rows) -> name to money(EconomicEngine.sum(rows.map { it.second })) }
             .filter { it.second > 0.0001 }
             .sortedByDescending { it.second }
             .mapIndexed { index, row -> DonutSlice(row.first, row.second, PALETTE[(index + 1) % PALETTE.size]) }
@@ -243,7 +264,7 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
 
         return Analytics(
             income = income,
-            financeExpenses = expenses.sumOf { it.amount },
+            financeExpenses = money(expenseCents(expenses)),
             totalCost = totalCost,
             profit = profit,
             marginPct = marginPct,

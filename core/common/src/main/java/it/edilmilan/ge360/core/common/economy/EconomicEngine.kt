@@ -18,7 +18,13 @@ object EconomicEngine {
         .setScale(0, RoundingMode.HALF_UP).longValueExact()
     fun cents(euro: Double): Long = cents(decimal(euro))
     fun euros(cents: Long): BigDecimal = BigDecimal.valueOf(cents, 2)
-    fun euroDouble(cents: Long): Double = euros(cents).toDouble()
+    /** Compatibility boundary for legacy REAL columns and Double UI models.
+     * Reject a value that would lose a cent when round-tripped. */
+    fun euroDouble(cents: Long): Double {
+        val value = euros(cents).toDouble()
+        require(this.cents(value) == cents) { "Importo non rappresentabile senza perdita di centesimi" }
+        return value
+    }
     fun sum(values: Iterable<Long>): Long = values.fold(0L) { total, value -> Math.addExact(total, value) }
 
     fun line(quantity: BigDecimal, rate: BigDecimal, lumpSum: Boolean = false): Long {

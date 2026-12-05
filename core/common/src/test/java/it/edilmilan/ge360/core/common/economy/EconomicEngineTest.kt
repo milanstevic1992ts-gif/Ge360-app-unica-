@@ -54,4 +54,8 @@ class EconomicEngineTest {
         assertTrue(runCatching { EconomicEngine.sum(listOf(Long.MAX_VALUE, 1)) }.isFailure)
         assertTrue(runCatching { EconomicEngine.line(d("-1"), d("1")) }.isFailure)
     }
+    @Test fun legacyDoubleBoundaryCannotLoseCents() {
+        assertEquals(123.45, EconomicEngine.euroDouble(12345), 0.0)
+        assertTrue(runCatching { EconomicEngine.euroDouble(9007199254740993L) }.isFailure)
+    }
 }
