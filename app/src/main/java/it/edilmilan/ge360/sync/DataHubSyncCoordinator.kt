@@ -1,6 +1,8 @@
 package it.edilmilan.ge360.sync
 
 import android.content.Context
+import it.edilmilan.ge360.core.backup.BackupOperationGate
+import it.edilmilan.ge360.core.backup.RestoreRecoveryState
 import it.edilmilan.ge360.attrezzi.ToolsStore
 import it.edilmilan.ge360.attrezzi.CustomWorkPackStore
 import it.edilmilan.ge360.attrezzi.VanPreparationPlan
@@ -81,7 +83,12 @@ object DataHubSyncCoordinator {
         prefs.edit().putLong(KEY_LAST_ATTEMPT, now).apply()
 
         thread(name = "ge360-datahub-sync", isDaemon = true) {
-            val result = runCatching { syncNow(app) }
+            val result = runCatching {
+                BackupOperationGate.runExclusive {
+                    RestoreRecoveryState.journal(app).requireIdle()
+                    syncNow(app)
+                }
+            }
                 .getOrElse {
                     SyncSummary(
                         configured = true,

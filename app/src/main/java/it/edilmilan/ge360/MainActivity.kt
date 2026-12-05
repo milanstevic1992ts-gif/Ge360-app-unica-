@@ -20,6 +20,8 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton
 import it.edilmilan.ge360.agenda.AgendaActivity
 import it.edilmilan.ge360.agenda.AgendaEntry
 import it.edilmilan.ge360.backup.BackupScheduler
+import it.edilmilan.ge360.backup.BackupActivity
+import it.edilmilan.ge360.core.backup.RestoreRecoveryState
 import it.edilmilan.ge360.backup.JobsiteReplicaCoordinator
 import it.edilmilan.ge360.cantieri.JobsitesActivity
 import it.edilmilan.ge360.core.common.ui.BaseGeActivity
@@ -47,7 +49,12 @@ class MainActivity : BaseGeActivity() {
     private var servicesStarted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        val recoveryPending = RestoreRecoveryState.hasPending(this)
+        super.onCreate(if (recoveryPending) null else savedInstanceState)
+        if (recoveryPending) {
+            openRecovery()
+            return
+        }
 
         // Il guscio iniziale resta indipendente da XML complessi e database.
         val root = buildBootstrapShell()
@@ -65,6 +72,16 @@ class MainActivity : BaseGeActivity() {
 
         // I servizi non essenziali partono solo dopo che la prima UI è stata mostrata.
         root.postDelayed({ startNonCriticalServices() }, 1200L)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!isFinishing && RestoreRecoveryState.hasPending(this)) openRecovery()
+    }
+
+    private fun openRecovery() {
+        startActivity(Intent(this, BackupActivity::class.java))
+        finish()
     }
 
     private fun buildBootstrapShell(): FrameLayout {
@@ -339,7 +356,7 @@ class MainActivity : BaseGeActivity() {
     }
 
     private fun startNonCriticalServices() {
-        if (servicesStarted || isFinishing || isDestroyed) return
+        if (servicesStarted || isFinishing || isDestroyed || RestoreRecoveryState.hasPending(this)) return
         servicesStarted = true
 
         runCatching { BackupScheduler.schedule(applicationContext) }

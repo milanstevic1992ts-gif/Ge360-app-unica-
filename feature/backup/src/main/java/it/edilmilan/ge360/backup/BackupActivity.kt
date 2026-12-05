@@ -21,6 +21,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import it.edilmilan.ge360.core.backup.BackupScratchV9
 import it.edilmilan.ge360.core.backup.BackupOperationGate
+import it.edilmilan.ge360.core.backup.RestoreRecoveryState
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -35,9 +36,74 @@ class BackupActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         coordinator = BackupCoordinator(this)
+        if (RestoreRecoveryState.hasPending(this)) {
+            showRecoveryScreen()
+            return
+        }
         setContentView(buildScreen())
         BackupScheduler.schedule(this)
         refresh()
+    }
+
+    private fun showRecoveryScreen() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(28), dp(20), dp(20))
+        }
+        root.addView(TextView(this).apply {
+            text = "Recupero dati GE360"
+            textSize = 24f
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        status = TextView(this).apply {
+            textSize = 16f
+            text = "È presente un ripristino incompleto. Recupera la copia precedente prima di utilizzare i moduli aziendali. Non creare nuovi backup dei dati parziali."
+        }
+        root.addView(status)
+        val retry = button("Recupera copia di sicurezza") { performRecovery(null) }
+        val withPassword = button("Recupera con password") {
+            val input = secretInput("Password della copia di sicurezza")
+            AlertDialog.Builder(this).setTitle("Recupero con password").setView(input)
+                .setNegativeButton("Annulla", null)
+                .setPositiveButton("Recupera") { _, _ ->
+                    val password = input.text.toString().toCharArray()
+                    input.text.clear()
+                    performRecovery(password)
+                }.show()
+        }
+        root.addView(retry)
+        root.addView(withPassword)
+        root.addView(button("Chiudi GE360") { finish() })
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private var recoveryRunning = false
+
+    private fun performRecovery(password: CharArray?) {
+        if (recoveryRunning) {
+            password?.fill('\u0000')
+            return
+        }
+        recoveryRunning = true
+        status.text = "Verifica copia di sicurezza e recupero in corso…"
+        thread(name = "ge360-crash-recovery") {
+            val result = try {
+                runCatching { coordinator.recoverInterruptedRestore(password) }
+            } finally {
+                password?.fill('\u0000')
+            }
+            runOnUiThread {
+                recoveryRunning = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                result.onSuccess {
+                    toast("Recupero completato. Riapri GE360.")
+                    finish()
+                }.onFailure {
+                    status.text = "Recupero non completato. La copia resta conservata. " +
+                        (it.message ?: "Errore")
+                }
+            }
+        }
     }
 
     private fun buildScreen(): View {
@@ -375,6 +441,7 @@ class BackupActivity : AppCompatActivity() {
                 }.onFailure {
                     status.text = "Ripristino fallito: " + (it.message ?: "Errore")
                     toast(status.text.toString())
+                    if (RestoreRecoveryState.hasPending(this)) showRecoveryScreen()
                 }
             }
         }

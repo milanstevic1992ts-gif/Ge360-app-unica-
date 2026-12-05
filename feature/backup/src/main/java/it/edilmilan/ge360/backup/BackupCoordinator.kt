@@ -18,6 +18,7 @@ import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.backup.BackupArchive
 import it.edilmilan.ge360.core.backup.BackupOperationGate
+import it.edilmilan.ge360.core.backup.RestoreRecoveryState
 import it.edilmilan.ge360.core.backup.BackupEntrySource
 import it.edilmilan.ge360.core.backup.BackupFileInfo
 import it.edilmilan.ge360.core.backup.EncryptedBackupV8
@@ -67,9 +68,12 @@ class BackupCoordinator(private val context: Context) {
     )
 
     fun createBackup(includeGalleryFiles: Boolean, copyToDrive: Boolean): CreateResult =
-        BackupOperationGate.runExclusive { createBackupLocked(includeGalleryFiles, copyToDrive) }
+        BackupOperationGate.runExclusive {
+            RestoreRecoveryState.journal(context).requireIdle()
+            createBackupLocked(includeGalleryFiles, copyToDrive)
+        }
 
-    private fun createBackupLocked(includeGalleryFiles: Boolean, copyToDrive: Boolean): CreateResult {
+    private fun createBackupLocked(includeGalleryFiles: Boolean, copyToDrive: Boolean, requireCompleteMedia: Boolean = false): CreateResult {
         val clients = ClientStore(context)
         val jobs = JobsiteStore(context)
         val workflow = JobsiteWorkflowStore(context)
@@ -151,6 +155,9 @@ class BackupCoordinator(private val context: Context) {
             var scannerFiles = 0
             documents.list().forEach { doc ->
                 val source = doc.pdfPath.takeIf { it.isNotBlank() }?.let(::File)
+                if (requireCompleteMedia && source != null) {
+                    check(source.isFile && source.canRead()) { "PDF Scanner non leggibile: ripristino annullato" }
+                }
                 if (source != null && source.exists() && source.isFile) {
                     val path = "files/scanner/${safe(doc.ge360Id)}.pdf"
                     scannerMap.put(doc.ge360Id, path)
@@ -162,6 +169,9 @@ class BackupCoordinator(private val context: Context) {
             val jobsiteArchiveMap = JSONObject()
             jobsiteArchive.allFiles().forEach { item ->
                 val source = item.filePath.takeIf { it.isNotBlank() }?.let(::File)
+                if (requireCompleteMedia && source != null) {
+                    check(source.isFile && source.canRead()) { "PDF Cartella Cantiere non leggibile: ripristino annullato" }
+                }
                 if (source != null && source.exists() && source.isFile) {
                     val path = "files/jobsite-archive/${safe(item.ge360Id)}.pdf"
                     jobsiteArchiveMap.put(item.ge360Id, path)
@@ -173,7 +183,14 @@ class BackupCoordinator(private val context: Context) {
             var galleryIncluded = 0
             var gallerySkipped = 0
             if (includeGalleryFiles) {
-                gallery.list().forEach { photo ->
+                val photos = gallery.list()
+                if (requireCompleteMedia && photos.isNotEmpty()) {
+                    check(GalleryArchive(context).localReady()) { "Configura la cartella Galleria prima del ripristino" }
+                    check(photos.all { jobs.getByGe360Id(it.jobsiteId) != null }) {
+                        "Foto senza cantiere valido: impossibile garantire il recupero"
+                    }
+                }
+                photos.forEach { photo ->
                     val uri = runCatching { Uri.parse(photo.localUri) }.getOrNull()
                     val canOpen = uri != null && runCatching {
                         context.contentResolver.openInputStream(uri).use { it != null }
@@ -190,6 +207,9 @@ class BackupCoordinator(private val context: Context) {
                 }
             }
 
+            if (requireCompleteMedia) {
+                check(gallerySkipped == 0) { "Fotografie non leggibili: ripristino annullato prima di modificare i dati" }
+            }
             val manifest = JSONObject()
                 .put("schema", "ge360.backup.v1")
                 .put("createdAt", System.currentTimeMillis())
@@ -271,9 +291,51 @@ class BackupCoordinator(private val context: Context) {
     }
 
     fun restore(file: File, replaceAll: Boolean): RestoreResult =
-        BackupOperationGate.runExclusive { restoreInternal(file, replaceAll, guardRollback = true) }
+        BackupOperationGate.runExclusive {
+            val journal = RestoreRecoveryState.journal(context)
+            journal.requireIdle()
+            var mutationAuthorized = false
+            val result = try {
+                restoreInternal(file, replaceAll, guardRollback = true) { mutationAuthorized = true }
+            } catch (error: Throwable) {
+                // Publication errors have not authorized writes. In particular,
+                // never start a rollback if fsync of the pending marker failed.
+                if (!mutationAuthorized || !journal.hasPending()) throw error
+                val rollback = runCatching { recoverInterruptedRestore() }
+                if (rollback.isFailure) {
+                    throw IllegalStateException(
+                        "Ripristino interrotto. Recupero non completato: copia di sicurezza conservata. " +
+                            "Riprova il recupero prima di usare GE360. Motivo: ${rollback.exceptionOrNull()?.message}",
+                        error
+                    )
+                }
+                throw IllegalStateException("Ripristino interrotto; recupero dello stato precedente completato.", error)
+            }
+            // The journal is closed only after the restore and its store cleanup returned.
+            journal.complete(journal.verifiedPending())
+            result
+        }
 
-    private fun restoreInternal(file: File, replaceAll: Boolean, guardRollback: Boolean): RestoreResult {
+    fun recoverInterruptedRestore(password: CharArray? = null) =
+        BackupOperationGate.runExclusive {
+            val journal = RestoreRecoveryState.journal(context)
+            val snapshot = journal.prepareReplay()
+            restoreSafetySnapshot(snapshot, password)
+            journal.complete(snapshot)
+        }
+
+    private fun readOptionalModule(file: File, path: String): String? =
+        java.util.zip.ZipFile(file).use { zip ->
+            val entry = zip.getEntry(path) ?: return@use null
+            zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }
+
+    private fun restoreInternal(
+        file: File,
+        replaceAll: Boolean,
+        guardRollback: Boolean,
+        onReadyToMutate: () -> Unit = {}
+    ): RestoreResult {
         archive.inspect(file, verifyHashes = true)
         val manifest = archive.readManifest(file)
         require(manifest.optString("schema") == "ge360.backup.v1") { "Versione backup non supportata" }
@@ -299,11 +361,16 @@ class BackupCoordinator(private val context: Context) {
         if (linkReport != null && linkReport.historicalLinksSkipped > 0) {
             warnings += "Controllo riferimenti V10: ${linkReport.historicalLinksSkipped} collegamenti storici senza UUID canonico non reinterpretati automaticamente."
         }
-        val safety = if (guardRollback) {
-            runCatching { createBackup(includeGalleryFiles = true, copyToDrive = false) }
-                .getOrElse { throw IllegalStateException("Ripristino annullato: impossibile creare il backup completo di sicurezza dei dati correnti (${it.message})", it) }
-        } else null
-        safety?.let { warnings += "Backup completo di sicurezza creato prima del ripristino: ${it.info.file.name}" }
+        if ((manifest.optJSONObject("galleryFiles")?.length() ?: 0) > 0) {
+            check(GalleryArchive(context).localReady()) { "Configura la cartella Galleria prima del ripristino delle fotografie" }
+        }
+        if (guardRollback) {
+            val safety = createBackupLocked(includeGalleryFiles = true, copyToDrive = false, requireCompleteMedia = true)
+            // Publish the durable marker BEFORE opening/importing destination stores.
+            RestoreRecoveryState.journal(context).publish(safety.info.file, safety.info.sha256)
+            onReadyToMutate()
+            warnings += "Backup completo di sicurezza creato prima del ripristino: ${safety.info.file.name}"
+        }
 
         val clients = ClientStore(context)
         val jobs = JobsiteStore(context)
@@ -335,26 +402,26 @@ class BackupCoordinator(private val context: Context) {
             val jobsJson = remapJobsiteClientIds(archive.readText(file, "modules/cantieri.json"), clientIds)
             counts["Cantieri"] = jobs.importJson(jobsJson, replaceAll)
 
-            val workflowJson = runCatching { archive.readText(file, "modules/centro-cantiere.json") }.getOrNull()
+            val workflowJson = readOptionalModule(file, "modules/centro-cantiere.json")
             if (workflowJson != null) counts["Centro Cantiere"] = workflow.importJson(workflowJson, replaceAll)
             else warnings += "Backup precedente al Centro Cantiere operativo: checklist e note operative non presenti nel pacchetto."
 
-            val jobsiteArchiveJson = runCatching { archive.readText(file, "modules/jobsite-archive.json") }.getOrNull()
+            val jobsiteArchiveJson = readOptionalModule(file, "modules/jobsite-archive.json")
             if (jobsiteArchiveJson != null) {
                 counts["Cartella Cantiere"] = restoreJobsiteArchive(file, manifest, jobsiteArchiveJson, jobsiteArchive, replaceAll, warnings)
             } else {
                 warnings += "Backup precedente a Planimetrie/Appunti cliente: nessun dato Cartella Cantiere da ripristinare."
             }
 
-            val dailyJson = runCatching { archive.readText(file, "modules/giornata.json") }.getOrNull()
+            val dailyJson = readOptionalModule(file, "modules/giornata.json")
             if (dailyJson != null) counts["Giornata"] = daily.importJson(dailyJson, replaceAll)
             else warnings += "Backup precedente a Giornata: nessun dato ore/rapportini da ripristinare."
 
-            val compensiJson = runCatching { archive.readText(file, "modules/compensi.json") }.getOrNull()
+            val compensiJson = readOptionalModule(file, "modules/compensi.json")
             if (compensiJson != null) counts["Compensi"] = compensi.importJson(compensiJson, replaceAll)
             else warnings += "Backup precedente al nuovo registro Compensi: archivio Compensi attuale conservato, nessun pagamento storico dedotto."
 
-            val agendaJson = runCatching { archive.readText(file, "modules/agenda.json") }.getOrNull()
+            val agendaJson = readOptionalModule(file, "modules/agenda.json")
             if (agendaJson != null) counts["Note e Agenda"] = AgendaStore(context).importJson(agendaJson, replaceAll)
             else warnings += "Backup precedente al modulo Note e Agenda: eventuali dati locali conservati."
 
@@ -369,19 +436,19 @@ class BackupCoordinator(private val context: Context) {
             )
             restoreMetricAgreementFiles(file, manifest, estimates)
 
-            val roomsJson = runCatching { archive.readText(file, "modules/preventivi-rooms.json") }.getOrNull()
+            val roomsJson = readOptionalModule(file, "modules/preventivi-rooms.json")
             if (roomsJson != null) counts["Ambienti preventivo"] = estimateRooms.importJson(roomsJson, replaceAll)
             else warnings += "Backup precedente agli ambienti completi del preventivo: ricostruzione disponibile solo dai metadati delle voci."
 
-            val lifecycleJson = runCatching { archive.readText(file, "modules/preventivi-lifecycle.json") }.getOrNull()
+            val lifecycleJson = readOptionalModule(file, "modules/preventivi-lifecycle.json")
             if (lifecycleJson != null) counts["Cronologia preventivi"] = estimateLifecycle.importJson(lifecycleJson, replaceAll)
             else warnings += "Backup precedente alla cronologia preventivi: revisioni e snapshot accettati non presenti."
 
-            val customizationsJson = runCatching { archive.readText(file, "modules/preventivi-customizations.json") }.getOrNull()
+            val customizationsJson = readOptionalModule(file, "modules/preventivi-customizations.json")
             if (customizationsJson != null) counts["Personalizzazioni preventivi"] = estimateCustomizations.importFullJson(customizationsJson, replaceAll)
             else warnings += "Backup precedente alle personalizzazioni complete dei preventivi."
 
-            val floorPlansJson = runCatching { archive.readText(file, "modules/planimetrie.json") }.getOrNull()
+            val floorPlansJson = readOptionalModule(file, "modules/planimetrie.json")
             if (floorPlansJson != null) counts["Planimetrie"] = floorPlans.importJson(floorPlansJson, replaceAll)
             else warnings += "Backup precedente al modulo Rilievi / Planimetrie: nessun rilievo da ripristinare."
 
@@ -389,7 +456,7 @@ class BackupCoordinator(private val context: Context) {
 
             // V13: preserve inventory and confirmed plans in the SAME backup.
             fun optionalModule(path: String): String? =
-                runCatching { archive.readText(file, path) }.getOrNull()
+                readOptionalModule(file, path)
             optionalModule("modules/material-inventory-v2.json")?.let {
                 counts["Magazzino materiali"] = inventory.importJson(it, replaceAll)
             } ?: run { warnings += "Backup legacy senza magazzino V2: dati locali conservati." }
@@ -397,11 +464,11 @@ class BackupCoordinator(private val context: Context) {
                 counts["Piani materiali"] = materialPlans.importJson(it, replaceAll)
             } ?: run { warnings += "Backup legacy senza piani materiali V1: dati locali conservati." }
 
-            val customPacksJson = runCatching { archive.readText(file, "modules/attrezzi-custom-packs.json") }.getOrNull()
+            val customPacksJson = readOptionalModule(file, "modules/attrezzi-custom-packs.json")
             if (customPacksJson != null) counts["Pacchetti personalizzati"] = customWorkPacks.importJson(customPacksJson, replaceAll)
             else warnings += "Backup precedente ai pacchetti Attrezzi/Materiali personalizzati."
 
-            val vanJson = runCatching { archive.readText(file, "modules/furgone.json") }.getOrNull()
+            val vanJson = readOptionalModule(file, "modules/furgone.json")
             if (vanJson != null) counts["Preparazioni furgone"] = vanPreparations.importJson(vanJson, replaceAll)
             else warnings += "Backup precedente alle preparazioni Furgone."
 
@@ -415,28 +482,22 @@ class BackupCoordinator(private val context: Context) {
                 counts["Costi materiali V15"] = materialCosts.importJson(it, replaceAll)
             } ?: run { warnings += "Backup legacy senza costi V15: registro locale conservato." }
 
-            val firJson = runCatching { archive.readText(file, "modules/fir.json") }.getOrNull()
+            val firJson = readOptionalModule(file, "modules/fir.json")
             if (firJson != null) counts["FIR"] = fir.importJson(firJson, replaceAll)
             else warnings += "Backup precedente al modulo FIR: nessun formulario rifiuti da ripristinare."
 
             val galleryRestored = restoreGallery(file, manifest, gallery, jobs, replaceAll, warnings)
             counts["Galleria"] = galleryRestored.first
+            if (!guardRollback) {
+                check(galleryRestored.second == (manifest.optJSONObject("galleryFiles")?.length() ?: 0)) {
+                    "Recupero fotografie incompleto: copia di sicurezza conservata"
+                }
+                check(scannerRestored.second == (manifest.optJSONObject("scannerFiles")?.length() ?: 0)) {
+                    "Recupero PDF incompleto: copia di sicurezza conservata"
+                }
+            }
             restoreFiscalPrefs(archive.readText(file, "modules/fisco-settings.json"))
             return RestoreResult(counts, scannerRestored.second, galleryRestored.second, warnings.distinct())
-        } catch (error: Throwable) {
-            if (guardRollback && safety != null) {
-                // Safety copy is encrypted after V8 opt-in; restoreInternal
-                // expects a checked ZIP, not the encrypted outer envelope.
-                val rollback = runCatching { restoreSafetySnapshot(safety.info.file) }
-                if (rollback.isFailure) {
-                    throw IllegalStateException(
-                        "Ripristino interrotto e rollback automatico fallito. Backup di sicurezza: ${safety.info.file.name}. Errore iniziale: ${error.message}. Errore rollback: ${rollback.exceptionOrNull()?.message}",
-                        error
-                    )
-                }
-                throw IllegalStateException("Ripristino interrotto; i dati precedenti sono stati ripristinati automaticamente. Motivo: ${error.message}", error)
-            }
-            throw error
         } finally {
             closeAll(clients, jobs, workflow, jobsiteArchive, daily, compensi, messages, finances, documents, fir, estimates, estimateRooms, estimateLifecycle, floorPlans, tools, inventory, materialPlans, materialEvidence, materialCosts, gallery)
         }
@@ -449,12 +510,12 @@ class BackupCoordinator(private val context: Context) {
      * Rollback still spans independent stores, therefore is compensating rather
      * than an ACID transaction.
      */
-    private fun restoreSafetySnapshot(file: File) {
+    private fun restoreSafetySnapshot(file: File, password: CharArray? = null) {
         if (!EncryptedBackupV8.isEncrypted(file)) {
             restoreInternal(file, replaceAll = true, guardRollback = false)
             return
         }
-        val secret = BackupPassphraseStoreV8(context).readForBackup()
+        val secret = password?.copyOf() ?: BackupPassphraseStoreV8(context).readForBackup()
         val plain = File(context.cacheDir,
             "ge360-rollback-" + UUID.randomUUID().toString() + ".ge360.zip")
         try {

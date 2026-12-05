@@ -3,6 +3,8 @@ package it.edilmilan.ge360.storage
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import it.edilmilan.ge360.core.backup.BackupOperationGate
+import it.edilmilan.ge360.core.backup.RestoreRecoveryState
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -111,7 +113,10 @@ object JobsitePersistenceCoordinator {
         executor.execute {
             var materializedChanges = false
             try {
-                materializedChanges = syncAll(context.applicationContext)
+                materializedChanges = BackupOperationGate.runExclusive {
+                    RestoreRecoveryState.journal(context).requireIdle()
+                    syncAll(context.applicationContext)
+                }
             } catch (error: Throwable) {
                 Log.e(TAG, "Sincronizzazione cartelle cantiere fallita", error)
                 appendGlobalError(context, error)

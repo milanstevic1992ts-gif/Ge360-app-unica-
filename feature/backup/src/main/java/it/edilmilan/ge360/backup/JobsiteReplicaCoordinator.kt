@@ -2,6 +2,8 @@ package it.edilmilan.ge360.backup
 
 import android.app.Application
 import android.content.Context
+import it.edilmilan.ge360.core.backup.BackupOperationGate
+import it.edilmilan.ge360.core.backup.RestoreRecoveryState
 import android.net.Uri
 import android.os.Environment
 import android.os.Handler
@@ -88,7 +90,10 @@ object JobsiteReplicaCoordinator {
         }
         executor.execute {
             try {
-                val summary = syncNow(context.applicationContext)
+                val summary = BackupOperationGate.runExclusive {
+                    RestoreRecoveryState.journal(context).requireIdle()
+                    syncNow(context.applicationContext)
+                }
                 persistStatus(context, summary)
             } catch (error: Throwable) {
                 Log.e(TAG, "Replica cartelle cantiere fallita", error)
