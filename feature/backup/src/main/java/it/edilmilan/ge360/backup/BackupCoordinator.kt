@@ -840,42 +840,46 @@ class BackupCoordinator(private val context: Context) {
     private fun preflightCrossModuleLinks(
         file: File, replaceAll: Boolean
     ): RestoreLinksV10.Report {
-        val local = if (replaceAll) RestoreLinksV10.Existing() else {
-            val clients = ClientStore(context)
-            val jobs = JobsiteStore(context)
-            val estimates = EstimateStore(context)
-            val plans = FloorPlanStore(context)
-            try {
-                RestoreLinksV10.Existing(
-                    clientIds = clients.search().map { it.ge360Id }.filter { it.isNotBlank() }.toSet(),
-                    jobIds = jobs.list().map { it.ge360Id }.filter { it.isNotBlank() }.toSet(),
-                    estimateIds = estimates.list().map { it.ge360Id }.filter { it.isNotBlank() }.toSet(),
-                    planRooms = plans.list().associate { plan ->
-                        plan.ge360Id to plans.rooms(plan.ge360Id).map { it.ge360Id }.toSet()
-                    },
-                    jobClients = jobs.list().filter { it.ge360Id.isNotBlank() }
-                        .associate { it.ge360Id to it.clientGe360Id },
-                    estimateLinks = estimates.list().filter { it.ge360Id.isNotBlank() }
-                        .associate { it.ge360Id to (it.clientGe360Id to it.jobsiteId) }
-                )
-            } finally {
-                closeAll(clients, jobs, estimates, plans)
-            }
-        }
-        fun optional(path: String): String? =
-            runCatching { archive.readText(file, path) }.getOrNull()
-
-        return RestoreLinksV10.check(
-            RestoreLinksV10.Snapshot(
+        val incoming = RestoreGraphV11.Data(
+            links = RestoreLinksV10.Snapshot(
                 clients = archive.readText(file, "modules/clienti.json"),
                 jobs = archive.readText(file, "modules/cantieri.json"),
                 estimates = archive.readText(file, "modules/preventivi.json"),
                 scanner = archive.readText(file, "modules/scanner.json"),
                 gallery = archive.readText(file, "modules/galleria.json"),
-                floorPlans = optional("modules/planimetrie.json"),
-                jobsiteArchive = optional("modules/jobsite-archive.json")
-            ), replaceAll, local
+                floorPlans = readOptionalModule(file, "modules/planimetrie.json"),
+                jobsiteArchive = readOptionalModule(file, "modules/jobsite-archive.json")
+            ),
+            daily = readOptionalModule(file, "modules/giornata.json"),
+            finances = archive.readText(file, "modules/spese.json")
         )
+        val clients = ClientStore(context)
+        val jobs = JobsiteStore(context)
+        val estimates = EstimateStore(context)
+        val plans = FloorPlanStore(context)
+        val documents = DocumentStore(context)
+        val gallery = GalleryStore(context)
+        val daily = DailyStore(context)
+        val finances = FinanceStore(context)
+        val jobsiteArchive = JobsiteArchiveStore(context)
+        try {
+            val local = RestoreGraphV11.Data(
+                links = RestoreLinksV10.Snapshot(
+                    clients = clients.exportJson(),
+                    jobs = jobs.exportJson(),
+                    estimates = estimates.exportJson(),
+                    scanner = documents.exportJson(),
+                    gallery = gallery.exportJson(),
+                    floorPlans = plans.exportJson(),
+                    jobsiteArchive = jobsiteArchive.exportJson()
+                ),
+                daily = daily.exportJson(prepareCatalog = false),
+                finances = finances.exportJson()
+            )
+            return RestoreGraphV11.check(incoming, local, replaceAll)
+        } finally {
+            closeAll(clients, jobs, estimates, plans, documents, gallery, daily, finances, jobsiteArchive)
+        }
     }
 
     private fun preflightRestore(file: File) {

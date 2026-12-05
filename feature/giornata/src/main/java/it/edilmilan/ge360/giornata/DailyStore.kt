@@ -704,8 +704,8 @@ class DailyStore(private val context: Context) : SQLiteOpenHelper(context, DB_NA
 
     // ---- Backup ------------------------------------------------------------
 
-    fun exportJson(): String {
-        ensurePersonnelCatalog()
+    fun exportJson(prepareCatalog: Boolean = true): String {
+        if (prepareCatalog) ensurePersonnelCatalog()
         val root = JSONObject()
             .put("app", "GE360")
             .put("module", "giornata")
