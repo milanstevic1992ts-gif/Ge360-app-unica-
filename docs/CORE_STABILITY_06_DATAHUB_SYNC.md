@@ -1,0 +1,12 @@
+# GE360 Core Stability — Step 06
+
+Android push-only sync hardened against false success. Backend contract inspected read-only at GE360-Backend commit 37ece6a1b186195d6a7119e31e0662420fe30a65 (app/api/v1/sync.py and app/services/sync.py).
+
+- State requires explicit modules array, unique names, positive integral revisions and valid checksum. Absent modules in a valid state mean revision zero. Push requires status ok, exact deviceId, exactly one acknowledgement per requested name, expected revision transitions and checksum syntax. A structurally invalid batch adopts no revisions.
+- Valid accepted acknowledgements are persisted together (revision/checksum); conflicts and checksum rejection never advance local revision. Missing/invalid responses, network failures and most HTTP errors after POST are ambiguous, not successful; no automatic retry or forced overwrite.
+- Separate compensi request because inspected backend supported list lacks compensi and otherwise rolls back whole batch on 422. Other 18 modules can complete; compensi failure is visible. Backend deployment version not verified; no backend changes.
+- Endpoint binding prevents reusing revisions after a subsequent URL change. Legacy unscoped revisions are retained and bound to the current endpoint on first upgrade for compatibility: prior endpoint identity cannot be proven. A changed endpoint requires explicit reconciliation (not provided by this step). Same URL replacement cannot be identified without a server instance ID; confirmed checksums provide an extra guard.
+- Connect/read timeouts 10s state, 30s push, no redirects for sync; not a hard end-to-end deadline or guaranteed write timeout. No automatic retry introduced; HTTP stack behavior and server-side concurrent transactions require independent validation.
+- Callbacks on main thread including busy/throttled outcomes; running released in finally. No successful timestamp for zero confirmations, conflicts, failed or uncertain modules. Error bodies not persisted in sync UI.
+- Checksum syntax is validated and persisted, not recomputed across Python/Kotlin canonical serialization. No automatic pull or merge. Existing app/backup operation gate preserved.
+- 13 new protocol regression tests plus app test task added to manual workflow. Android build and end-to-end tests required before merge. Test 422 compensi, malformed ACK, disconnect after commit, endpoint change, repeated sync, and simultaneous server writers.

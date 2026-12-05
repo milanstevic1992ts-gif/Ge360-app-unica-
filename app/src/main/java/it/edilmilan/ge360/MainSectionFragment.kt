@@ -236,9 +236,9 @@ class MainSectionFragment : Fragment() {
         )
         secondaryButton("Sincronizza Data Hub ora") {
             DataHubSyncCoordinator.syncAsync(requireContext().applicationContext, force = true) { result ->
-                activity?.runOnUiThread {
-                    Toast.makeText(requireContext(), result.message, Toast.LENGTH_LONG).show()
-                }
+                // Callback is delivered on the main thread. The fragment may
+                // have been detached while the server was processing the request.
+                context?.let { Toast.makeText(it, result.message, Toast.LENGTH_LONG).show() }
             }
         }
     }
