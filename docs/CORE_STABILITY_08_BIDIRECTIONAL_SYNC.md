@@ -1,0 +1,13 @@
+# GE360 Core Stability — Step 08
+
+## Scope
+Controlled, manual bidirectional pilot for Messaggi (message templates). Existing push/state API unchanged. Pull reads GET state then GET module/messaggi, not bulk POST pull, to avoid fetching unsupported business modules or huge responses. Requires an endpoint-bound previously acknowledged local fingerprint, positive known revision, strictly newer server revision, and no pending Messaggi push. Other divergent module names can be displayed on a successful preview but are not imported. No adoption on reinstall/unknown baseline. No server reset, force or automatic merge.
+
+## Safety
+- Strict supported payload/schema, required fields and types, bounded rows/strings; recompute Python canonical SHA-256 for the restricted integer/string/boolean schema. Verify state revision/checksum against fetched module. Reject changed preview before apply.
+- Explicit confirmation of replacement (including deletions) of message templates only. Transactional compare-and-replace inside SQLite; preserve incoming timestamps and metadata, verify export checksum before commit. No generic restore importer.
+- Persist private metadata marker before local mutation. Push blocked while marker exists. After interruption, only exact before/target state and same remote revision/checksum can be retried/finalized by explicit confirmation; any third state blocks. No automatic replay. Store authoritative local hash/revision/checksum and remove marker in one synchronous preferences commit.
+- Existing operation gate and running flag shared. No database schema/version change. No backend modification.
+
+## Limits
+Only Messaggi applies incoming data. Remaining modules need domain-specific merge, attachment and UUID rules; no claim of general bidirectional import. No global atomic transaction between SQLite and prefs; marker is conservative recovery. If remote advances during interrupted pull, explicit reconciliation is required (future step). A server update after fetch is possible and detected on later sync; cannot guarantee a server lock. Template numeric IDs are regenerated on replacement; stale editors must not be used concurrently. Preview counts only, not a row diff. Full Android, SQLite concurrency, real backend and recovery tests mandatory before merge. Six new JVM policy tests.
