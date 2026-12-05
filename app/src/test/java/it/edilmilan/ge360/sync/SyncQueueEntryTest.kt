@@ -44,4 +44,14 @@ class SyncQueueEntryTest {
         assertTrue(runCatching { SyncQueueEntry.decode("invalid") }.isFailure)
         assertTrue(runCatching { SyncQueueEntry(a, 1).markAttempt(2, "") }.isFailure)
     }
+    @Test fun definiteRejectionDoesNotEraseOlderUnknownAttempt() {
+        val prior = SyncQueueEntry(b, 5).markAttempt(7, a).copy(fingerprint = c)
+        val retry = prior.markAttempt(7, a)
+        val rejected = retry.afterRejectedRetry(prior)
+        assertTrue(rejected.uncertain)
+        assertEquals(b, rejected.attemptedFingerprint)
+        assertEquals(c, rejected.fingerprint)
+        assertEquals(2, rejected.attempts)
+        assertFalse(SyncQueueEntry(b, 1).markAttempt(0, "").afterRejectedRetry(SyncQueueEntry(b, 1)).uncertain)
+    }
 }

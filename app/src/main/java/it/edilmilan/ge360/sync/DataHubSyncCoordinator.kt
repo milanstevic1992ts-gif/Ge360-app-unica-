@@ -211,7 +211,7 @@ object DataHubSyncCoordinator {
         val capture = prefs.edit().putString(KEY_SERVER_URL, endpoint)
         snapshots.forEach { snapshot ->
             val name = snapshot.name
-            val previous = prefs.getString(KEY_PENDING + name, null)?.let(SyncQueueEntry::decode)
+            val previous = prefs.getString(KEY_PENDING + name, null)?.let(SyncQueueEntry.Companion::decode)
             val confirmed = prefs.getString(KEY_LOCAL_HASH + name, null)
             val entry = SyncQueueEntry.capture(previous, confirmed, fingerprints.getValue(name), System.currentTimeMillis())
             if (entry == null) capture.remove(KEY_PENDING + name)
@@ -245,7 +245,6 @@ object DataHubSyncCoordinator {
         var pushed = 0
         var failed = 0
         var uncertain = 0
-        val verifiedReverts = mutableListOf<String>()
         snapshots.forEach { snapshot ->
             val name = snapshot.name
             val current = server[name]
@@ -255,18 +254,22 @@ object DataHubSyncCoordinator {
             val known = prefs.getInt(knownKey, 0)
             val knownChecksum = prefs.getString(KEY_CHECKSUM_PREFIX + name, null)
             val entry = queue[name]
+            val localHash = prefs.getString(KEY_LOCAL_HASH + name, null)
+            val invalidBaseline = localHash != null && (!prefs.contains(knownKey) ||
+                known <= 0 || knownChecksum.isNullOrBlank())
             // Also verify clean modules remotely: skipping an upload must not hide
             // an external edit, server reset, or ambiguous previous POST.
-            if (!DataHubSyncSafety.canPush(prefs.contains(knownKey), known, revision) ||
+            if (invalidBaseline || !DataHubSyncSafety.canPush(prefs.contains(knownKey), known, revision) ||
                 (knownChecksum != null && knownChecksum != checksum) ||
                 (entry != null && !entry.canRetryAgainst(revision, checksum))) {
                 conflictNames += name
             } else if (entry == null) {
                 unchanged++
-            } else if (fingerprints.getValue(name) == prefs.getString(KEY_LOCAL_HASH + name, null)) {
-                // A reverted ambiguous intent is removable only after validating
-                // the server still has exactly the pre-attempt revision/checksum.
-                verifiedReverts += name
+            } else if (fingerprints.getValue(name) == localHash) {
+                // The old request could still be processing even if GET returned
+                // the original revision. Keep a reverted ambiguous intent visible.
+                uncertain++
+                issues += "Modifica annullata localmente, ma invio precedente non confermato"
             } else {
                 bases[name] = revision
                 ready[name] = JSONObject()
@@ -278,15 +281,6 @@ object DataHubSyncCoordinator {
             }
         }
 
-        if (verifiedReverts.isNotEmpty()) {
-            val editor = prefs.edit()
-            verifiedReverts.forEach { editor.remove(KEY_PENDING + it) }
-            if (persist(editor)) unchanged += verifiedReverts.size
-            else {
-                uncertain += verifiedReverts.size
-                issues += "Chiusura coda non confermata"
-            }
-        }
         if (ready.isNotEmpty() && !persistenceUncertain) {
             val device = deviceId(prefs)
             // Keep compensi isolated for compatibility with older backends.
@@ -303,6 +297,7 @@ object DataHubSyncCoordinator {
                 // Write ahead: if Android dies after POST begins, the next sync
                 // will know the exact pre-attempt server state.
                 val marking = prefs.edit()
+                val beforeAttempt = names.associateWith { queue.getValue(it) }
                 names.forEach { name ->
                     val entry = queue.getValue(name).markAttempt(bases.getValue(name), server[name]?.checksum.orEmpty())
                     queue[name] = entry
@@ -324,7 +319,7 @@ object DataHubSyncCoordinator {
                         failed += names.size
                         val rejected = prefs.edit()
                         names.forEach { name ->
-                            rejected.putString(KEY_PENDING + name, queue.getValue(name).clearAttempt().encode())
+                            rejected.putString(KEY_PENDING + name, queue.getValue(name).afterRejectedRetry(beforeAttempt.getValue(name)).encode())
                         }
                         if (!persist(rejected)) issues += "Stato rifiuto non salvato"
                     } else {
@@ -342,7 +337,7 @@ object DataHubSyncCoordinator {
                     editor.remove(KEY_PENDING + it.name)
                 }
                 acks.filterNot { it.accepted }.forEach {
-                    editor.putString(KEY_PENDING + it.name, queue.getValue(it.name).clearAttempt().encode())
+                    editor.putString(KEY_PENDING + it.name, queue.getValue(it.name).afterRejectedRetry(beforeAttempt.getValue(it.name)).encode())
                 }
                 if (persist(editor)) {
                     pushed += accepted.count { it.status != "unchanged" }

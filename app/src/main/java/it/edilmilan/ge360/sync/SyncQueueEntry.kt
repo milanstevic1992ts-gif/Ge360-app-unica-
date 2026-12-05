@@ -35,6 +35,12 @@ internal data class SyncQueueEntry(
         attemptedBase = null, attemptedServerChecksum = null, attemptedFingerprint = null
     )
 
+    // A definite rejection of the latest request cannot prove an earlier
+    // ambiguous request did not commit. Preserve that older marker.
+    fun afterRejectedRetry(previous: SyncQueueEntry): SyncQueueEntry =
+        if (previous.uncertain) previous.copy(attempts = attempts, fingerprint = fingerprint)
+        else clearAttempt()
+
     fun canRetryAgainst(revision: Int, checksum: String): Boolean =
         !uncertain || (attemptedBase == revision && attemptedServerChecksum == checksum)
 
