@@ -30,6 +30,7 @@ import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
+import it.edilmilan.ge360.core.common.economy.EconomicEngine
 import it.edilmilan.ge360.giornata.DailyStore
 import it.edilmilan.ge360.spese.FinanceStore
 import java.text.NumberFormat
@@ -186,7 +187,7 @@ class EstimatesActivity : AppCompatActivity() {
     private fun actions(r: EstimateRecord) {
         AlertDialog.Builder(this)
             .setTitle("${r.number} · ${r.clientName.ifBlank { "Senza cliente" }}")
-            .setItems(arrayOf("Apri / modifica", "Lavorazioni guidate, capitolato e prezzi", "Economia cantiere", "Condividi preventivo", "Prompt IA", "Duplica", "Varianti di metratura")) { _, i ->
+            .setItems(arrayOf("Apri / modifica", "Lavorazioni guidate, capitolato e prezzi", "Economia cantiere", "Condividi preventivo", "Prompt IA", "Duplica", "Varianti di metratura", "Calcola acconto e saldo")) { _, i ->
                 when (i) {
                     0 -> editHeader(r)
                     1 -> editItems(r)
@@ -195,6 +196,7 @@ class EstimatesActivity : AppCompatActivity() {
                     4 -> textDialog("Prompt preventivo", aiPrompt(r))
                     5 -> { store.duplicate(r); refresh(); toast("Preventivo duplicato") }
                     6 -> showMetricVariants(r.ge360Id)
+                    7 -> estimateSettlement(r)
                 }
             }.show()
     }
@@ -938,7 +940,7 @@ class EstimatesActivity : AppCompatActivity() {
         updateTotal(r, total)
 
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Lavorazioni guidate, capitolato e prezzi")
+            .setTitle(if (r.calculationVersion == 1) "Lavorazioni e prezzi · Calcolo storico" else "Lavorazioni e prezzi · Calcolo in centesimi")
             .setView(root)
             .setPositiveButton("Salva", null)
             .setNegativeButton("Annulla", null)
@@ -1227,7 +1229,8 @@ class EstimatesActivity : AppCompatActivity() {
         val standard = r.items.count { it.priceListCode.startsWith(StandardWorkCatalog.PREFIX) }
         val bathroomSpecific = r.items.count { it.priceListCode.startsWith(BathroomWorkCatalog.PREFIX) }
         val guided = r.items.count { GuidedWorkCatalog.isGuidedCode(it.priceListCode) }
-        view.text = "Subtotale ${euro(t.subtotal)} · Totale ${euro(t.finalTotal)} · ${r.items.count { it.included && !it.optional }} voci · ${standard + bathroomSpecific + guided} tecniche"
+        view.text = "Subtotale ${euro(t.subtotal)} · Totale ${euro(t.finalTotal)} · ${r.items.count { it.included && !it.optional }} voci · ${standard + bathroomSpecific + guided} tecniche" +
+            if (r.calculationVersion == 1) " · Metodo storico" else ""
     }
 
     private fun showPriceList() {
@@ -1282,6 +1285,55 @@ class EstimatesActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    /** Read-only settlement calculator. The operator supplies verified receipts
+     * for this quote; jobsite receipts are not silently attributed to it. */
+    private fun estimateSettlement(r: EstimateRecord) {
+        val current = store.get(r.id) ?: run { toast("Preventivo non disponibile"); return }
+        if (!current.finalTotal.isFinite() || current.finalTotal < 0.0) {
+            toast("Verifica il totale storico prima di calcolare il saldo")
+            return
+        }
+        val field = amountField(null, "Totale acconti già incassati €")
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(8))
+            addView(TextView(this@EstimatesActivity).apply {
+                text = "Totale salvato: ${euro(current.finalTotal)}\n\n" +
+                    "Inserisci solo gli incassi riferiti a questo preventivo. Il calcolo non registra pagamenti."
+            })
+            addView(field)
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Calcola acconto e saldo")
+            .setView(content).setNegativeButton("Annulla", null).setPositiveButton("Calcola", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                runCatching {
+                    val raw = field.text.toString().trim()
+                    require(Regex("^[0-9]+([,.][0-9]{1,2})?$").matches(raw)) {
+                        "Inserisci un importo non negativo con massimo due decimali (anche 0)"
+                    }
+                    val latest = store.get(current.id) ?: error("Preventivo non disponibile")
+                    require(latest.ge360Id == current.ge360Id && latest.updatedAt == current.updatedAt &&
+                        latest.finalTotal == current.finalTotal) { "Preventivo cambiato: riapri il calcolo" }
+                    val paid = EconomicEngine.cents(java.math.BigDecimal(raw.replace(',', '.')))
+                    EconomicEngine.balance(EconomicEngine.cents(latest.finalTotal), paid)
+                }.onSuccess { result ->
+                    dialog.dismiss()
+                    val formatter = java.text.NumberFormat.getCurrencyInstance(Locale.ITALY)
+                    fun money(cents: Long) = formatter.format(EconomicEngine.euros(cents))
+                    AlertDialog.Builder(this).setTitle("Calcolo saldo indicativo")
+                        .setMessage("Totale preventivo: ${money(result.due)}\n" +
+                            "Acconti indicati: ${money(result.paid)}\n" +
+                            "Residuo: ${money(result.remaining)}\n" +
+                            "Eccedenza: ${money(result.overpayment)}\n\n" +
+                            "Nessun movimento creato o modificato. Verifica gli incassi effettivi.")
+                        .setPositiveButton("Chiudi", null).show()
+                }.onFailure { field.error = it.message ?: "Importo non valido" }
+            }
+        }
+        dialog.show()
+    }
+
     private fun economics(r: EstimateRecord) {
         if (r.jobsiteId.isBlank()) {
             toast("Collega prima il preventivo a un cantiere")
@@ -1290,10 +1342,14 @@ class EstimatesActivity : AppCompatActivity() {
         val finance = finances.jobsiteSummary(r.jobsiteId)
         val breakdown = daily.laborBreakdownForJobsite(r.jobsiteId)
         val minutes = breakdown.sumOf { it.minutes }
-        val laborCost = breakdown.sumOf { it.cost }
+        val now = System.currentTimeMillis()
+        val laborCents = EconomicEngine.sum(daily.sessionsForJobsite(r.jobsiteId).map { it.laborCostCents(now) })
+        val laborCost = EconomicEngine.euroDouble(laborCents)
         val unratedMinutes = breakdown.sumOf { it.unratedMinutes }
-        val knownCosts = finance.expense + laborCost
-        val margin = r.finalTotal - knownCosts
+        val result = EconomicEngine.profit(EconomicEngine.cents(r.finalTotal),
+            listOf(EconomicEngine.cents(finance.expense), laborCents))
+        val knownCosts = EconomicEngine.euroDouble(result.costs)
+        val margin = EconomicEngine.euroDouble(result.profit)
         val laborLines = if (breakdown.isEmpty()) {
             "Nessuna ora registrata in Giornata"
         } else breakdown.joinToString("\n") { row ->
@@ -1320,6 +1376,7 @@ class EstimatesActivity : AppCompatActivity() {
                 "MARGINE OPERATIVO STIMATO: ${euro(margin)}\n\n" +
                 "Incassi registrati: ${euro(finance.income)}\n" +
                 "Saldo di cassa: ${euro(finance.balance)}" + warning + "\n\n" +
+                "Gli incassi sono del cantiere, non necessariamente di questo preventivo: non costituiscono un saldo cliente verificato. " +
                 "Nota: non è utile netto. Imposte, costi indiretti, ammortamenti e variazioni restano separati. " +
                 "Se un collaboratore è già contabilizzato in Spese, evita di conteggiare due volte lo stesso costo."
         )
@@ -1349,7 +1406,11 @@ class EstimatesActivity : AppCompatActivity() {
             "Stato: ${r.status} · Validità: ${r.validityDays} giorni\n" +
             descriptionText +
             "\nCAPITOLATO DELLE LAVORAZIONI\n$workText$optionalText$materialsText$exclusionsText\n\n" +
-            "RIEPILOGO ECONOMICO\nSubtotale: ${euro(t.subtotal)}\nTotale: ${euro(t.finalTotal)}" +
+            "RIEPILOGO ECONOMICO\nSubtotale: ${euro(t.subtotal)}\n" +
+            (if (t.discount != 0.0) "Sconto: ${euro(t.discount)}\n" else "") +
+            (if (t.surcharge != 0.0) "Maggiorazione: ${euro(t.surcharge)}\n" else "") +
+            (if (t.rounding != 0.0) "Arrotondamento: ${euro(t.rounding)}\n" else "") +
+            "Totale: ${euro(t.finalTotal)}" +
             technicalText + notesText
     }
 

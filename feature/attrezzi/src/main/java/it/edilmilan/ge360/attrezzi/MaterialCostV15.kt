@@ -9,6 +9,7 @@ import it.edilmilan.ge360.cantieri.JobsiteStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.math.BigDecimal
+import it.edilmilan.ge360.core.common.economy.EconomicEngine
 import java.math.RoundingMode
 import java.util.Locale
 import java.util.UUID
@@ -70,9 +71,7 @@ object MaterialCostRulesV15 {
             plan.unit.trim().equals(budget.unit.trim(), ignoreCase = true)) {
             "Budget non riferito alla revisione corrente del piano"
         }
-        return BigDecimal.valueOf(plan.quantity)
-            .multiply(BigDecimal.valueOf(budget.unitNetCents))
-            .setScale(0, RoundingMode.HALF_UP).longValueExact()
+        return EconomicEngine.material(EconomicEngine.decimal(plan.quantity), budget.unitNetCents)
     }
 
     data class Coverage(

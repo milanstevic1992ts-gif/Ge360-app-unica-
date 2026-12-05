@@ -13,6 +13,7 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.util.Locale
 import java.util.UUID
+import it.edilmilan.ge360.core.common.economy.EconomicEngine
 
 
 data class WorkSession(
@@ -37,6 +38,11 @@ data class WorkSession(
 
     fun laborCost(now: Long = System.currentTimeMillis()): Double =
         (durationMinutes(now) / 60.0) * hourlyRate.coerceAtLeast(0.0)
+
+    /** Explicit cent-based read model. Existing historical duration/rate and
+     * legacy reports are unchanged. */
+    fun laborCostCents(now: Long = System.currentTimeMillis()): Long =
+        EconomicEngine.labor(durationMinutes(now), EconomicEngine.decimal(hourlyRate.coerceAtLeast(0.0)))
 }
 
 
