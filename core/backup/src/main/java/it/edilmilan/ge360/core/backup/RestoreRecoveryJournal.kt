@@ -12,7 +12,10 @@ import java.security.MessageDigest
  * restore marker and contains the expected SHA-256. No cache or rotation owns it.
  * Call mutating methods under BackupOperationGate.
  */
-class RestoreRecoveryJournal(private val directory: File) {
+class RestoreRecoveryJournal(
+    private val directory: File,
+    private val syncDirectory: (File) -> Unit = {}
+) {
     private val pendingName = Regex("^pending-[0-9a-f]{64}\\.ge360\\.(zip|enc)$")
 
     private fun pendingFiles(): List<File> {
@@ -27,6 +30,14 @@ class RestoreRecoveryJournal(private val directory: File) {
         check(!hasPending()) { "Ripristino precedente incompleto: esegui prima il recupero dei dati." }
     }
 
+    /** Only on cold process startup, before any recovery or backup worker. */
+    fun reclaimAbandonedStage() {
+        val stage = File(directory, "pending-stage.partial")
+        if (stage.exists()) {
+            check(stage.delete()) { "Impossibile rimuovere copia di recupero temporanea" }
+        }
+    }
+
     fun publish(source: File, expectedSha256: String): File {
         requireIdle()
         require(Regex("^[0-9a-f]{64}$").matches(expectedSha256)) { "Checksum recupero non valido" }
@@ -36,6 +47,8 @@ class RestoreRecoveryJournal(private val directory: File) {
             else -> error("Formato copia di recupero non riconosciuto")
         }
         check(directory.isDirectory || directory.mkdirs()) { "Impossibile creare registro recupero" }
+        // Persist the directory entry even if a previous attempt created it.
+        syncDirectory(requireNotNull(directory.parentFile))
         val stage = File(directory, "pending-stage.partial")
         val target = File(directory, "pending-$expectedSha256.ge360.$suffix")
         try {
@@ -48,6 +61,8 @@ class RestoreRecoveryJournal(private val directory: File) {
             check(sha256(stage) == expectedSha256) { "Copia di recupero non integra" }
             // Same directory; refuse to proceed if atomic publication is unavailable.
             Files.move(stage.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            // Do not return permission to mutate stores until publication is synced.
+            syncDirectory(directory)
             return target
         } finally {
             stage.delete()
@@ -65,6 +80,7 @@ class RestoreRecoveryJournal(private val directory: File) {
     fun complete(file: File) {
         check(pendingFiles().singleOrNull() == file) { "Registro recupero cambiato" }
         check(file.delete()) { "Impossibile chiudere il registro recupero" }
+        syncDirectory(directory)
     }
 
     private fun sha256(file: File): String {

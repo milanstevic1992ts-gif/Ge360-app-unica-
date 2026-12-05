@@ -9,6 +9,7 @@ import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.GeLog
 import it.edilmilan.ge360.jarvis.JarvisProactiveScheduler
 import it.edilmilan.ge360.core.backup.BackupScratchV9
+import it.edilmilan.ge360.core.backup.RestoreRecoveryState
 import java.io.PrintWriter
 import java.io.StringWriter
 
@@ -18,6 +19,7 @@ class Ge360Application : Application() {
         // A newly started process has no active GE360 backup/restore workers:
         // reclaim private plaintext scratch remnants BEFORE scheduling any work.
         runCatching { BackupScratchV9.reclaimOnColdStart(this) }
+        runCatching { RestoreRecoveryState.journal(this).reclaimAbandonedStage() }
 
         // La palette va allineata al tema chiaro/scuro prima che qualsiasi
         // schermata legga un colore. Costa una lettura di risorse.
@@ -48,7 +50,9 @@ class Ge360Application : Application() {
         // Fase 8: il controllo proattivo parte dopo il bootstrap, mai prima della prima UI.
         // WorkManager esegue soltanto letture del feed Jarvis e notifiche locali.
         Handler(Looper.getMainLooper()).postDelayed({
-            runCatching { JarvisProactiveScheduler.schedule(applicationContext) }
+            if (!RestoreRecoveryState.hasPending(applicationContext)) {
+                runCatching { JarvisProactiveScheduler.schedule(applicationContext) }
+            }
         }, 2_500L)
     }
 

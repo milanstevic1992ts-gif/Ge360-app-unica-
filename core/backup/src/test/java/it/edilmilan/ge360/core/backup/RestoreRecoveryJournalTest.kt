@@ -62,5 +62,18 @@ class RestoreRecoveryJournalTest {
         File(root, "pending-stage.partial").writeText("incomplete")
         val journal = RestoreRecoveryJournal(root)
         assertFalse(journal.hasPending())
+        journal.reclaimAbandonedStage()
+        assertTrue(root.listFiles()!!.isEmpty())
+    }
+
+    @Test fun failedDirectorySyncAfterPublicationRetainsRecoveryCopy() {
+        val root = folder.newFolder()
+        val source = File(folder.root, "source.ge360.zip").apply { writeText("archive") }
+        val journal = RestoreRecoveryJournal(root) { directory ->
+            if (directory == root) error("simulated fsync failure")
+        }
+        assertThrows(IllegalStateException::class.java) { journal.publish(source, sha(source.readBytes())) }
+        assertTrue(journal.hasPending())
+        assertEquals("archive", journal.verifiedPending().readText())
     }
 }
