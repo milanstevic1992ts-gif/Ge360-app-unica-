@@ -187,16 +187,21 @@ class EstimatesActivity : AppCompatActivity() {
     private fun actions(r: EstimateRecord) {
         AlertDialog.Builder(this)
             .setTitle("${r.number} · ${r.clientName.ifBlank { "Senza cliente" }}")
-            .setItems(arrayOf("Apri / modifica", "Lavorazioni guidate, capitolato e prezzi", "Economia cantiere", "Condividi preventivo", "Prompt IA", "Duplica", "Varianti di metratura", "Calcola acconto e saldo")) { _, i ->
+            .setItems(arrayOf("Apri / modifica", "Lavorazioni guidate, capitolato e prezzi", "Economia cantiere", "Condividi preventivo", "Prompt IA", "Duplica", "Varianti di metratura", "Calcola acconto e saldo", "Versioni e documenti collegati", "Avanza stato protetto")) { _, i ->
                 when (i) {
                     0 -> editHeader(r)
                     1 -> editItems(r)
                     2 -> economics(r)
-                    3 -> share(customerSummary(r), "Preventivo ${r.number}")
+                    3 -> runCatching {
+                        val fresh = store.get(r.id) ?: error("Preventivo non disponibile")
+                        share(customerSummary(fresh), "Preventivo ${fresh.number}")
+                    }.onFailure { toast(it.message ?: "Condivisione non disponibile") }
                     4 -> textDialog("Prompt preventivo", aiPrompt(r))
                     5 -> { store.duplicate(r); refresh(); toast("Preventivo duplicato") }
                     6 -> showMetricVariants(r.ge360Id)
                     7 -> estimateSettlement(r)
+                    8 -> showIntegrity(r)
+                    9 -> advanceProtectedStatus(r)
                 }
             }.show()
     }
@@ -734,6 +739,10 @@ class EstimatesActivity : AppCompatActivity() {
     }
 
     private fun editHeader(source: EstimateRecord) {
+        if (source.id > 0 && store.isProtected(store.get(source.id) ?: return)) {
+            showIntegrity(source)
+            return
+        }
         val r = source.copy(items = source.items.map { it.copy() }.toMutableList())
         val clientRows = clients.search()
         val allJobs = jobsites.list()
@@ -835,7 +844,9 @@ class EstimatesActivity : AppCompatActivity() {
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                collect(); store.save(r); dialog.dismiss(); refresh()
+                runCatching { collect(); store.save(r) }.onSuccess {
+                    dialog.dismiss(); refresh()
+                }.onFailure { toast(it.message ?: "Salvataggio non consentito") }
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 collect(); editItems(r) { dialog.dismiss() }
@@ -846,6 +857,7 @@ class EstimatesActivity : AppCompatActivity() {
 
     private fun editItems(source: EstimateRecord, afterSave: (() -> Unit)? = null) {
         val r = if (source.id > 0) store.get(source.id) ?: source else source
+        if (r.id > 0 && store.isProtected(r)) { showIntegrity(r); return }
         val metricConfirmations = mutableMapOf<String, String>()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1287,6 +1299,73 @@ class EstimatesActivity : AppCompatActivity() {
 
     /** Read-only settlement calculator. The operator supplies verified receipts
      * for this quote; jobsite receipts are not silently attributed to it. */
+    private fun showIntegrity(source: EstimateRecord) {
+        runCatching {
+            val current = store.get(source.id) ?: error("Preventivo non disponibile")
+            val events = store.integrityHistory(current.ge360Id)
+            val relations = store.linkedDocuments(current.ge360Id)
+            val entries = mutableListOf("Crea revisione sostitutiva", "Crea extra", "Crea variante")
+            entries += relations.map { relation ->
+                val other = if (relation.child == current.ge360Id) relation.parent else relation.child
+                "${relation.type} · ${store.getByGe360Id(other)?.number ?: other}"
+            }
+            entries += events.map { event ->
+                val snapshot = store.integritySnapshot(event)
+                "${event.type} · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(event.createdAt))} · ${euro(snapshot.finalTotal)}"
+            }
+            AlertDialog.Builder(this).setTitle(if (store.isProtected(current)) "Versioni · preventivo protetto" else "Versioni preventivo")
+                .setItems(entries.toTypedArray()) { _, index ->
+                    when {
+                        index < 3 -> {
+                            val type = listOf(EstimateRelationTypes.REVISION, EstimateRelationTypes.EXTRA, EstimateRelationTypes.VARIANT)[index]
+                            AlertDialog.Builder(this).setTitle("Crea $type")
+                                .setMessage("Crea una nuova bozza collegata, senza modificare l'originale. Nessun aggiornamento automatico del contratto.")
+                                .setNegativeButton("Annulla", null)
+                                .setPositiveButton("Crea") { _, _ ->
+                                    runCatching { store.createLinkedDraft(current, type) }
+                                        .onSuccess { refresh(); toast("Creato ${it.number}"); editHeader(it) }
+                                        .onFailure { toast(it.message ?: "Creazione non riuscita") }
+                                }.show()
+                        }
+                        index < 3 + relations.size -> {
+                            val relation = relations[index - 3]
+                            val other = if (relation.child == current.ge360Id) relation.parent else relation.child
+                            store.getByGe360Id(other)?.let { actions(it) } ?: toast("Documento non disponibile")
+                        }
+                        else -> runCatching {
+                            val event = events[index - 3 - relations.size]
+                            val historical = store.integritySnapshot(event)
+                            // Historical view displays the actual stored snapshot, not
+                            // current catalog clauses or recalculated amounts.
+                            val text = "Versione storica verificata\n${event.type}\n" +
+                                "Totale: ${euro(historical.finalTotal)}\nSubtotale: ${euro(historical.subtotal)}\n\n" +
+                                historical.items.joinToString("\n\n") { customerItem(it) } +
+                                "\n\nSHA-256: ${event.hash}"
+                            textDialog("Storico ${historical.number}", text)
+                        }.onFailure { toast(it.message ?: "Versione non verificabile") }
+                    }
+                }.setNegativeButton("Chiudi", null).show()
+        }.onFailure { toast(it.message ?: "Storico non disponibile") }
+    }
+
+    private fun advanceProtectedStatus(source: EstimateRecord) {
+        val current = store.get(source.id) ?: return
+        val next = when (current.status) {
+            EstimateStatuses.ACCEPTED -> EstimateStatuses.IN_PROGRESS
+            EstimateStatuses.IN_PROGRESS -> EstimateStatuses.COMPLETED
+            else -> null
+        }
+        if (next == null) { toast("Nessun avanzamento protetto disponibile"); return }
+        AlertDialog.Builder(this).setTitle("Avanza stato")
+            .setMessage("Passa a $next mantenendo invariati contenuto e importi salvati?")
+            .setNegativeButton("Annulla", null)
+            .setPositiveButton("Conferma") { _, _ ->
+                runCatching { store.save(current.copy(status=next)) }
+                    .onSuccess { refresh(); toast("Stato aggiornato") }
+                    .onFailure { toast(it.message ?: "Stato non aggiornato") }
+            }.show()
+    }
+
     private fun estimateSettlement(r: EstimateRecord) {
         val current = store.get(r.id) ?: run { toast("Preventivo non disponibile"); return }
         if (!current.finalTotal.isFinite() || current.finalTotal < 0.0) {
@@ -1383,7 +1462,10 @@ class EstimatesActivity : AppCompatActivity() {
     }
 
     private fun customerSummary(r: EstimateRecord): String {
-        val t = recalculateEstimate(r)
+        // Never recalculate the document being shared. Display stored line and
+        // header amounts; show requested adjustments separately without
+        // pretending to reconstruct an inconsistent historic total.
+        val t = r
         val included = r.items.filter { it.included && !it.optional }
         val grouped = included.groupBy { it.section.ifBlank { "Lavorazioni" } }
         val workText = grouped.entries.joinToString("\n\n") { (section, rows) ->
@@ -1407,9 +1489,11 @@ class EstimatesActivity : AppCompatActivity() {
             descriptionText +
             "\nCAPITOLATO DELLE LAVORAZIONI\n$workText$optionalText$materialsText$exclusionsText\n\n" +
             "RIEPILOGO ECONOMICO\nSubtotale: ${euro(t.subtotal)}\n" +
-            (if (t.discount != 0.0) "Sconto: ${euro(t.discount)}\n" else "") +
-            (if (t.surcharge != 0.0) "Maggiorazione: ${euro(t.surcharge)}\n" else "") +
-            (if (t.rounding != 0.0) "Arrotondamento: ${euro(t.rounding)}\n" else "") +
+            (if (t.discountValue != 0.0) "Sconto richiesto: " +
+                if (t.discountType == "percent") "${t.discountValue}%\n" else "${euro(t.discountValue)}\n" else "") +
+            (if (t.surchargeValue != 0.0) "Maggiorazione richiesta: " +
+                if (t.surchargeType == "percent") "${t.surchargeValue}%\n" else "${euro(t.surchargeValue)}\n" else "") +
+            (if (t.rounding != 0.0) "Arrotondamento richiesto: ${euro(t.rounding)}\n" else "") +
             "Totale: ${euro(t.finalTotal)}" +
             technicalText + notesText
     }

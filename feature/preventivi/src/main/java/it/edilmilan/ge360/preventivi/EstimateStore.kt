@@ -273,6 +273,14 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         return events
     }
 
+    fun linkedDocuments(uuid: String): List<IntegrityRelation> =
+        integrityRelations().filter { it.parent == uuid || it.child == uuid }
+
+    fun integritySnapshot(event: IntegrityEvent): EstimateRecord {
+        require(EstimateIntegrityPolicy.verified(event.snapshot, event.hash))
+        return recordFromJson(JSONObject(event.snapshot))
+    }
+
     private fun integrityRelations(): List<IntegrityRelation> {
         val rows = mutableListOf<IntegrityRelation>()
         readableDatabase.query("estimate_integrity_relations", null, null, null, null, null,
@@ -1307,7 +1315,7 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
     ): Long = saveInternal(record, metricConfirmations, false)
 
     private fun saveInternal(record: EstimateRecord, metricConfirmations: Map<String, String>,
-                             importedAmounts: Boolean): Long {
+                             importedAmounts: Boolean, importing: Boolean = false): Long {
         val editorRevision = record.updatedAt
         val now = maxOf(System.currentTimeMillis(), editorRevision + 1)
         if (record.ge360Id.isBlank()) record.ge360Id = UUID.randomUUID().toString()
@@ -1320,6 +1328,9 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             require(previous == null || (previous.ge360Id == record.ge360Id &&
                 previous.updatedAt == editorRevision && previous.calculationVersion == record.calculationVersion)) {
                 "Identità, versione economica o revisione del preventivo divergente"
+            }
+            if (previous == null && !importing) require(integrityHistory(record.ge360Id).isEmpty()) {
+                "UUID preventivo già presente nello storico"
             }
             if (record.number.isBlank()) record.number = nextNumber()
             record.items.forEach { if (it.ge360Id.isBlank()) it.ge360Id = UUID.randomUUID().toString() }
@@ -1334,7 +1345,7 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
                     previous.finalTotal == record.finalTotal && previous.items.map { it.total } == record.items.map { it.total }) {
                     "Importi storici divergenti"
                 }
-                if (integrityHistory(previous.ge360Id).isEmpty()) {
+                if (!importing && integrityHistory(previous.ge360Id).isEmpty()) {
                     addIntegrityEvent(db, previous, if (locked) "PROTECTED_BASELINE" else "BASELINE")
                 }
                 // Do not rebuild historical financial values for a status-only
@@ -1347,7 +1358,7 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             if (!unchanged && !importedAmounts) recalculateEstimate(record)
             require(record.subtotal.isFinite() && record.finalTotal.isFinite() &&
                 record.items.all { it.total.isFinite() }) { "Importi non finiti" }
-            record.updatedAt = now
+            record.updatedAt = if (importing && previous == null) editorRevision else now
             if (record.id > 0) {
                 val current = get(record.id) ?: error("Preventivo cancellato o non disponibile")
                 val sources = metricSourcesForEstimateId(record.id)
@@ -1447,7 +1458,7 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
                 previous.status != record.status -> "STATUS"
                 else -> "SAVE"
             }
-            if (!unchanged || previous?.status != record.status || eventType == "ACCEPTED")
+            if (!importing && (!unchanged || previous?.status != record.status || eventType == "ACCEPTED"))
                 addIntegrityEvent(db, record, eventType)
             db.setTransactionSuccessful()
             return id
@@ -1979,6 +1990,20 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
                 put("relation_type", relation.type); put("created_at", relation.createdAt)
             })
         }
+        // A protected native record must agree with its last protected snapshot.
+        // Old archives can have no history; do not manufacture acceptance evidence.
+        list().forEach { record ->
+            val accepted = integrityHistory(record.ge360Id).firstOrNull {
+                it.type == "ACCEPTED" || it.type == "PROTECTED_BASELINE"
+            }
+            if (accepted != null) {
+                val snapshot = integritySnapshot(accepted)
+                require(EstimateIntegrityPolicy.mayTransition(snapshot.status, record.status) &&
+                    fullSnapshot(record.copy(status = snapshot.status)) == fullSnapshot(snapshot)) {
+                    "Preventivo accettato non coincide con lo snapshot protetto"
+                }
+            }
+        }
         val parentByChild = integrityRelations().associate { it.child to it.parent }
         for (child in parentByChild.keys) {
             val seen = hashSetOf<String>()
@@ -1997,7 +2022,6 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             val row = rows.getJSONObject(i)
             val r = recordFromJson(row)
             val existing = getByGe360Id(r.ge360Id)
-            existing?.let { r.id = it.id; r.updatedAt = it.updatedAt }
             val items = row.optJSONArray("items") ?: JSONArray()
             val exactAmounts = row.has("subtotal") || row.has("finalTotal") ||
                 (0 until items.length()).any { items.getJSONObject(it).has("total") }
@@ -2005,14 +2029,16 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
                 fun valid(o: JSONObject, field: String) = o.get(field).let { it is Number && it.toDouble().isFinite() }
                 require(valid(row,"subtotal") && valid(row,"finalTotal") &&
                     (0 until items.length()).all { valid(items.getJSONObject(it),"total") }) { "Importi snapshot incompleti" }
-                if (existing != null && !isProtected(existing)) {
-                    require(existing.subtotal == r.subtotal && existing.finalTotal == r.finalTotal &&
-                        existing.items.map { it.total } == r.items.map { it.total } && content(existing) == content(r)) {
-                        "Importazione divergente: conserva entrambe le versioni tramite backup separato"
-                    }
-                }
             }
-            saveInternal(r, emptyMap(), exactAmounts); count++
+            if (existing != null) {
+                require(content(existing) == content(r) && existing.status == r.status &&
+                    (!exactAmounts || (existing.subtotal == r.subtotal && existing.finalTotal == r.finalTotal &&
+                        existing.items.map { it.total } == r.items.map { it.total }))) {
+                    "Importazione divergente: conserva entrambe le versioni tramite backup separato"
+                }
+                // Identical merge is a no-op; preserve existing row IDs and dates.
+            } else saveInternal(r, emptyMap(), exactAmounts, importing = root.has("integrityHistory"))
+            count++
         }
         return count
     }
@@ -2039,7 +2065,9 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             )
             val itemSources=mutableListOf<JSONObject>(); est.optJSONArray("items")?.let{a->for(j in 0 until a.length())itemSources+=a.getJSONObject(j)}
             if(itemSources.isEmpty())itemSources+=grouped[legacyId].orEmpty()
-            r.items=itemSources.map(::legacyItem).toMutableList(); getByGe360Id(r.ge360Id)?.let{r.id=it.id; r.updatedAt=it.updatedAt}; save(r); count++
+            r.items=itemSources.map(::legacyItem).toMutableList()
+            require(getByGe360Id(r.ge360Id) == null) { "Preventivo legacy già presente: importazione non sovrascrive" }
+            save(r); count++
         }
         return count
     }

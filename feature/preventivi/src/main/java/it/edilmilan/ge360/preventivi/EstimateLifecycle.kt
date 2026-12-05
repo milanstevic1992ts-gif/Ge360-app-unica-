@@ -3,7 +3,8 @@ package it.edilmilan.ge360.preventivi
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.atomicWrite
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
@@ -33,10 +34,9 @@ object EstimateRelationTypes {
     val ALL = listOf(REVISION, EXTRA, VARIANT)
 }
 
-class EstimateLifecycleStore(context: Context) : SQLiteOpenHelper(
+class EstimateLifecycleStore(context: Context) : PreservingSQLiteOpenHelper(
     context.applicationContext,
     "ge360_preventivi_lifecycle.db",
-    null,
     1
 ) {
     override fun onCreate(db: SQLiteDatabase) {
@@ -75,9 +75,7 @@ class EstimateLifecycleStore(context: Context) : SQLiteOpenHelper(
         db.execSQL("CREATE INDEX idx_est_relation_parent ON estimate_relations(parent_ge360_id, sequence_no)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
-
-    fun isLocked(estimateGe360Id: String): Boolean {
+     fun isLocked(estimateGe360Id: String): Boolean {
         if (estimateGe360Id.isBlank()) return false
         return readableDatabase.rawQuery(
             "SELECT 1 FROM accepted_snapshots WHERE estimate_ge360_id=? LIMIT 1",
@@ -107,12 +105,13 @@ class EstimateLifecycleStore(context: Context) : SQLiteOpenHelper(
             put("snapshot_hash", sha256(snapshot))
             put("snapshot_json", snapshot)
         }
-        writableDatabase.insertWithOnConflict(
-            "accepted_snapshots",
-            null,
-            values,
-            SQLiteDatabase.CONFLICT_REPLACE
-        )
+        writableDatabase.atomicWrite {
+        val old = acceptedSnapshot(record.ge360Id)
+        if (old != null) {
+            require(old == snapshot) { "Snapshot accettato già presente: non sovrascrivere" }
+            return@atomicWrite
+        }
+        writableDatabase.insertOrThrow("accepted_snapshots", null, values)
         recordEvent(record, "ACCEPTED", "Preventivo accettato e congelato", buildString {
             if (signer.isNotBlank()) append("Accettato da: ").append(signer.trim())
             if (note.isNotBlank()) {
@@ -120,6 +119,7 @@ class EstimateLifecycleStore(context: Context) : SQLiteOpenHelper(
                 append(note.trim())
             }
         }, force = true)
+        }
     }
 
     fun recordEvent(
@@ -337,14 +337,25 @@ class EstimateLifecycleStore(context: Context) : SQLiteOpenHelper(
             val accepted = root.optJSONArray("acceptedSnapshots") ?: JSONArray()
             for (i in 0 until accepted.length()) {
                 val row = accepted.getJSONObject(i)
-                db.insertWithOnConflict("accepted_snapshots", null, ContentValues().apply {
+                val snapshot = row.getString("snapshotJson")
+                val hash = row.getString("snapshotHash")
+                require(EstimateIntegrityPolicy.verified(snapshot, hash) &&
+                    JSONObject(snapshot).getString("ge360Id") == row.getString("estimateGe360Id")) {
+                    "Snapshot accettato non verificabile"
+                }
+                val existing = acceptedSnapshot(row.getString("estimateGe360Id"))
+                if (existing != null) {
+                    require(existing == snapshot) { "Snapshot accettato divergente" }
+                    continue
+                }
+                db.insertOrThrow("accepted_snapshots", null, ContentValues().apply {
                     put("estimate_ge360_id", row.optString("estimateGe360Id"))
                     put("accepted_at", row.optLong("acceptedAt"))
                     put("signer", row.optString("signer"))
                     put("acceptance_note", row.optString("acceptanceNote"))
                     put("snapshot_hash", row.optString("snapshotHash"))
                     put("snapshot_json", row.optString("snapshotJson"))
-                }, SQLiteDatabase.CONFLICT_REPLACE)
+                })
                 count++
             }
             val relations = root.optJSONArray("relations") ?: JSONArray()
