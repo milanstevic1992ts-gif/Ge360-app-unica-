@@ -5,7 +5,9 @@ import android.content.Context
 import android.net.Uri
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.atomicWrite
+import it.edilmilan.ge360.core.common.db.requireSingleUpdate
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -125,7 +127,7 @@ private fun adjust(base: Double, type: String, value: Double): Double = when (ty
 }
 private fun round2(value: Double) = round(value * 100.0) / 100.0
 
-class EstimateStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
     private val appContext = context.applicationContext
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE estimates(
@@ -157,7 +159,7 @@ class EstimateStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
     }
 
     override fun onConfigure(db: SQLiteDatabase) { super.onConfigure(db); db.setForeignKeyConstraintsEnabled(true) }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             createMetricTables(db)
             backfillLegacyMetricNotes(db)
@@ -330,6 +332,17 @@ class EstimateStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
             (ge360_id,estimate_id,economics_ge360_id,data_json,status,created_at)
             SELECT ge360_id,estimate_id,economics_ge360_id,data_json,status,created_at
             FROM estimate_agreement_corrections_v5""")
+        // Compare both directions before dropping the old table. Any missing
+        // or altered record aborts SQLiteOpenHelper's upgrade transaction.
+        val columns = "ge360_id,estimate_id,economics_ge360_id,data_json,status,created_at"
+        val oldTable = "estimate_agreement_corrections_v5"
+        val newTable = "estimate_agreement_corrections"
+        fun hasDifference(left: String, right: String): Boolean =
+            db.rawQuery("SELECT $columns FROM $left EXCEPT SELECT $columns FROM $right LIMIT 1", null)
+                .use { it.moveToFirst() }
+        check(!hasDifference(oldTable, newTable) && !hasDifference(newTable, oldTable)) {
+            "Migrazione rettifiche non verificata: database originale conservato"
+        }
         db.execSQL("DROP TABLE estimate_agreement_corrections_v5")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_agreement_corrections ON estimate_agreement_corrections(estimate_id,created_at)")
         db.execSQL("""CREATE UNIQUE INDEX IF NOT EXISTS idx_agreement_one_pending_v6

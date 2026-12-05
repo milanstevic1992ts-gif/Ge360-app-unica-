@@ -4,7 +4,9 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.atomicWrite
+import it.edilmilan.ge360.core.common.db.requireSingleUpdate
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -71,7 +73,7 @@ data class MonthFinanceSummary(
     val privateBalance: Double get() = privateIncome - privateExpense
 }
 
-class FinanceStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -101,7 +103,7 @@ class FinanceStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
         db.execSQL("CREATE INDEX idx_finance_category ON $TABLE(category)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE $TABLE ADD COLUMN firefly_id TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE $TABLE ADD COLUMN firefly_status TEXT NOT NULL DEFAULT 'PENDING'")
@@ -163,7 +165,7 @@ class FinanceStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
         }
     }
 
-    fun save(record: FinanceRecord): Long {
+    fun save(record: FinanceRecord): Long = writableDatabase.atomicWrite {
         val now = System.currentTimeMillis()
         if (record.ge360Id.isBlank()) record.ge360Id = UUID.randomUUID().toString()
         if (record.createdAt <= 0) record.createdAt = now
@@ -176,8 +178,10 @@ class FinanceStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
         record.fireflyStatus = FireflySyncStatus.PENDING
         record.fireflyLastError = ""
         val values = toValues(record)
-        return if (record.id > 0) {
-            writableDatabase.update(TABLE, values, "id=?", arrayOf(record.id.toString()))
+        if (record.id > 0) {
+            val previous = getByGe360Id(record.ge360Id)
+            require(previous?.id == record.id) { "Identità movimento non corrispondente" }
+            requireSingleUpdate(writableDatabase.update(TABLE, values, "id=?", arrayOf(record.id.toString())))
             record.id
         } else {
             writableDatabase.insertOrThrow(TABLE, null, values).also { record.id = it }
