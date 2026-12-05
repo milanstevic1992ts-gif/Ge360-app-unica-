@@ -58,10 +58,12 @@ object DataHubSyncCoordinator {
         val failed: Int,
         val message: String,
         val uncertain: Int = 0,
-        val skipped: Boolean = false
+        val skipped: Boolean = false,
+        val pending: Int = 0,
+        val offline: Boolean = false
     ) {
-        val ok: Boolean get() = configured && !skipped && failed == 0 && conflicts == 0 &&
-            uncertain == 0 && pushed + unchanged > 0
+        val ok: Boolean get() = configured && !skipped && !offline && failed == 0 && conflicts == 0 &&
+            uncertain == 0 && pending == 0 && pushed + unchanged > 0
     }
 
     private data class ModuleSnapshot(
@@ -79,6 +81,8 @@ object DataHubSyncCoordinator {
     private const val KEY_REV_PREFIX = "revision_"
     private const val KEY_CHECKSUM_PREFIX = "checksum_"
     private const val KEY_SERVER_URL = "revision_server_url"
+    private const val KEY_LOCAL_HASH = "local_hash_v1_"
+    private const val KEY_PENDING = "pending_v1_"
     private const val MIN_INTERVAL_MS = 15_000L
     private const val STATE_TIMEOUT_MS = 10_000
     private const val PUSH_TIMEOUT_MS = 30_000
@@ -166,6 +170,16 @@ object DataHubSyncCoordinator {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getLong(KEY_LAST_SUCCESS, 0L)
 
+    fun pendingCount(context: Context): Int =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .all.keys.count { it.startsWith(KEY_PENDING) }
+
+    private fun persist(editor: android.content.SharedPreferences.Editor): Boolean {
+        val saved = runCatching { editor.commit() }.getOrDefault(false)
+        if (!saved) persistenceUncertain = true
+        return saved
+    }
+
     private fun syncNow(context: Context): SyncSummary {
         val config = SecureBridgeSettings(context).get(BridgeService.JARVIS)
         if (!config.configured) {
@@ -179,41 +193,87 @@ object DataHubSyncCoordinator {
             )
         }
 
-        val http = JsonHttpClient()
-        val server = DataHubProtocol.state(http.request(config, "/api/v1/sync/state",
-            timeoutMs = STATE_TIMEOUT_MS, followRedirects = false).jsonObject())
-        val snapshots = collectSnapshots(context)
-        require(snapshots.isNotEmpty() && snapshots.distinctBy { it.name }.size == snapshots.size)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val endpoint = config.baseUrl.trimEnd('/')
         val storedEndpoint = prefs.getString(KEY_SERVER_URL, null)
-        // Preserve old revisions for the original configured endpoint on first
-        // upgrade; subsequent URL changes cannot borrow another server's revision.
-        if (storedEndpoint == null) {
-            if (!runCatching { prefs.edit().putString(KEY_SERVER_URL, endpoint).commit() }.getOrDefault(false)) {
-                persistenceUncertain = true
-                return SyncSummary(true, 0, 0, 0, snapshots.size, "Salvataggio endpoint non confermato")
-            }
-        } else if (storedEndpoint != endpoint) {
-            return SyncSummary(true, 0, 0, snapshots.size, 0,
-                "Endpoint Data Hub cambiato: riconciliazione esplicita necessaria")
+        if (storedEndpoint != null && storedEndpoint != endpoint) {
+            return SyncSummary(true, 0, 0, 1, 0,
+                "Endpoint Data Hub cambiato: coda conservata, riconciliazione necessaria",
+                pending = pendingCount(context))
         }
+
+        // Capture local changes BEFORE contacting the server. No network is
+        // required to persist the queue. No business payload is copied to prefs.
+        val snapshots = collectSnapshots(context)
+        require(snapshots.isNotEmpty() && snapshots.distinctBy { it.name }.size == snapshots.size)
+        val fingerprints = snapshots.associate { it.name to LocalSnapshotFingerprint.calculate(it.schema, it.payload) }
+        val queue = linkedMapOf<String, SyncQueueEntry>()
+        val capture = prefs.edit().putString(KEY_SERVER_URL, endpoint)
+        snapshots.forEach { snapshot ->
+            val name = snapshot.name
+            val previous = prefs.getString(KEY_PENDING + name, null)?.let(SyncQueueEntry.Companion::decode)
+            val confirmed = prefs.getString(KEY_LOCAL_HASH + name, null)
+            val entry = SyncQueueEntry.capture(previous, confirmed, fingerprints.getValue(name), System.currentTimeMillis())
+            if (entry == null) capture.remove(KEY_PENDING + name)
+            else {
+                queue[name] = entry
+                capture.putString(KEY_PENDING + name, entry.encode())
+            }
+        }
+        if (!persist(capture)) return SyncSummary(true, 0, 0, 0, 1,
+            "Salvataggio coda non confermato: invio sospeso", pending = queue.size)
+
+        // Unknown/retired module intents must never disappear silently.
+        val retired = prefs.all.keys.filter { it.startsWith(KEY_PENDING) }
+            .map { it.removePrefix(KEY_PENDING) }.filter { it !in fingerprints }
+        val http = JsonHttpClient()
+        val server = try {
+            DataHubProtocol.state(http.request(config, "/api/v1/sync/state",
+                timeoutMs = STATE_TIMEOUT_MS, followRedirects = false).jsonObject())
+        } catch (error: Exception) {
+            val offline = error is IOException && error !is BridgeHttpException
+            return SyncSummary(true, 0, 0, 0, if (offline) 0 else 1,
+                "Data Hub: ${failureMessage(error, false)} · ${pendingCount(context)} moduli in coda",
+                pending = pendingCount(context), offline = offline)
+        }
+
         val ready = linkedMapOf<String, JSONObject>()
         val bases = linkedMapOf<String, Int>()
         val conflictNames = linkedSetOf<String>()
+        val issues = linkedSetOf<String>()
+        var unchanged = 0
+        var pushed = 0
+        var failed = 0
+        var uncertain = 0
         snapshots.forEach { snapshot ->
-            val current = server[snapshot.name]
+            val name = snapshot.name
+            val current = server[name]
             val revision = current?.revision ?: 0
-            val knownKey = KEY_REV_PREFIX + snapshot.name
+            val checksum = current?.checksum.orEmpty()
+            val knownKey = KEY_REV_PREFIX + name
             val known = prefs.getInt(knownKey, 0)
-            val knownChecksum = prefs.getString(KEY_CHECKSUM_PREFIX + snapshot.name, null)
-            if (!DataHubSyncSafety.canPush(prefs.contains(knownKey), known, revision) ||
-                (knownChecksum != null && knownChecksum != current?.checksum)) {
-                conflictNames += snapshot.name
+            val knownChecksum = prefs.getString(KEY_CHECKSUM_PREFIX + name, null)
+            val entry = queue[name]
+            val localHash = prefs.getString(KEY_LOCAL_HASH + name, null)
+            val invalidBaseline = localHash != null && (!prefs.contains(knownKey) ||
+                known <= 0 || knownChecksum.isNullOrBlank())
+            // Also verify clean modules remotely: skipping an upload must not hide
+            // an external edit, server reset, or ambiguous previous POST.
+            if (invalidBaseline || !DataHubSyncSafety.canPush(prefs.contains(knownKey), known, revision) ||
+                (knownChecksum != null && knownChecksum != checksum) ||
+                (entry != null && !entry.canRetryAgainst(revision, checksum))) {
+                conflictNames += name
+            } else if (entry == null) {
+                unchanged++
+            } else if (fingerprints.getValue(name) == localHash) {
+                // The old request could still be processing even if GET returned
+                // the original revision. Keep a reverted ambiguous intent visible.
+                uncertain++
+                issues += "Modifica annullata localmente, ma invio precedente non confermato"
             } else {
-                bases[snapshot.name] = revision
-                ready[snapshot.name] = JSONObject()
-                    .put("name", snapshot.name)
+                bases[name] = revision
+                ready[name] = JSONObject()
+                    .put("name", name)
                     .put("schema", snapshot.schema)
                     .put("baseRevision", revision)
                     .put("clientUpdatedAt", snapshot.clientUpdatedAt)
@@ -221,30 +281,33 @@ object DataHubSyncCoordinator {
             }
         }
 
-        var pushed = 0
-        var unchanged = 0
-        var failed = 0
-        var uncertain = 0
-        val issues = linkedSetOf<String>()
-        if (ready.isNotEmpty()) {
+        if (ready.isNotEmpty() && !persistenceUncertain) {
             val device = deviceId(prefs)
-            // Backend versions without compensi reject an entire batch with 422.
-            // Isolate this optional module; never suppress its failure.
+            // Keep compensi isolated for compatibility with older backends.
             val batches = listOf(ready.keys.filter { it != "compensi" }, ready.keys.filter { it == "compensi" })
                 .filter { it.isNotEmpty() }
             for (names in batches) {
-                if (persistenceUncertain) {
+                if (persistenceUncertain || Thread.currentThread().isInterrupted) {
                     failed += names.size
-                    issues += "Invio sospeso: salvataggio revisioni non confermato"
-                    continue
-                }
-                if (Thread.currentThread().isInterrupted) {
-                    failed += names.size
-                    issues += "Sincronizzazione interrotta prima dell'invio"
+                    issues += "Invio sospeso: operazioni mantenute in coda"
                     continue
                 }
                 val body = JSONObject().put("deviceId", device)
                     .put("modules", JSONArray().apply { names.forEach { put(ready.getValue(it)) } })
+                // Write ahead: if Android dies after POST begins, the next sync
+                // will know the exact pre-attempt server state.
+                val marking = prefs.edit()
+                val beforeAttempt = names.associateWith { queue.getValue(it) }
+                names.forEach { name ->
+                    val entry = queue.getValue(name).markAttempt(bases.getValue(name), server[name]?.checksum.orEmpty())
+                    queue[name] = entry
+                    marking.putString(KEY_PENDING + name, entry.encode())
+                }
+                if (!persist(marking)) {
+                    failed += names.size
+                    issues += "Coda invio non salvata: richiesta non spedita"
+                    continue
+                }
                 val acks = try {
                     val response = http.request(config, "/api/v1/sync/push", "POST", body,
                         timeoutMs = PUSH_TIMEOUT_MS, followRedirects = false)
@@ -252,10 +315,16 @@ object DataHubSyncCoordinator {
                         names.associateWith { bases.getValue(it) },
                         names.mapNotNull { name -> server[name]?.let { name to it.checksum } }.toMap())
                 } catch (error: Exception) {
-                    // A POST can be committed even when its response is lost.
-                    // Do not retry or adopt a revision based on the next state alone.
-                    if (error is BridgeHttpException && error.code in setOf(401, 403, 422)) failed += names.size
-                    else uncertain += names.size
+                    if (error is BridgeHttpException && error.code in setOf(401, 403, 422)) {
+                        failed += names.size
+                        val rejected = prefs.edit()
+                        names.forEach { name ->
+                            rejected.putString(KEY_PENDING + name, queue.getValue(name).afterRejectedRetry(beforeAttempt.getValue(name)).encode())
+                        }
+                        if (!persist(rejected)) issues += "Stato rifiuto non salvato"
+                    } else {
+                        uncertain += names.size
+                    }
                     issues += failureMessage(error, true)
                     continue
                 }
@@ -264,15 +333,18 @@ object DataHubSyncCoordinator {
                 accepted.forEach {
                     editor.putInt(KEY_REV_PREFIX + it.name, it.revision)
                     editor.putString(KEY_CHECKSUM_PREFIX + it.name, it.checksum)
+                    editor.putString(KEY_LOCAL_HASH + it.name, fingerprints.getValue(it.name))
+                    editor.remove(KEY_PENDING + it.name)
                 }
-                val saved = accepted.isEmpty() || runCatching { editor.commit() }.getOrDefault(false)
-                if (saved) {
+                acks.filterNot { it.accepted }.forEach {
+                    editor.putString(KEY_PENDING + it.name, queue.getValue(it.name).afterRejectedRetry(beforeAttempt.getValue(it.name)).encode())
+                }
+                if (persist(editor)) {
                     pushed += accepted.count { it.status != "unchanged" }
                     unchanged += accepted.count { it.status == "unchanged" }
                 } else {
-                    persistenceUncertain = true
                     uncertain += accepted.size
-                    issues += "Revisioni ricevute ma salvataggio locale non confermato; riavvia GE360"
+                    issues += "Conferme ricevute ma coda/revisioni non salvate; riavvia GE360"
                 }
                 acks.filterNot { it.accepted }.forEach {
                     if (it.status == "conflict") conflictNames += it.name
@@ -282,17 +354,22 @@ object DataHubSyncCoordinator {
                     }
                 }
             }
+        } else if (ready.isNotEmpty()) {
+            failed += ready.size
+            issues += "Invio sospeso: persistenza non confermata"
         }
 
         check(pushed + unchanged + failed + uncertain + conflictNames.size == snapshots.size)
+        val pending = pendingCount(context)
         val message = buildString {
-            append("Data Hub: $pushed aggiornati, $unchanged invariati")
+            append("Data Hub: $pushed aggiornati, $unchanged invariati · $pending in coda")
             if (conflictNames.isNotEmpty()) append(" · ${conflictNames.size} conflitti [${conflictNames.sorted().joinToString(", ")}]")
             if (failed > 0) append(" · $failed errori")
             if (uncertain > 0) append(" · $uncertain esiti non confermati")
+            if (retired.isNotEmpty()) append(" · moduli in coda non più disponibili")
             if (issues.isNotEmpty()) append(" · ${issues.joinToString("; ")}")
         }
-        return SyncSummary(true, pushed, unchanged, conflictNames.size, failed, message, uncertain)
+        return SyncSummary(true, pushed, unchanged, conflictNames.size, failed, message, uncertain, pending = pending)
     }
 
     private fun collectSnapshots(context: Context): List<ModuleSnapshot> {
