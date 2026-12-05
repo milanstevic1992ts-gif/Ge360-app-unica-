@@ -234,6 +234,31 @@ class MainSectionFragment : Fragment() {
             Tool("Backup", "Backup e ripristino", BackupActivity::class.java),
             Tool("Centro diagnostico", "Integrità dati, documenti e backup", DiagnosticsActivity::class.java)
         )
+        secondaryButton("Ricevi Messaggi da Data Hub (anteprima)") {
+            val app = requireContext().applicationContext
+            DataHubSyncCoordinator.previewPull(app) { result ->
+                val host = activity ?: return@previewPull
+                result.onSuccess { preview ->
+                    androidx.appcompat.app.AlertDialog.Builder(host)
+                        .setTitle(if (preview.recovering) "Recupera ricezione Messaggi" else "Ricevi Messaggi")
+                        .setMessage("Revisione server: ${preview.revision}\nModelli locali: ${preview.localCount}\n" +
+                            "Modelli server: ${preview.remoteCount}\n\nLa ricezione sostituisce solo i modelli Messaggi. " +
+                            "Le modifiche locali non confermate bloccano l'operazione." +
+                            if (preview.otherChanged.isEmpty()) "" else
+                                "\n\nAltri moduli con revisioni divergenti (non importati): " + preview.otherChanged.joinToString(", "))
+                        .setNegativeButton("Annulla", null)
+                        .setPositiveButton("Ricevi e verifica") { _, _ ->
+                            DataHubSyncCoordinator.applyPull(app, preview) { outcome ->
+                                context?.let {
+                                    Toast.makeText(it, outcome.getOrNull() ?: "Ricezione non completata. Verifica di nuovo i dati.", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }.show()
+                }.onFailure {
+                    Toast.makeText(host, "Ricezione non disponibile: verifica baseline, coda e connessione.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         secondaryButton("Sincronizza Data Hub ora") {
             DataHubSyncCoordinator.syncAsync(requireContext().applicationContext, force = true) { result ->
                 // Callback is delivered on the main thread. The fragment may

@@ -25,6 +25,7 @@ import it.edilmilan.ge360.galleria.GalleryStore
 import it.edilmilan.ge360.giornata.DailyStore
 import it.edilmilan.ge360.giornata.CompensationStore
 import it.edilmilan.ge360.messaggi.TemplateStore
+import it.edilmilan.ge360.messaggi.MessagePullSnapshot
 import it.edilmilan.ge360.preventivi.EstimateStore
 import it.edilmilan.ge360.preventivi.EstimateLifecycleStore
 import it.edilmilan.ge360.preventivi.EstimateRoomStore
@@ -83,6 +84,143 @@ object DataHubSyncCoordinator {
     private const val KEY_SERVER_URL = "revision_server_url"
     private const val KEY_LOCAL_HASH = "local_hash_v1_"
     private const val KEY_PENDING = "pending_v1_"
+    private const val KEY_PULL = "pull_inflight_messaggi_v1"
+    private const val PULL_MODULE = "messaggi"
+
+    data class PullPreview(
+        val endpoint: String, val revision: Int, val checksum: String,
+        val before: String, val target: String, val remoteCount: Int, val localCount: Int,
+        val recovering: Boolean, val otherChanged: List<String>
+    )
+
+    private data class PullMarker(val endpoint: String, val revision: Int, val checksum: String,
+                                  val before: String, val target: String) {
+        fun encode() = JSONObject().put("endpoint", endpoint).put("revision", revision)
+            .put("checksum", checksum).put("before", before).put("target", target).toString()
+        companion object {
+            fun decode(raw: String): PullMarker {
+                val o = JSONObject(raw)
+                val entry = PullMarker(o.getString("endpoint"), o.getInt("revision"),
+                    o.getString("checksum"), o.getString("before"), o.getString("target"))
+                require(entry.revision > 0 && listOf(entry.checksum, entry.before, entry.target)
+                    .all { it.matches(Regex("^[0-9a-f]{64}$")) })
+                return entry
+            }
+        }
+    }
+
+    fun pullRecoveryPending(context: Context): Boolean =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).contains(KEY_PULL)
+
+    private fun <T> pullAsync(context: Context, callback: (Result<T>) -> Unit, work: (Context) -> T) {
+        val app = context.applicationContext
+        fun deliverPull(result: Result<T>) {
+            Handler(Looper.getMainLooper()).post { callback(result) }
+        }
+        if (persistenceUncertain || !running.compareAndSet(false, true)) {
+            deliverPull(Result.failure(IllegalStateException("Data Hub occupato o salvataggio non confermato")))
+            return
+        }
+        try {
+            thread(name = "ge360-datahub-pull", isDaemon = true) {
+                val result = try {
+                    runCatching {
+                        BackupOperationGate.runExclusive {
+                            RestoreRecoveryState.journal(app).requireIdle()
+                            work(app)
+                        }
+                    }
+                } finally { running.set(false) }
+                deliverPull(result)
+            }
+        } catch (_: Exception) {
+            running.set(false)
+            deliverPull(Result.failure(IllegalStateException("Impossibile avviare ricezione")))
+        }
+    }
+
+    fun previewPull(context: Context, callback: (Result<PullPreview>) -> Unit) =
+        pullAsync(context, callback) { app -> preparePull(app).first }
+
+    fun applyPull(context: Context, preview: PullPreview, callback: (Result<String>) -> Unit) =
+        pullAsync(context, callback) { app ->
+            // Re-read both server and local data after explicit confirmation.
+            val (fresh, remote) = preparePull(app)
+            require(fresh.copy(otherChanged = emptyList()) == preview.copy(otherChanged = emptyList())) {
+                "Dati cambiati dopo anteprima: ripeti la verifica"
+            }
+            val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val marker = PullMarker(fresh.endpoint, fresh.revision, fresh.checksum, fresh.before, fresh.target)
+            check(persist(prefs.edit().putString(KEY_PULL, marker.encode()))) { "Registro ricezione non salvato" }
+            val store = TemplateStore(app)
+            try {
+                val local = JSONObject(store.exportJson()).apply { remove("exportedAt") }
+                val actual = MessagePullSnapshot.checksum(local)
+                when (PullSafety.recover(actual, marker.before, marker.target)) {
+                    PullSafety.Recovery.NOT_APPLIED -> store.applyVerifiedPull(remote.payload, marker.before, marker.target)
+                    PullSafety.Recovery.APPLIED -> Unit
+                    PullSafety.Recovery.BLOCKED -> error("Messaggi cambiati: ricezione sospesa")
+                }
+                val after = JSONObject(store.exportJson()).apply { remove("exportedAt") }
+                check(MessagePullSnapshot.checksum(after) == marker.target) { "Verifica locale non riuscita" }
+                // Atomic preferences commit: if the process dies between DB commit
+                // and this commit, the marker blocks push and allows exact recovery.
+                check(persist(prefs.edit()
+                    .putInt(KEY_REV_PREFIX + PULL_MODULE, marker.revision)
+                    .putString(KEY_CHECKSUM_PREFIX + PULL_MODULE, marker.checksum)
+                    .putString(KEY_LOCAL_HASH + PULL_MODULE, LocalSnapshotFingerprint.calculate(MessagePullSnapshot.SCHEMA, after))
+                    .remove(KEY_PULL))) { "Ricezione applicata, conferma locale non salvata: riavvia GE360" }
+            } finally { store.close() }
+            "Messaggi ricevuti: ${fresh.remoteCount} modelli · revisione ${fresh.revision}"
+        }
+
+    private fun preparePull(context: Context): Pair<PullPreview, MessagePullProtocol.Remote> {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val config = SecureBridgeSettings(context).get(BridgeService.JARVIS)
+        val endpoint = config.baseUrl.trimEnd('/')
+        require(config.configured && prefs.getString(KEY_SERVER_URL, null) == endpoint) {
+            "Ricezione bloccata: inizializza prima la sincronizzazione con questo server"
+        }
+        require(!prefs.contains(KEY_PENDING + PULL_MODULE)) { "Messaggi con modifiche o invii in coda: ricezione bloccata" }
+        val http = JsonHttpClient()
+        val state = DataHubProtocol.state(http.request(config, "/api/v1/sync/state",
+            timeoutMs = STATE_TIMEOUT_MS, followRedirects = false).jsonObject())
+        val changed = state.filter { (name, value) ->
+            name != PULL_MODULE && (value.revision != prefs.getInt(KEY_REV_PREFIX + name, 0) ||
+                value.checksum != prefs.getString(KEY_CHECKSUM_PREFIX + name, null))
+        }.keys.sorted()
+        val remoteState = state[PULL_MODULE] ?: error("Messaggi non presenti sul server")
+        val remote = MessagePullProtocol.parse(http.request(config, "/api/v1/sync/module/messaggi",
+            timeoutMs = STATE_TIMEOUT_MS, followRedirects = false).jsonObject(), remoteState)
+        val store = TemplateStore(context)
+        val local = try { JSONObject(store.exportJson()).apply { remove("exportedAt") } }
+            finally { store.close() }
+        val actual = MessagePullSnapshot.checksum(local)
+        val localHash = LocalSnapshotFingerprint.calculate(MessagePullSnapshot.SCHEMA, local)
+        val marker = prefs.getString(KEY_PULL, null)?.let(PullMarker.Companion::decode)
+        val before = if (marker != null) {
+            require(marker.endpoint == endpoint && marker.revision == remote.revision &&
+                marker.checksum == remote.checksum && marker.target == remote.checksum &&
+                PullSafety.recover(actual, marker.before, marker.target) != PullSafety.Recovery.BLOCKED) {
+                "Ricezione precedente non riconciliabile: dati conservati"
+            }
+            marker.before
+        } else {
+            // The previously acknowledged server checksum must also describe
+            // the actual clean local payload, not merely a syntactically valid ACK.
+            require(actual == prefs.getString(KEY_CHECKSUM_PREFIX + PULL_MODULE, null)) {
+                "Baseline Messaggi non verificabile: sincronizzazione o riconciliazione necessaria"
+            }
+            require(PullSafety.eligible(prefs.getInt(KEY_REV_PREFIX + PULL_MODULE, 0),
+                remote.revision, prefs.getString(KEY_LOCAL_HASH + PULL_MODULE, null), localHash,
+                prefs.getString(KEY_CHECKSUM_PREFIX + PULL_MODULE, null), remote.checksum, false)) {
+                "Ricezione bloccata: baseline assente, nessuna nuova versione o modifiche locali non sincronizzate"
+            }
+            actual
+        }
+        return PullPreview(endpoint, remote.revision, remote.checksum, before, remote.checksum,
+            remote.count, local.getJSONArray("templates").length(), marker != null, changed) to remote
+    }
     private const val MIN_INTERVAL_MS = 15_000L
     private const val STATE_TIMEOUT_MS = 10_000
     private const val PUSH_TIMEOUT_MS = 30_000
@@ -194,6 +332,9 @@ object DataHubSyncCoordinator {
         }
 
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.contains(KEY_PULL)) return SyncSummary(true, 0, 0, 1, 0,
+            "Ricezione Messaggi incompleta: completa la verifica di recupero prima di inviare dati",
+            pending = pendingCount(context))
         val endpoint = config.baseUrl.trimEnd('/')
         val storedEndpoint = prefs.getString(KEY_SERVER_URL, null)
         if (storedEndpoint != null && storedEndpoint != endpoint) {

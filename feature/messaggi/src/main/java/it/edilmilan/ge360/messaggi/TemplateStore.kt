@@ -49,7 +49,7 @@ class TemplateStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
     fun search(query: String = "", mode: String = "Tutti"): List<MessageTemplate> {
         val q = query.trim()
         val all = mutableListOf<MessageTemplate>()
-        readableDatabase.query(TABLE, null, null, null, null, null, "updated_at DESC").use { c ->
+        readableDatabase.query(TABLE, null, null, null, null, null, "updated_at DESC, id ASC").use { c ->
             while (c.moveToNext()) all += fromCursor(c)
         }
         var rows = if (q.isBlank()) all else all.filter {
@@ -87,7 +87,9 @@ class TemplateStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
             put("last_used_at", template.lastUsedAt)
         }
         return if (template.id > 0) {
-            writableDatabase.update(TABLE, values, "id=?", arrayOf(template.id.toString()))
+            check(writableDatabase.update(TABLE, values, "id=?", arrayOf(template.id.toString())) == 1) {
+                "Modello non più presente: conserva il testo e salva come nuovo modello"
+            }
             template.id
         } else {
             writableDatabase.insertOrThrow(TABLE, null, values).also { template.id = it }
@@ -111,6 +113,34 @@ class TemplateStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
             "UPDATE $TABLE SET usage_count=usage_count+1,last_used_at=? WHERE id=?",
             arrayOf(System.currentTimeMillis(), id)
         )
+    }
+
+    /** Read/check/replace within a single SQLite write transaction. No generic
+     * backup importer: it changes timestamps and merges by title/body. */
+    fun applyVerifiedPull(payload: JSONObject, expectedLocalChecksum: String, targetChecksum: String): Int {
+        val incoming = MessagePullSnapshot.validate(payload)
+        require(MessagePullSnapshot.checksum(payload) == targetChecksum) { "Checksum snapshot non valido" }
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val current = JSONObject(exportJson()).apply { remove("exportedAt") }
+            require(MessagePullSnapshot.checksum(current) == expectedLocalChecksum) {
+                "Messaggi modificati durante il pull: nessun dato sostituito"
+            }
+            db.delete(TABLE, null, null)
+            incoming.forEach { item ->
+                db.insertOrThrow(TABLE, null, ContentValues().apply {
+                    put("title", item.title); put("body", item.body); put("category", item.category)
+                    put("tags", item.tags); put("favorite", if (item.favorite) 1 else 0)
+                    put("usage_count", item.usageCount); put("created_at", item.createdAt)
+                    put("updated_at", item.updatedAt); put("last_used_at", item.lastUsedAt)
+                })
+            }
+            val actual = JSONObject(exportJson()).apply { remove("exportedAt") }
+            check(MessagePullSnapshot.checksum(actual) == targetChecksum) { "Verifica importazione Messaggi fallita" }
+            db.setTransactionSuccessful()
+            return incoming.size
+        } finally { db.endTransaction() }
     }
 
     fun exportJson(): String {
