@@ -110,6 +110,8 @@ object EstimateLifecycleUi {
                     lifecycle.freezeAccepted(estimate, signer.text.toString(), note.text.toString())
                     onApplied()
                     toast(context, "Preventivo accettato e congelato")
+                } catch (_: Exception) {
+                    toast(context, "Operazione non completata: riapri il preventivo e verifica lo stato. Il blocco principale può essere già salvato.")
                 } finally {
                     estimates.close()
                     lifecycle.close()

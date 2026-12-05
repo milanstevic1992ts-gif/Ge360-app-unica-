@@ -189,6 +189,7 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         createMetricVariantTables(db)
         createMetricEconomicsTables(db)
         createAgreementTables(db)
+        createIntegrityTables(db)
         seedPriceList(db)
     }
 
@@ -203,6 +204,158 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         if (oldVersion < 5) createAgreementTables(db)
         else if (oldVersion < 6) migrateAgreementCorrectionsV6(db)
         if (oldVersion < 7) db.execSQL("ALTER TABLE estimates ADD COLUMN calculation_version INTEGER NOT NULL DEFAULT 1 CHECK(calculation_version IN (1,2))")
+        if (oldVersion < 8) createIntegrityTables(db)
+    }
+
+    private fun createIntegrityTables(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS estimate_integrity_history(
+            event_uuid TEXT PRIMARY KEY NOT NULL, estimate_uuid TEXT NOT NULL,
+            event_type TEXT NOT NULL, created_at INTEGER NOT NULL,
+            snapshot_json TEXT NOT NULL, snapshot_hash TEXT NOT NULL)""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_est_integrity_history ON estimate_integrity_history(estimate_uuid, created_at)")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS estimate_integrity_relations(
+            child_uuid TEXT PRIMARY KEY NOT NULL, parent_uuid TEXT NOT NULL,
+            relation_type TEXT NOT NULL CHECK(relation_type IN ('Revisione','Extra','Variante')),
+            created_at INTEGER NOT NULL, CHECK(child_uuid <> parent_uuid))""")
+    }
+
+    data class IntegrityEvent(val uuid: String, val estimateUuid: String, val type: String,
+                              val createdAt: Long, val snapshot: String, val hash: String)
+    data class IntegrityRelation(val child: String, val parent: String, val type: String, val createdAt: Long)
+
+    private fun fullSnapshot(record: EstimateRecord): String =
+        JSONObject(EstimateLifecycleStore.snapshotJson(record)).apply {
+            put("calculationVersion", record.calculationVersion)
+            put("jobsiteTitle", record.jobsiteTitle)
+        }.toString()
+
+    // Compare exact business content without transient row IDs, timestamps or
+    // computed totals. Those amounts are separately kept unchanged when inputs agree.
+    private fun content(record: EstimateRecord): String = recordToJson(record).apply {
+        remove("status"); remove("updatedAt"); remove("createdAt"); remove("clientId")
+        remove("subtotal"); remove("finalTotal")
+        val rows = getJSONArray("items")
+        for (i in 0 until rows.length()) rows.getJSONObject(i).remove("total")
+    }.toString()
+
+    private fun historicalLock(uuid: String): Boolean =
+        EstimateLifecycleStore(appContext).use { it.isLocked(uuid) }
+
+    private fun hasAcceptance(db: SQLiteDatabase, uuid: String): Boolean =
+        db.rawQuery("SELECT 1 FROM estimate_integrity_history WHERE estimate_uuid=? AND event_type IN ('ACCEPTED','PROTECTED_BASELINE') LIMIT 1",
+            arrayOf(uuid)).use { it.moveToFirst() }
+
+    fun isProtected(record: EstimateRecord): Boolean =
+        EstimateIntegrityPolicy.protected(record.status,
+            hasAcceptance(readableDatabase, record.ge360Id) || historicalLock(record.ge360Id))
+
+    private fun verifyProtectedContent(record: EstimateRecord) {
+        val accepted = integrityHistory(record.ge360Id).firstOrNull {
+            it.type == "ACCEPTED" || it.type == "PROTECTED_BASELINE"
+        }
+        if (accepted != null) {
+            val original = integritySnapshot(accepted)
+            require(EstimateIntegrityPolicy.mayTransition(original.status, record.status) &&
+                fullSnapshot(record.copy(status=original.status)) == fullSnapshot(original)) {
+                "Contenuto protetto divergente dallo storico: consulta la versione originale"
+            }
+        }
+        EstimateLifecycleStore(appContext).use { lifecycle ->
+            val raw = lifecycle.acceptedSnapshot(record.ge360Id)
+            if (raw != null) {
+                val original = JSONObject(raw)
+                val current = JSONObject(EstimateLifecycleStore.snapshotJson(record))
+                val originalStatus = original.getString("status")
+                require(EstimateIntegrityPolicy.mayTransition(originalStatus, record.status)) {
+                    "Stato divergente dallo snapshot accettato"
+                }
+                original.remove("status")
+                current.remove("status")
+                // Both snapshots use the existing lifecycle writer. Compare
+                // known fields, including saved totals, not mutable row IDs.
+                require(original.toString() == current.toString()) {
+                    "Contenuto divergente dallo snapshot accettato legacy"
+                }
+            }
+        }
+    }
+
+    private fun addIntegrityEvent(db: SQLiteDatabase, record: EstimateRecord, type: String,
+                                  sharedText: String? = null) {
+        val snapshot = if (sharedText == null) fullSnapshot(record)
+            else JSONObject(fullSnapshot(record)).put("preparedShareText", sharedText).toString()
+        val hash = EstimateIntegrityPolicy.sha256(snapshot)
+        db.insertOrThrow("estimate_integrity_history", null, ContentValues().apply {
+            put("event_uuid", UUID.randomUUID().toString()); put("estimate_uuid", record.ge360Id)
+            put("event_type", type); put("created_at", System.currentTimeMillis())
+            put("snapshot_json", snapshot); put("snapshot_hash", hash)
+        })
+    }
+
+    /** Captures the exact text prepared for the Android share chooser.
+     * This is not evidence that the recipient actually received it. */
+    fun recordPreparedShare(record: EstimateRecord, text: String) {
+        writableDatabase.atomicWrite {
+            val current = get(record.id) ?: error("Preventivo non disponibile")
+            require(current.updatedAt == record.updatedAt && fullSnapshot(current) == fullSnapshot(record)) {
+                "Preventivo cambiato: ripeti la condivisione"
+            }
+            if (isProtected(current)) verifyProtectedContent(current)
+            addIntegrityEvent(writableDatabase, current, "SHARE_PREPARED", text)
+        }
+    }
+
+    fun integrityHistory(uuid: String): List<IntegrityEvent> {
+        val events = mutableListOf<IntegrityEvent>()
+        readableDatabase.query("estimate_integrity_history", null, "estimate_uuid=?", arrayOf(uuid),
+            null, null, "created_at DESC, rowid DESC").use { c ->
+            while (c.moveToNext()) {
+                val event = IntegrityEvent(c.str("event_uuid"), c.str("estimate_uuid"), c.str("event_type"),
+                    c.long("created_at"), c.str("snapshot_json"), c.str("snapshot_hash"))
+                check(EstimateIntegrityPolicy.verified(event.snapshot, event.hash)) { "Storico preventivo non verificabile" }
+                events += event
+            }
+        }
+        return events
+    }
+
+    fun linkedDocuments(uuid: String): List<IntegrityRelation> =
+        integrityRelations().filter { it.parent == uuid || it.child == uuid }
+
+    fun integritySnapshot(event: IntegrityEvent): EstimateRecord {
+        require(EstimateIntegrityPolicy.verified(event.snapshot, event.hash))
+        return recordFromJson(JSONObject(event.snapshot))
+    }
+
+    private fun integrityRelations(): List<IntegrityRelation> {
+        val rows = mutableListOf<IntegrityRelation>()
+        readableDatabase.query("estimate_integrity_relations", null, null, null, null, null,
+            "created_at, child_uuid").use { c ->
+            while (c.moveToNext()) rows += IntegrityRelation(c.str("child_uuid"), c.str("parent_uuid"),
+                c.str("relation_type"), c.long("created_at"))
+        }
+        return rows
+    }
+
+    /** New linked draft; the source is never edited. Measured origins are not
+     * silently copied. A revision is a replacement proposal, not an extra. */
+    fun createLinkedDraft(source: EstimateRecord, type: String): EstimateRecord = writableDatabase.atomicWrite {
+        require(type in EstimateRelationTypes.ALL)
+        val parent = getByGe360Id(source.ge360Id) ?: error("Preventivo originale non disponibile")
+        require(parent.updatedAt == source.updatedAt) { "Preventivo cambiato: riaprilo" }
+        val child = if (type == EstimateRelationTypes.REVISION) duplicate(parent) else {
+            parent.copy(id=0, ge360Id="", legacyId="", number="", status=EstimateStatuses.DRAFT,
+                documentType=type, title="$type · ${parent.title}", calculationVersion=2,
+                discountType="none", discountValue=0.0, surchargeType="none", surchargeValue=0.0,
+                rounding=0.0, subtotal=0.0, finalTotal=0.0, createdAt=System.currentTimeMillis(),
+                updatedAt=System.currentTimeMillis(), items=mutableListOf()).also { save(it) }
+        }
+        writableDatabase.insertOrThrow("estimate_integrity_relations", null, ContentValues().apply {
+            put("child_uuid", child.ge360Id); put("parent_uuid", parent.ge360Id)
+            put("relation_type", type); put("created_at", System.currentTimeMillis())
+        })
+        addIntegrityEvent(writableDatabase, child, "CREATE_LINKED_$type")
+        child
     }
 
     private fun createMetricTables(db: SQLiteDatabase) {
@@ -1123,7 +1276,7 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         try {
             val estimate = getByGe360Id(estimateGe360Id)
                 ?: error("Preventivo UUID non trovato")
-            require(estimate.status in setOf(EstimateStatuses.DRAFT, EstimateStatuses.REVIEW)) {
+            require(!isProtected(estimate) && estimate.status in setOf(EstimateStatuses.DRAFT, EstimateStatuses.REVIEW)) {
                 "Solo le bozze o i preventivi da controllare possono ricevere quantità"
             }
             require(estimate.updatedAt == expectedEstimateUpdatedAt) {
@@ -1191,6 +1344,8 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
                 estimate.id.toString(), estimate.updatedAt.toString()
             ))
             check(touched == 1) { "Il preventivo è cambiato durante il salvataggio" }
+            addIntegrityEvent(db, estimate, "BEFORE_MEASURED_LINE")
+            addIntegrityEvent(db, get(estimate.id) ?: error("Preventivo non disponibile"), "MEASURED_LINE")
             db.setTransactionSuccessful()
             return item
         } finally { db.endTransaction() }
@@ -1203,22 +1358,69 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
     fun save(
         record: EstimateRecord,
         metricConfirmations: Map<String, String> = emptyMap()
-    ): Long {
+    ): Long = saveInternal(record, metricConfirmations, false)
+
+    private fun saveInternal(record: EstimateRecord, metricConfirmations: Map<String, String>,
+                             importedAmounts: Boolean, importing: Boolean = false): Long {
         val editorRevision = record.updatedAt
         val now = maxOf(System.currentTimeMillis(), editorRevision + 1)
         if (record.ge360Id.isBlank()) record.ge360Id = UUID.randomUUID().toString()
-        if (record.number.isBlank()) record.number = nextNumber()
         if (record.createdAt <= 0) record.createdAt = now
-        record.updatedAt = now
         val db = writableDatabase
         db.beginTransaction()
         try {
             val reviewEvents = mutableListOf<MetricReviewEventV2>()
             val previous = if (record.id > 0) get(record.id) ?: error("Preventivo non disponibile") else null
-            require(previous == null || previous.calculationVersion == record.calculationVersion) {
-                "Versione economica storica non modificabile"
+            require(previous == null || (previous.ge360Id == record.ge360Id &&
+                previous.updatedAt == editorRevision && previous.calculationVersion == record.calculationVersion)) {
+                "Identità, versione economica o revisione del preventivo divergente"
             }
-            recalculateEstimate(record)
+            if (previous == null && !importing) require(integrityHistory(record.ge360Id).isEmpty()) {
+                "UUID preventivo già presente nello storico"
+            }
+            if (record.number.isBlank()) record.number = nextNumber()
+            record.items.forEach { if (it.ge360Id.isBlank()) it.ge360Id = UUID.randomUUID().toString() }
+            require(record.items.map { it.ge360Id }.distinct().size == record.items.size) { "Voci duplicate" }
+            val unchanged = previous != null && content(previous) == content(record)
+            val locked = previous != null && isProtected(previous)
+            if (previous != null) {
+                require(EstimateIntegrityPolicy.mayWrite(previous.status, record.status, locked, unchanged)) {
+                    "Preventivo protetto: crea una revisione, variante o extra"
+                }
+                if (locked) verifyProtectedContent(previous)
+                if (locked && importedAmounts) require(previous.subtotal == record.subtotal &&
+                    previous.finalTotal == record.finalTotal && previous.items.map { it.total } == record.items.map { it.total }) {
+                    "Importi storici divergenti"
+                }
+                if (!importing && integrityHistory(previous.ge360Id).isEmpty()) {
+                    addIntegrityEvent(db, previous, if (locked) "PROTECTED_BASELINE" else "BASELINE")
+                }
+                // Do not rebuild historical financial values for a status-only
+                // edit or another save of identical contents.
+                if (unchanged) {
+                    record.subtotal = previous.subtotal; record.finalTotal = previous.finalTotal
+                    record.items.zip(previous.items).forEach { (item, old) ->
+                        item.total = old.total; item.id = old.id; item.estimateId = old.estimateId
+                    }
+                    // Status changes do not rewrite any commercial rows.
+                    val changed = previous.status != record.status
+                    val revision = if (changed) now else previous.updatedAt
+                    if (changed) {
+                        requireSingleUpdate(db.update("estimates", ContentValues().apply {
+                            put("status", record.status); put("updated_at", revision)
+                        }, "id=? AND updated_at=?", arrayOf(record.id.toString(), editorRevision.toString())))
+                        val type = if (!locked && EstimateIntegrityPolicy.protected(record.status, false)) "ACCEPTED" else "STATUS"
+                        addIntegrityEvent(db, previous.copy(status=record.status), type)
+                    }
+                    db.setTransactionSuccessful()
+                    record.updatedAt = revision
+                    return previous.id
+                }
+            }
+            if (!unchanged && !importedAmounts) recalculateEstimate(record)
+            require(record.subtotal.isFinite() && record.finalTotal.isFinite() &&
+                record.items.all { it.total.isFinite() }) { "Importi non finiti" }
+            val persistedRevision = if (importing && previous == null) editorRevision else now
             if (record.id > 0) {
                 val current = get(record.id) ?: error("Preventivo cancellato o non disponibile")
                 val sources = metricSourcesForEstimateId(record.id)
@@ -1297,34 +1499,50 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
                 }
             }
             val id = if (record.id > 0) {
-                val updated = db.update("estimates", recordValues(record),
+                val updated = db.update("estimates", recordValues(record.copy(updatedAt = persistedRevision)),
                     "id=? AND updated_at=?", arrayOf(record.id.toString(), editorRevision.toString()))
                 check(updated == 1) { "Preventivo cambiato durante il salvataggio" }
                 record.id
-            } else db.insertOrThrow("estimates", null, recordValues(record)).also { record.id = it }
+            } else db.insertOrThrow("estimates", null, recordValues(record.copy(updatedAt = persistedRevision))).also { record.id = it }
             db.delete("estimate_items", "estimate_id=?", arrayOf(id.toString()))
             record.items.forEach { item ->
                 item.estimateId = id
                 if (item.ge360Id.isBlank()) item.ge360Id = UUID.randomUUID().toString()
-                item.total = calculateItemTotal(item, record.calculationVersion)
                 item.id = db.insertOrThrow("estimate_items", null, itemValues(item))
             }
             reviewEvents.forEach { event ->
                 check(event.valid())
                 db.insertOrThrow("estimate_metric_events", null, metricEventValues(id, event))
             }
+            val eventType = when {
+                EstimateIntegrityPolicy.protected(record.status, false) && !locked -> "ACCEPTED"
+                previous == null -> "CREATE"
+                previous.status != record.status -> "STATUS"
+                else -> "SAVE"
+            }
+            if (!importing && (!unchanged || previous?.status != record.status || eventType == "ACCEPTED"))
+                addIntegrityEvent(db, record, eventType)
             db.setTransactionSuccessful()
+            record.updatedAt = persistedRevision
             return id
         } finally { db.endTransaction() }
     }
 
     fun delete(id: Long) {
-        val current = get(id) ?: return
-        require(metricVariants(current.ge360Id).isEmpty() &&
-            metricVariantEconomics(current.ge360Id).isEmpty()) {
-            "Il preventivo contiene varianti e uno storico economico: non cancellarlo da qui"
+        writableDatabase.atomicWrite {
+            val current = get(id) ?: return@atomicWrite
+            require(!isProtected(current) && integrityRelations().none { it.parent == current.ge360Id || it.child == current.ge360Id } &&
+                metricVariants(current.ge360Id).isEmpty() && metricVariantEconomics(current.ge360Id).isEmpty()) {
+                "Preventivo protetto o collegato: non cancellarlo"
+            }
+            EstimateLifecycleStore(appContext).use { lifecycle ->
+                require(lifecycle.relationForChild(current.ge360Id) == null && lifecycle.children(current.ge360Id).isEmpty()) {
+                    "Preventivo collegato: non cancellarlo"
+                }
+            }
+            addIntegrityEvent(writableDatabase, current, "DELETE")
+            requireSingleUpdate(writableDatabase.delete("estimates", "id=?", arrayOf(id.toString())))
         }
-        writableDatabase.delete("estimates", "id=?", arrayOf(id.toString()))
     }
     fun duplicate(source: EstimateRecord): EstimateRecord = source.copy(
         id = 0, ge360Id = UUID.randomUUID().toString(), legacyId = "", number = "",
@@ -1373,6 +1591,21 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         val estimates = list()
         put("estimates", JSONArray().apply { estimates.forEach { put(recordToJson(it)) } })
         put("priceList", JSONArray().apply { priceList().forEach { put(priceToJson(it)) } })
+        put("integrityHistory", JSONArray().apply {
+            readableDatabase.query("estimate_integrity_history", null, null, null, null, null,
+                "created_at, rowid").use { c ->
+                while (c.moveToNext()) put(JSONObject().apply {
+                    put("uuid", c.str("event_uuid")); put("estimateUuid", c.str("estimate_uuid"))
+                    put("type", c.str("event_type")); put("createdAt", c.long("created_at"))
+                    put("snapshot", c.str("snapshot_json")); put("hash", c.str("snapshot_hash"))
+                })
+            }
+        })
+        put("integrityRelations", JSONArray().apply {
+            integrityRelations().forEach { row -> put(JSONObject().apply {
+                put("child", row.child); put("parent", row.parent); put("type", row.type); put("createdAt", row.createdAt)
+            }) }
+        })
         put("metricProvenance", JSONArray().apply {
             estimates.forEach { estimate ->
                 metricSourcesForEstimateId(estimate.id).forEach { put(it.toJson()) }
@@ -1571,10 +1804,20 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         db.beginTransaction()
         try {
             if (replaceAll) {
+                // A plain JSON import cannot discard protected agreements or
+                // their audit trail. Full ZIP restore has its own recovery journal.
+                require(allowEvidenceBytesFromZip || (list().none { isProtected(it) } &&
+                    integrityRelations().isEmpty() &&
+                    db.rawQuery("SELECT 1 FROM estimate_integrity_history LIMIT 1", null).use { !it.moveToFirst() })) {
+                    "Sostituzione archivio protetto: usa il ripristino completo GE360"
+                }
                 db.delete("estimate_items", null, null)
                 db.delete("estimates", null, null)
+                db.delete("estimate_integrity_history", null, null)
+                db.delete("estimate_integrity_relations", null, null)
             }
             val imported = if (native) importNative(root) else importLegacy(root)
+            if (native) importIntegrity(root, db)
             provenanceRows.forEach { origin ->
                 val est = getByGe360Id(origin.estimateGe360Id)
                     ?: error("Origine riferita a preventivo inesistente")
@@ -1771,11 +2014,94 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         } finally { db.endTransaction() }
     }
 
+    private fun importIntegrity(root: JSONObject, db: SQLiteDatabase) {
+        val events = if (root.has("integrityHistory")) root.getJSONArray("integrityHistory") else JSONArray()
+        for (i in 0 until events.length()) {
+            val row = events.getJSONObject(i)
+            val uuid = row.getString("uuid")
+            val estimate = row.getString("estimateUuid")
+            val type = row.getString("type")
+            val timestamp = row.getLong("createdAt")
+            val snapshot = row.getString("snapshot")
+            val hash = row.getString("hash")
+            require(uuid.isNotBlank() && estimate.isNotBlank() && type.isNotBlank() && timestamp >= 0 &&
+                EstimateIntegrityPolicy.verified(snapshot, hash) &&
+                JSONObject(snapshot).getString("ge360Id") == estimate) { "Storico preventivo non valido" }
+            val old = db.query("estimate_integrity_history", null, "event_uuid=?", arrayOf(uuid),
+                null, null, null).use { c ->
+                if (!c.moveToFirst()) null else IntegrityEvent(c.str("event_uuid"), c.str("estimate_uuid"),
+                    c.str("event_type"), c.long("created_at"), c.str("snapshot_json"), c.str("snapshot_hash"))
+            }
+            val incoming = IntegrityEvent(uuid, estimate, type, timestamp, snapshot, hash)
+            if (old != null) require(old == incoming) { "Evento storico divergente" }
+            else db.insertOrThrow("estimate_integrity_history", null, ContentValues().apply {
+                put("event_uuid", uuid); put("estimate_uuid", estimate); put("event_type", type)
+                put("created_at", timestamp); put("snapshot_json", snapshot); put("snapshot_hash", hash)
+            })
+        }
+        val relations = if (root.has("integrityRelations")) root.getJSONArray("integrityRelations") else JSONArray()
+        for (i in 0 until relations.length()) {
+            val row = relations.getJSONObject(i)
+            val relation = IntegrityRelation(row.getString("child"), row.getString("parent"),
+                row.getString("type"), row.getLong("createdAt"))
+            require(relation.child != relation.parent && relation.type in EstimateRelationTypes.ALL &&
+                getByGe360Id(relation.child) != null && getByGe360Id(relation.parent) != null) { "Relazione preventivo non valida" }
+            val old = integrityRelations().singleOrNull { it.child == relation.child }
+            if (old != null) require(old == relation) { "Relazione preventivo divergente" }
+            else db.insertOrThrow("estimate_integrity_relations", null, ContentValues().apply {
+                put("child_uuid", relation.child); put("parent_uuid", relation.parent)
+                put("relation_type", relation.type); put("created_at", relation.createdAt)
+            })
+        }
+        // A protected native record must agree with its last protected snapshot.
+        // Old archives can have no history; do not manufacture acceptance evidence.
+        list().forEach { record ->
+            val accepted = integrityHistory(record.ge360Id).firstOrNull {
+                it.type == "ACCEPTED" || it.type == "PROTECTED_BASELINE"
+            }
+            if (accepted != null) {
+                val snapshot = integritySnapshot(accepted)
+                require(EstimateIntegrityPolicy.mayTransition(snapshot.status, record.status) &&
+                    fullSnapshot(record.copy(status = snapshot.status)) == fullSnapshot(snapshot)) {
+                    "Preventivo accettato non coincide con lo snapshot protetto"
+                }
+            }
+        }
+        val parentByChild = integrityRelations().associate { it.child to it.parent }
+        for (child in parentByChild.keys) {
+            val seen = hashSetOf<String>()
+            var current: String? = child
+            while (current != null) {
+                require(seen.add(current)) { "Ciclo nelle revisioni preventivo" }
+                current = parentByChild[current]
+            }
+        }
+    }
+
     private fun importNative(root: JSONObject): Int {
         root.optJSONArray("priceList")?.let { a -> for (i in 0 until a.length()) savePrice(priceFromJson(a.getJSONObject(i))) }
         val rows = root.optJSONArray("estimates") ?: JSONArray(); var count = 0
         for (i in 0 until rows.length()) {
-            val r = recordFromJson(rows.getJSONObject(i)); getByGe360Id(r.ge360Id)?.let { r.id = it.id }; save(r); count++
+            val row = rows.getJSONObject(i)
+            val r = recordFromJson(row)
+            val existing = getByGe360Id(r.ge360Id)
+            val items = row.optJSONArray("items") ?: JSONArray()
+            val exactAmounts = row.has("subtotal") || row.has("finalTotal") ||
+                (0 until items.length()).any { items.getJSONObject(it).has("total") }
+            if (exactAmounts) {
+                fun valid(o: JSONObject, field: String) = o.get(field).let { it is Number && it.toDouble().isFinite() }
+                require(valid(row,"subtotal") && valid(row,"finalTotal") &&
+                    (0 until items.length()).all { valid(items.getJSONObject(it),"total") }) { "Importi snapshot incompleti" }
+            }
+            if (existing != null) {
+                require(content(existing) == content(r) && existing.status == r.status &&
+                    (!exactAmounts || (existing.subtotal == r.subtotal && existing.finalTotal == r.finalTotal &&
+                        existing.items.map { it.total } == r.items.map { it.total }))) {
+                    "Importazione divergente: conserva entrambe le versioni tramite backup separato"
+                }
+                // Identical merge is a no-op; preserve existing row IDs and dates.
+            } else saveInternal(r, emptyMap(), exactAmounts, importing = root.has("integrityHistory"))
+            count++
         }
         return count
     }
@@ -1802,7 +2128,9 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             )
             val itemSources=mutableListOf<JSONObject>(); est.optJSONArray("items")?.let{a->for(j in 0 until a.length())itemSources+=a.getJSONObject(j)}
             if(itemSources.isEmpty())itemSources+=grouped[legacyId].orEmpty()
-            r.items=itemSources.map(::legacyItem).toMutableList(); getByGe360Id(r.ge360Id)?.let{r.id=it.id}; save(r); count++
+            r.items=itemSources.map(::legacyItem).toMutableList()
+            require(getByGe360Id(r.ge360Id) == null) { "Preventivo legacy già presente: importazione non sovrascrive" }
+            save(r); count++
         }
         return count
     }
@@ -1840,16 +2168,16 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
     }
     private fun itemValues(i:EstimateItem)=ContentValues().apply{put("ge360_id",i.ge360Id);put("estimate_id",i.estimateId);put("price_list_code",i.priceListCode);put("section_name",i.section);put("room_name",i.room);put("category",i.category);put("name",i.name);put("description",i.description);put("quantity",i.quantity);put("unit",i.unit);put("unit_price",i.unitPrice);put("price_mode",i.priceMode);put("included",if(i.included)1 else 0);put("optional",if(i.optional)1 else 0);put("internal_note",i.internalNote);put("total",i.total)}
 
-    private fun recordToJson(r:EstimateRecord)=JSONObject().apply{put("ge360Id",r.ge360Id);put("legacyId",r.legacyId);put("number",r.number);put("clientId",r.clientId);put("clientGe360Id",r.clientGe360Id);put("clientName",r.clientName);put("jobsiteId",r.jobsiteId);put("jobsiteCode",r.jobsiteCode);put("jobsiteTitle",r.jobsiteTitle);put("title",r.title);put("workType",r.workType);put("status",r.status);put("documentType",r.documentType);put("validityDays",r.validityDays);put("generalDescription",r.generalDescription);put("materialsIncluded",r.materialsIncluded);put("materialsClient",r.materialsClient);put("exclusions",r.exclusions);put("finalNotes",r.finalNotes);put("discountType",r.discountType);put("discountValue",r.discountValue);put("surchargeType",r.surchargeType);put("surchargeValue",r.surchargeValue);put("rounding",r.rounding);put("calculationVersion",r.calculationVersion);put("createdAt",r.createdAt);put("updatedAt",r.updatedAt);put("items",JSONArray().apply{r.items.forEach{put(itemToJson(it))}})}
-    private fun recordFromJson(o:JSONObject)=EstimateRecord(calculationVersion=readCalculationVersion(o),ge360Id=o.optString("ge360Id",UUID.randomUUID().toString()),legacyId=o.optString("legacyId",""),number=o.optString("number",""),clientId=o.optLong("clientId",0),clientGe360Id=o.optString("clientGe360Id",""),clientName=o.optString("clientName",""),jobsiteId=o.optString("jobsiteId",""),jobsiteCode=o.optString("jobsiteCode",""),jobsiteTitle=o.optString("jobsiteTitle",""),title=o.optString("title",""),workType=o.optString("workType",""),status=o.optString("status",EstimateStatuses.DRAFT),documentType=o.optString("documentType","Provvisorio"),validityDays=o.optInt("validityDays",30),generalDescription=o.optString("generalDescription",""),materialsIncluded=o.optString("materialsIncluded",""),materialsClient=o.optString("materialsClient",""),exclusions=o.optString("exclusions",""),finalNotes=o.optString("finalNotes",""),discountType=o.optString("discountType","none"),discountValue=o.optDouble("discountValue",0.0),surchargeType=o.optString("surchargeType","none"),surchargeValue=o.optDouble("surchargeValue",0.0),rounding=o.optDouble("rounding",0.0),createdAt=o.optLong("createdAt",System.currentTimeMillis()),updatedAt=o.optLong("updatedAt",System.currentTimeMillis()),items=mutableListOf<EstimateItem>().apply{val a=o.optJSONArray("items")?:JSONArray();for(i in 0 until a.length())add(itemFromJson(a.getJSONObject(i)))})
+    private fun recordToJson(r:EstimateRecord)=JSONObject().apply{put("ge360Id",r.ge360Id);put("legacyId",r.legacyId);put("number",r.number);put("clientId",r.clientId);put("clientGe360Id",r.clientGe360Id);put("clientName",r.clientName);put("jobsiteId",r.jobsiteId);put("jobsiteCode",r.jobsiteCode);put("jobsiteTitle",r.jobsiteTitle);put("title",r.title);put("workType",r.workType);put("status",r.status);put("documentType",r.documentType);put("validityDays",r.validityDays);put("generalDescription",r.generalDescription);put("materialsIncluded",r.materialsIncluded);put("materialsClient",r.materialsClient);put("exclusions",r.exclusions);put("finalNotes",r.finalNotes);put("discountType",r.discountType);put("discountValue",r.discountValue);put("surchargeType",r.surchargeType);put("surchargeValue",r.surchargeValue);put("rounding",r.rounding);put("calculationVersion",r.calculationVersion);put("subtotal",r.subtotal);put("finalTotal",r.finalTotal);put("createdAt",r.createdAt);put("updatedAt",r.updatedAt);put("items",JSONArray().apply{r.items.forEach{put(itemToJson(it))}})}
+    private fun recordFromJson(o:JSONObject)=EstimateRecord(calculationVersion=readCalculationVersion(o),subtotal=o.optDouble("subtotal",0.0),finalTotal=o.optDouble("finalTotal",0.0),ge360Id=o.optString("ge360Id",UUID.randomUUID().toString()),legacyId=o.optString("legacyId",""),number=o.optString("number",""),clientId=o.optLong("clientId",0),clientGe360Id=o.optString("clientGe360Id",""),clientName=o.optString("clientName",""),jobsiteId=o.optString("jobsiteId",""),jobsiteCode=o.optString("jobsiteCode",""),jobsiteTitle=o.optString("jobsiteTitle",""),title=o.optString("title",""),workType=o.optString("workType",""),status=o.optString("status",EstimateStatuses.DRAFT),documentType=o.optString("documentType","Provvisorio"),validityDays=o.optInt("validityDays",30),generalDescription=o.optString("generalDescription",""),materialsIncluded=o.optString("materialsIncluded",""),materialsClient=o.optString("materialsClient",""),exclusions=o.optString("exclusions",""),finalNotes=o.optString("finalNotes",""),discountType=o.optString("discountType","none"),discountValue=o.optDouble("discountValue",0.0),surchargeType=o.optString("surchargeType","none"),surchargeValue=o.optDouble("surchargeValue",0.0),rounding=o.optDouble("rounding",0.0),createdAt=o.optLong("createdAt",System.currentTimeMillis()),updatedAt=o.optLong("updatedAt",System.currentTimeMillis()),items=mutableListOf<EstimateItem>().apply{val a=o.optJSONArray("items")?:JSONArray();for(i in 0 until a.length())add(itemFromJson(a.getJSONObject(i)))})
     private fun readCalculationVersion(o: JSONObject): Int {
         if (!o.has("calculationVersion")) return 1
         val value = o.get("calculationVersion")
         require(value is Number && value.toString() in setOf("1", "2")) { "Versione economica backup non supportata" }
         return value.toString().toInt()
     }
-    private fun itemToJson(i:EstimateItem)=JSONObject().apply{put("ge360Id",i.ge360Id);put("priceListCode",i.priceListCode);put("section",i.section);put("room",i.room);put("category",i.category);put("name",i.name);put("description",i.description);put("quantity",i.quantity);put("unit",i.unit);put("unitPrice",i.unitPrice);put("priceMode",i.priceMode);put("included",i.included);put("optional",i.optional);put("internalNote",i.internalNote)}
-    private fun itemFromJson(o:JSONObject)=EstimateItem(ge360Id=o.optString("ge360Id",UUID.randomUUID().toString()),priceListCode=o.optString("priceListCode",""),section=o.optString("section","Resto della casa"),room=o.optString("room",""),category=o.optString("category","Personalizzate"),name=o.optString("name","Lavorazione"),description=o.optString("description",""),quantity=o.optDouble("quantity",1.0),unit=o.optString("unit","corpo"),unitPrice=o.optDouble("unitPrice",0.0),priceMode=o.optString("priceMode","unit"),included=o.optBoolean("included",true),optional=o.optBoolean("optional",false),internalNote=o.optString("internalNote",""))
+    private fun itemToJson(i:EstimateItem)=JSONObject().apply{put("ge360Id",i.ge360Id);put("priceListCode",i.priceListCode);put("section",i.section);put("room",i.room);put("category",i.category);put("name",i.name);put("description",i.description);put("quantity",i.quantity);put("unit",i.unit);put("unitPrice",i.unitPrice);put("priceMode",i.priceMode);put("included",i.included);put("optional",i.optional);put("internalNote",i.internalNote);put("total",i.total)}
+    private fun itemFromJson(o:JSONObject)=EstimateItem(total=o.optDouble("total",0.0),ge360Id=o.optString("ge360Id",UUID.randomUUID().toString()),priceListCode=o.optString("priceListCode",""),section=o.optString("section","Resto della casa"),room=o.optString("room",""),category=o.optString("category","Personalizzate"),name=o.optString("name","Lavorazione"),description=o.optString("description",""),quantity=o.optDouble("quantity",1.0),unit=o.optString("unit","corpo"),unitPrice=o.optDouble("unitPrice",0.0),priceMode=o.optString("priceMode","unit"),included=o.optBoolean("included",true),optional=o.optBoolean("optional",false),internalNote=o.optString("internalNote",""))
     private fun priceToJson(p:PriceEntry)=JSONObject().apply{put("code",p.code);put("name",p.name);put("category",p.category);put("unit",p.unit);if(p.suggestedPrice==null)put("suggestedPrice",JSONObject.NULL)else put("suggestedPrice",p.suggestedPrice);put("priceMode",p.priceMode);put("active",p.active)}
     private fun priceFromJson(o:JSONObject)=PriceEntry(code=o.optString("code",""),name=o.optString("name","Lavorazione"),category=o.optString("category","Personalizzate"),unit=o.optString("unit","corpo"),suggestedPrice=if(o.has("suggestedPrice")&&!o.isNull("suggestedPrice"))o.optDouble("suggestedPrice")else null,priceMode=o.optString("priceMode","unit"),active=o.optBoolean("active",true))
 
@@ -1875,6 +2203,6 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         val UNITS=listOf("corpo","m²","ml","cad.","ora","giornata","forfait")
         val SECTIONS=listOf("Bagno","Resto della casa","Esterni","Opere extra")
         private const val DB_NAME="ge360_preventivi.db"
-        private const val DB_VERSION=7
+        private const val DB_VERSION=8
     }
 }
