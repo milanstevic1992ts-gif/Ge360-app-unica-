@@ -170,13 +170,17 @@ class JarvisProactiveWorker(
             ).jsonObject()
 
             // Contratto di sicurezza Fase 8: leggere avvisi non può mai implicare azioni backend.
-            if (root.optBoolean("actionsExecuted", true)) {
+            if (root.opt("actionsExecuted") != false) {
                 proactive.recordError("Feed proattivo rifiutato: actionsExecuted non è false")
                 return Result.failure()
             }
 
             val items = root.optJSONArray("items")
-            val seen = proactive.seenIds().toSet()
+            if(items==null || items.length()>50 || SecureBridgeSettings(applicationContext).get(BridgeService.JARVIS)!=server) {
+                proactive.recordError("Feed proattivo non verificabile")
+                return Result.failure()
+            }
+            val seen = proactive.seenIds().toMutableSet()
             val posted = mutableListOf<String>()
             if (items != null) {
                 for (index in 0 until items.length()) {
@@ -186,15 +190,18 @@ class JarvisProactiveWorker(
                     if (!JarvisProactivePolicy.shouldNotify(id, severity, seen, proactive.includeInfo)) {
                         continue
                     }
-                    if (JarvisProactiveNotifications.post(applicationContext, item)) posted += id
+                    if (JarvisProactiveNotifications.post(applicationContext, item)) {
+                        posted += id; seen += id
+                    }
                 }
             }
             proactive.markSeen(posted)
             proactive.recordSuccess(root.optString("revision"))
             Result.success()
         } catch (error: Exception) {
-            proactive.recordError(error.message ?: error.javaClass.simpleName)
-            Result.retry()
+            val code=(error as? it.edilmilan.ge360.core.bridge.BridgeHttpException)?.code
+            proactive.recordError(if(code!=null) "Feed HTTP $code" else "Comunicazione feed non confermata")
+            if(code in listOf(401,403,404,422) || runAttemptCount>=2) Result.failure() else Result.retry()
         }
     }
 }

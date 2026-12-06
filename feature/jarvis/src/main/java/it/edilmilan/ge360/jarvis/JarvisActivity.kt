@@ -53,7 +53,6 @@ class JarvisActivity : AppCompatActivity() {
     private var lastUserText: String = ""
     private var lastAssistantText: String = ""
     private var lastModelName: String = ""
-    private var lastResponse: JSONObject? = null
     private val consent = JarvisExecutionConsent()
     private var inFlight = false
     private var lastMemory: JarvisProtocol.Memory? = null
@@ -244,12 +243,13 @@ class JarvisActivity : AppCompatActivity() {
     }
 
     private fun saveConfig(): BridgeServiceConfig? = runCatching {
+        require(!JarvisSessionScope.busy()) { "Richiesta in corso: configurazione non modificabile" }
         val previous = settings.get(BridgeService.JARVIS)
         settings.save(BridgeService.JARVIS, url.text.toString(), token.text.toString(), allowHttp.isChecked)
         if (settings.get(BridgeService.JARVIS) != previous) {
             consent.invalidate()
             execute.isEnabled = false
-            lastResponse=null; lastMemory=null; lastUserText=""; lastAssistantText=""; lastModelName=""
+            lastMemory=null; lastUserText=""; lastAssistantText=""; lastModelName=""
             correctTraining.isEnabled=false
         }
         settings.get(BridgeService.JARVIS)
@@ -317,7 +317,7 @@ class JarvisActivity : AppCompatActivity() {
         val c = saveConfig() ?: return
         if (!c.configured) return toast("Configura prima Jarvis")
         lastUserText = ""
-        lastResponse=null; lastMemory=null
+        lastMemory=null
         lastAssistantText = ""
         lastModelName = ""
         correctTraining.isEnabled = false
@@ -358,7 +358,7 @@ class JarvisActivity : AppCompatActivity() {
                 if(isFinishing || isDestroyed || !consent.current(generation) || config()!=c ||
                     runCatching { sessionId() }.getOrNull()!=session) return@runOnUiThread
                 response.onSuccess { (root,parsed) ->
-                    lastResponse=null; lastMemory=parsed.memory; lastUserText=outgoing
+                    lastMemory=parsed.memory; lastUserText=outgoing
                     lastScopeRevision=scopeRevision; lastConfig=c; lastSession=session
                     lastAssistantText=parsed.reply
                     lastModelName=root.optString("modelName",root.optString("model","")).trim().take(128)
@@ -372,7 +372,7 @@ class JarvisActivity : AppCompatActivity() {
                     status.text=when {
                         parsed.executed -> "Ricevuta memoria verificata"
                         !dryRun -> "Esito non correlato: verifica sul server, non ripetere"
-                        parsed.reminder!=null -> "Promemoria proposto: apri la chat Home per confermarlo"
+                        parsed.reminder!=null -> "Promemoria non salvato: per crearlo usa la chat Home"
                         else -> "Risposta ricevuta · nessuna esecuzione confermata"
                     }
                     if(!dryRun && parsed.executed) runCatching { uncertainExecution=false }.onFailure {
@@ -388,9 +388,10 @@ class JarvisActivity : AppCompatActivity() {
     }
 
     private fun render(root: JSONObject, parsed:JarvisProtocol.Analysis, dryRun: Boolean): String = buildString {
-        appendLine(if (dryRun) "MODALITÀ ANALISI · dryRun=true" else "MODALITÀ ESECUZIONE CONFERMATA")
+        appendLine(if (dryRun) "MODALITÀ ANALISI · dryRun=true" else if(parsed.executed)
+            "RICEVUTA ESECUZIONE VERIFICATA" else "ESITO ESECUZIONE NON CONFERMATO")
         appendLine("Intent: ${root.optString("intent", "n/d")}")
-        if (root.has("confidence")) appendLine("Confidenza: ${String.format(Locale.ITALY, "%.0f%%", root.optDouble("confidence", 0.0) * 100)}")
+        if (root.has("confidence")) appendLine("Confidenza dichiarata dal server (non verifica): ${String.format(Locale.ITALY, "%.0f%%", root.optDouble("confidence", 0.0) * 100)}")
         appendLine("Richiede approvazione: ${if (root.optBoolean("needsApproval", false)) "sì" else "no"}")
         appendLine("Stato azione: ${root.optString("actionStatus", "n/d")}")
         parsed.memory?.let { appendLine("Memoria proposta: ${it.content}") }
@@ -479,7 +480,7 @@ class JarvisActivity : AppCompatActivity() {
         }
         consent.invalidate()
         if (runCatching { JarvisSessionScope.reset(applicationContext,config()) }.isFailure) { toast("Sessione non salvata"); return }
-        lastUserText = ""; lastAssistantText = ""; lastModelName = ""; lastResponse = null; lastMemory=null
+        lastUserText = ""; lastAssistantText = ""; lastModelName = ""; lastMemory=null
         execute.isEnabled = false; correctTraining.isEnabled = false
         result.text = "Nuova sessione Jarvis creata."; status.text = "Sessione ${sessionId().take(8)}"
     }
