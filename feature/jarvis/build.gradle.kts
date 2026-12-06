@@ -15,6 +15,8 @@ android {
 }
 
 dependencies {
+    // Public store supertypes are defined in this module (Step 10).
+    implementation(project(":core:common"))
     implementation(project(":core:bridge"))
     implementation(project(":feature:clienti"))
     implementation(project(":feature:cantieri"))
