@@ -28,6 +28,8 @@ import it.edilmilan.ge360.core.common.ui.applyGe360Secondary
 import it.edilmilan.ge360.core.common.ui.brandRounded
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
 import it.edilmilan.ge360.giornata.DailyStore
+import it.edilmilan.ge360.giornata.CompensationStore
+import it.edilmilan.ge360.giornata.CompensationCostReport
 import it.edilmilan.ge360.giornata.JobsiteLaborActivity
 import it.edilmilan.ge360.giornata.WorkSession
 import it.edilmilan.ge360.giornata.laborDayWorkedPersonDaysForJobsite
@@ -121,6 +123,19 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
         body.addView(sectionTitle("MATERIALI CONSUMATI", "Valore dei prelievi Materiali 2.0 collegati a questo cantiere."))
         body.addView(chartCard(data.materialSlices, data.stockMaterialCost, "MAGAZZINO", emptyMessage = "Nessun consumo di magazzino valorizzato."))
 
+        body.addView(sectionTitle("COMPENSI E RICONCILIAZIONE", "Competenza e cassa: valori separati, non sommati al margine stimato."))
+        val compensation = runCatching {
+            CompensationStore(this).use { ledger ->
+                CompensationCostReport.calculate(jobsite.ge360Id,ledger.agreements(),ledger.accruals(),
+                    ledger.payments(),ledger.allocations(),financeStore.all())
+            }
+        }
+        compensation.onSuccess { report ->
+            body.addView(metricLine("Compensi maturati attribuiti",money(EconomicEngine.euroDouble(report.attributedCents))))
+            body.addView(metricLine("Pagamenti collegati a Spese del cantiere",money(EconomicEngine.euroDouble(report.verifiedCashCents))))
+            body.addView(methodText("Collegamenti da verificare: ${report.pendingLinks}. Compensi senza attribuzione aziendale: ${money(EconomicEngine.euroDouble(report.unallocatedCents))} (tutti i cantieri)."))
+        }.onFailure { body.addView(methodText("Riconciliazione Compensi non verificabile: controllare il registro.")) }
+        body.addView(methodText("Il margine sopra rimane una stima basata su ore e spese. Non sommare maturati e pagamenti: non esiste ancora una copertura ore-compensi certificata."))
         body.addView(sectionTitle("INDICATORI OPERATIVI", "Numeri utili per capire dove sta andando il margine."))
         body.addView(metricCard(data))
 

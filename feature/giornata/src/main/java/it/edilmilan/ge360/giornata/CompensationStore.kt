@@ -225,8 +225,12 @@ class CompensationStore(context: Context) :
             }
             if (event.kind == CompensationPaymentKind.REVERSAL) {
                 val original = recorded.single { it.ge360Id == event.reversesPaymentGe360Id }
-                require(original.financeRecordGe360Id.isNullOrBlank()) {
-                    "Pagamento collegato a Spese: riconciliazione contabile necessaria"
+                val reserved = it.edilmilan.ge360.spese.FinanceStore(appContext).use { finance ->
+                    finance.compensationGuards().any { it.paymentUuid == original.ge360Id } ||
+                        finance.getByGe360Id("ge360-compensi-payment:${original.ge360Id}") != null
+                }
+                require(original.financeRecordGe360Id.isNullOrBlank() && !reserved) {
+                    "Pagamento collegato o riservato a Spese: riconciliazione contabile necessaria"
                 }
             } else {
                 val reversed = recorded.mapNotNull { it.reversesPaymentGe360Id }.toSet()

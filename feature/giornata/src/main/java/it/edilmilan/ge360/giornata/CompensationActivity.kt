@@ -498,7 +498,7 @@ class CompensationActivity : AppCompatActivity() {
                     }
                     val job = jobsiteId?.takeIf { it.isNotBlank() }
                         ?.let { jobs.getByGe360Id(it) }
-                    val amount = BigDecimal(payment.amountCents).movePointLeft(2).toDouble()
+                    val amount = it.edilmilan.ge360.core.common.economy.EconomicEngine.euroDouble(payment.amountCents)
                     require(amount.isFinite() && amount > 0) { "Importo non rappresentabile in Spese" }
                     val expense = existing ?: FinanceRecord(
                         ge360Id = stableId,

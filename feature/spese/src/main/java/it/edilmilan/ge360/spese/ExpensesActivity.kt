@@ -517,7 +517,10 @@ class ExpensesActivity : BaseGeActivity() {
 
             views.card.setOnClickListener { showEditor(record) }
             views.card.setOnLongClickListener {
-                confirmDelete(record)
+                AlertDialog.Builder(this@ExpensesActivity).setTitle("Movimento")
+                    .setItems(arrayOf("Storico rettifiche","Elimina movimento")) { _, which ->
+                        if (which == 0) showAuditHistory(record) else confirmDelete(record)
+                    }.show()
                 true
             }
         }
@@ -759,6 +762,21 @@ class ExpensesActivity : BaseGeActivity() {
             }
         }
         dialog.show()
+    }
+
+    private fun showAuditHistory(record: FinanceRecord) {
+        geLoad({ store.auditHistory(record.ge360Id) }) { outcome ->
+            outcome.onSuccess { rows ->
+                val content = rows.joinToString("\n\n") { event ->
+                    val before = event.before.takeIf { it.isNotBlank() }?.let { org.json.JSONObject(it).optDouble("amount") }
+                    val after = event.after.takeIf { it.isNotBlank() }?.let { org.json.JSONObject(it).optDouble("amount") }
+                    "${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(event.createdAt))} · ${event.type}\n" +
+                        "${before?.let { euro(it) } ?: "—"} → ${after?.let { euro(it) } ?: "—"}\n${event.reason}"
+                }.ifBlank { "Nessuna rettifica registrata dal nuovo sistema." }
+                AlertDialog.Builder(this).setTitle("Storico movimento").setMessage(content)
+                    .setPositiveButton("Chiudi",null).show()
+            }.onFailure { toast("Storico non disponibile") }
+        }
     }
 
     private fun confirmDelete(record: FinanceRecord) {
