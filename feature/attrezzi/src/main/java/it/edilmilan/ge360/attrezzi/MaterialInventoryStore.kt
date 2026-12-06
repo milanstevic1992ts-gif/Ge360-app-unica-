@@ -162,7 +162,69 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
         db.execSQL("CREATE UNIQUE INDEX idx_material_reversal ON material_movements(reverses_id) WHERE reverses_id<>''")
         db.execSQL("CREATE TABLE inventory_provenance(id INTEGER PRIMARY KEY CHECK(id=1), complete INTEGER NOT NULL CHECK(complete IN (0,1)))")
         db.execSQL("INSERT INTO inventory_provenance VALUES(1,${if (complete) 1 else 0})")
+        db.execSQL("""CREATE TABLE inventory_expense_links(
+            uuid TEXT PRIMARY KEY NOT NULL, movement_id TEXT NOT NULL, expense_id TEXT NOT NULL,
+            jobsite_id TEXT NOT NULL, expense_cents INTEGER NOT NULL CHECK(expense_cents>0),
+            expense_date TEXT NOT NULL, cents INTEGER NOT NULL CHECK(cents>0),
+            created_at INTEGER NOT NULL, reason TEXT NOT NULL,
+            voided_at INTEGER NOT NULL DEFAULT 0, void_reason TEXT NOT NULL DEFAULT '')""")
+        db.execSQL("CREATE INDEX idx_inventory_expense ON inventory_expense_links(expense_id)")
+        db.execSQL("CREATE INDEX idx_inventory_link_movement ON inventory_expense_links(movement_id)")
     }
+
+    fun expenseLinks(): List<InventoryExpenseReconciliation.Link> {
+        val out = mutableListOf<InventoryExpenseReconciliation.Link>()
+        readableDatabase.query("inventory_expense_links",null,null,null,null,null,"created_at, uuid").use { c ->
+            while(c.moveToNext()) out += InventoryExpenseReconciliation.Link(c.getString(0),c.getString(1),
+                InventoryExpenseReconciliation.Expense(c.getString(2),c.getString(3),c.getLong(4),c.getString(5)),
+                c.getLong(6),c.getLong(7),c.getString(8),c.getLong(9),c.getString(10))
+        }
+        return out
+    }
+
+    private fun insertExpenseLink(db: SQLiteDatabase, link: InventoryExpenseReconciliation.Link) {
+        db.insertOrThrow("inventory_expense_links",null,ContentValues().apply {
+            put("uuid",link.id); put("movement_id",link.movementId); put("expense_id",link.expense.id)
+            put("jobsite_id",link.expense.job); put("expense_cents",link.expense.cents); put("expense_date",link.expense.date)
+            put("cents",link.cents); put("created_at",link.createdAt); put("reason",link.reason)
+            put("voided_at",link.voidedAt); put("void_reason",link.voidReason)
+        })
+    }
+
+    private fun consumptionFact(movementId: String): InventoryExpenseReconciliation.Consumption {
+        val row = findMovementByGe360(movementId) ?: error("Consumo non disponibile")
+        require(row.type == MaterialStockMovement.TYPE_CONSUME && row.quantity < 0 && row.valueCents > 0 &&
+            findMovementByGe360(InventoryMovementPolicy.reversalMovementId(movementId)) == null) {
+            "Consumo non valorizzato o stornato"
+        }
+        return InventoryExpenseReconciliation.Consumption(row.ge360Id,row.jobsiteId,row.valueCents)
+    }
+
+    fun reconcileExpense(link: InventoryExpenseReconciliation.Link) = writableDatabase.atomicWrite {
+        InventoryExpenseReconciliation.validate(link,consumptionFact(link.movementId),expenseLinks())
+        insertExpenseLink(writableDatabase,link)
+    }
+
+    fun voidExpenseLink(id: String, reason: String) = writableDatabase.atomicWrite {
+        require(reason.trim().length >= 8)
+        val old = expenseLinks().single { it.id == id && it.active }
+        requireSingleUpdate(writableDatabase.update("inventory_expense_links",ContentValues().apply {
+            put("voided_at",maxOf(System.currentTimeMillis(),old.createdAt)); put("void_reason",reason.trim())
+        },"uuid=? AND voided_at=0",arrayOf(id)))
+    }
+
+    private fun linkJson(x: InventoryExpenseReconciliation.Link) = JSONObject()
+        .put("uuid",x.id).put("movementId",x.movementId).put("expenseId",x.expense.id)
+        .put("jobsiteId",x.expense.job).put("expenseCents",x.expense.cents).put("expenseDate",x.expense.date)
+        .put("cents",x.cents).put("createdAt",x.createdAt).put("reason",x.reason)
+        .put("voidedAt",x.voidedAt).put("voidReason",x.voidReason)
+
+    private fun linkFromJson(x: JSONObject) = InventoryExpenseReconciliation.Link(
+        x.getString("uuid"),x.getString("movementId"),
+        InventoryExpenseReconciliation.Expense(x.getString("expenseId"),x.getString("jobsiteId"),
+            x.getLong("expenseCents"),x.getString("expenseDate")),
+        x.getLong("cents"),x.getLong("createdAt"),x.getString("reason"),
+        x.optLong("voidedAt",0),x.optString("voidReason"))
 
     private fun setCompleteness(db: SQLiteDatabase, complete: Boolean) {
         requireSingleUpdate(db.update("inventory_provenance",ContentValues().apply {
@@ -355,6 +417,9 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
                 previous.requestId == requestId && previous.reversesId == reversal?.ge360Id.orEmpty()) {
                 "Operazione già registrata con dati differenti"
             }
+            require(requestId.isBlank() || findMovementByGe360(InventoryMovementPolicy.reversalMovementId(previous.ge360Id)) == null) {
+                "Prelievo già stornato: occorre una nuova richiesta"
+            }
             return previous
         }
         val newStock = InventoryMovementPolicy.stockAfter(current.stockQty,signed)
@@ -362,8 +427,7 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
         // Incoming corrections without an explicit rate use the current rate.
         val rate = reversal?.unitCost ?: if (signed < 0) current.avgUnitCost
             else if (unitCost > 0) unitCost else current.avgUnitCost
-        val value = reversal?.valueCents?.takeIf { it >= 0 }
-            ?: InventoryMovementPolicy.valueCents(signed,rate)
+        val value = reversal?.valueCents ?: if (rate > 0) InventoryMovementPolicy.valueCents(signed,rate) else -1L
         val now = maxOf(System.currentTimeMillis(),current.updatedAt+1)
         val movement = MaterialStockMovement(ge360Id=id,materialGe360Id=current.ge360Id,
             materialName=current.name,type=type,quantity=signed,unit=current.unit,unitCost=rate,
@@ -386,6 +450,9 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
         val original = findMovementByGe360(id) ?: error("Consumo non disponibile")
         require(original.type == MaterialStockMovement.TYPE_CONSUME && original.quantity < 0 &&
             original.valueCents >= 0 && original.reversesId.isBlank()) { "Consumo storico non valorizzato o non stornabile" }
+        require(expenseLinks().none { it.active && it.movementId == id }) {
+            "Annulla prima la riconciliazione con Spese"
+        }
         val material = findByGe360(original.materialGe360Id) ?: error("Materiale assente")
         recordMovementLocked(material,MaterialStockMovement.TYPE_RETURN,-original.quantity,original.unitCost,
             original.jobsiteId,original.jobsiteCode,original.jobsiteTitle,reason,"",original)
@@ -463,6 +530,7 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
             .put("completeMovementHistory", hasCompleteMovementHistory())
             .put("materials", JSONArray().apply { allMaterials().forEach { put(materialToJson(it)) } })
             .put("movements", JSONArray().apply { allMovementHistory().forEach { put(movementToJson(it)) } })
+            .put("expenseLinks",JSONArray().apply { expenseLinks().forEach { put(linkJson(it)) } })
         root.toString(2)
     }
 
@@ -502,6 +570,7 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
             val hadCompleteHistory = hasCompleteMovementHistory()
             val existingMaterials = allMaterials().map { it.ge360Id }.toSet()
             if (replaceAll) {
+                db.delete("inventory_expense_links",null,null)
                 db.delete("material_movements", null, null)
                 db.delete("materials", null, null)
             }
@@ -555,6 +624,12 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
             val byId = rows.associateBy { it.ge360Id }
             rows.forEach { row ->
                 require(row.valueCents >= -1L)
+                if (row.valueCents >= 0) {
+                    require(row.valueCents == InventoryMovementPolicy.valueCents(row.quantity,row.unitCost) &&
+                        ((row.quantity < 0) == (row.type in listOf(MaterialStockMovement.TYPE_CONSUME,MaterialStockMovement.TYPE_ADJUST_MINUS)))) {
+                        "Valore o segno movimento non coerente"
+                    }
+                }
                 if (row.requestId.isNotBlank()) require(row.type == MaterialStockMovement.TYPE_CONSUME &&
                     row.ge360Id == InventoryMovementPolicy.requestMovementId(row.requestId))
                 if (row.reversesId.isNotBlank()) {
@@ -565,6 +640,22 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
                         row.valueCents == original.valueCents && original.valueCents >= 0 &&
                         row.unitCost == original.unitCost && row.ge360Id == InventoryMovementPolicy.reversalMovementId(original.ge360Id))
                 }
+            }
+            val incomingLinks = root.optJSONArray("expenseLinks")
+            if (incomingLinks != null) {
+                for (i in 0 until incomingLinks.length()) {
+                    val link = linkFromJson(incomingLinks.getJSONObject(i))
+                    val old = expenseLinks().singleOrNull { it.id == link.id }
+                    require(byId[link.movementId]?.let { it.type == MaterialStockMovement.TYPE_CONSUME &&
+                        it.jobsiteId == link.expense.job && it.valueCents >= link.cents } == true)
+                    if (old != null) require(old == link) { "Riconciliazione Spese divergente" }
+                    else insertExpenseLink(db,link)
+                }
+            }
+            val acceptedLinks = mutableListOf<InventoryExpenseReconciliation.Link>()
+            expenseLinks().filter { it.active }.forEach { link ->
+                InventoryExpenseReconciliation.validate(link,consumptionFact(link.movementId),acceptedLinks)
+                acceptedLinks += link
             }
             val complete = (if(replaceAll) sourceHistoryComplete else hadCompleteHistory && sourceHistoryComplete) &&
                 runCatching { balancesAgree(db) }.getOrDefault(false)
