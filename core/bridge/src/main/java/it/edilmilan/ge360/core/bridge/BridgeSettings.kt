@@ -31,10 +31,10 @@ class SecureBridgeSettings(private val context: Context) {
         val baseUrl = if (service == BridgeService.JARVIS) {
             if (storedUrl.isBlank()) DEFAULT_GE360_SERVER_URL
             else runCatching { normalizeServerUrl(storedUrl) }.getOrDefault("")
-        } else storedUrl
+        } else if (storedUrl.isBlank()) "" else runCatching { normalizeBaseUrl(storedUrl) }.getOrDefault("")
         return BridgeServiceConfig(
             baseUrl = baseUrl,
-            token = if (baseUrl.isBlank()) "" else decrypt(prefs.getString("${service.key}_token", "").orEmpty()),
+            token = if (baseUrl.isBlank()) "" else decrypt(prefs.getString("${service.key}_token", "").orEmpty(),service,baseUrl),
             allowInsecureHttp = prefs.getBoolean("${service.key}_allow_http", false) &&
                 baseUrl.startsWith("http://", ignoreCase = true)
         )
@@ -44,9 +44,13 @@ class SecureBridgeSettings(private val context: Context) {
         val normalized = if (service == BridgeService.JARVIS) normalizeServerUrl(baseUrl) else normalizeBaseUrl(baseUrl)
         require(BridgeRequestPolicy.validSecret(token.trim())) { "Credenziale Bridge non valida" }
         require(token.isBlank() || normalized.startsWith("https://",true)) { "Il token richiede HTTPS" }
+        val old = runCatching { get(service) }.getOrNull()
+        require(old == null || old.baseUrl == normalized || old.token.isBlank() || token.trim() != old.token) {
+            "Server cambiato: non riutilizzare il token precedente"
+        }
         check(prefs.edit()
             .putString("${service.key}_url", normalized)
-            .putString("${service.key}_token", encrypt(token.trim()))
+            .putString("${service.key}_token", encrypt(token.trim(),service,normalized))
             .putBoolean("${service.key}_allow_http", allowInsecureHttp && normalized.startsWith("http://", true))
             .commit()) { "Configurazione Bridge non salvata" }
     }
@@ -101,25 +105,36 @@ class SecureBridgeSettings(private val context: Context) {
         return normalizeBaseUrl(candidate)
     }
 
-    private fun encrypt(value: String): String {
+    private fun aad(service: BridgeService, endpoint: String) =
+        "ge360-bridge-v2|${service.key}|$endpoint".toByteArray(Charsets.UTF_8)
+
+    private fun encrypt(value: String, service: BridgeService, endpoint: String): String {
         if (value.isBlank()) return ""
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-        val payload = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-        return Base64.encodeToString(payload, Base64.NO_WRAP)
+        cipher.updateAAD(aad(service,endpoint))
+        val plain = value.toByteArray(Charsets.UTF_8)
+        return try {
+            "v2:" + Base64.encodeToString(cipher.iv + cipher.doFinal(plain),Base64.NO_WRAP)
+        } finally { plain.fill(0) }
     }
 
-    private fun decrypt(value: String): String {
+    private fun decrypt(value: String, service: BridgeService, endpoint: String): String {
         if (value.isBlank()) return ""
         require(value.length <= 8192) { "Credenziale Bridge non leggibile" }
         return try {
-            val payload = Base64.decode(value, Base64.NO_WRAP)
+            val modern = value.startsWith("v2:")
+            val payload = Base64.decode(if(modern) value.removePrefix("v2:") else value, Base64.NO_WRAP)
             require(payload.size > IV_BYTES)
             val iv = payload.copyOfRange(0, IV_BYTES)
             val encrypted = payload.copyOfRange(IV_BYTES, payload.size)
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
-            String(cipher.doFinal(encrypted), Charsets.UTF_8)
+            if (modern) cipher.updateAAD(aad(service,endpoint))
+            val plain = cipher.doFinal(encrypted)
+            try {
+                String(plain, Charsets.UTF_8).also { require(BridgeRequestPolicy.validSecret(it)) }
+            } finally { plain.fill(0) }
         } catch (_: Exception) {
             error("Credenziale Bridge non leggibile: riconfigura il servizio")
         }

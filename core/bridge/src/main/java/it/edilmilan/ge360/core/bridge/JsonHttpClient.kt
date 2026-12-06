@@ -53,7 +53,13 @@ class JsonHttpClient {
         require(config.configured) { "Servizio non configurato" }
         val cleanPath = if (path.startsWith('/')) path else "/$path"
         val verb = method.uppercase(java.util.Locale.ROOT)
-        BridgeRequestPolicy.validate(config.baseUrl,config.token,config.allowInsecureHttp,cleanPath,verb,extraHeaders)
+        val requestId = UUID.randomUUID().toString()
+        try {
+            BridgeRequestPolicy.validate(config.baseUrl,config.token,config.allowInsecureHttp,cleanPath,verb,extraHeaders)
+        } catch (_: Exception) {
+            BridgeSecurityAudit.event(requestId,"BLOCKED")
+            throw IllegalArgumentException("Richiesta Bridge bloccata: verifica HTTPS, token e parametri")
+        }
         require(timeoutMs in 1..120_000)
         require(body == null || verb !in setOf("GET","HEAD"))
         val encoded = body?.toString()?.toByteArray(Charsets.UTF_8)
@@ -68,8 +74,9 @@ class JsonHttpClient {
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("X-GE360-Protocol", "2")
             setRequestProperty("X-GE360-Api-Version", "1")
-            setRequestProperty("X-GE360-Request-Id", UUID.randomUUID().toString())
-            if (config.token.isNotBlank()) setRequestProperty("Authorization", "Bearer ${config.token}")
+            useCaches = false
+            setRequestProperty("X-GE360-Request-Id", requestId)
+            if (!BridgeRequestPolicy.publicProbe(cleanPath,verb) && config.token.isNotBlank()) setRequestProperty("Authorization", "Bearer ${config.token}")
             extraHeaders.forEach { (name, value) ->
                 require(HEADER_NAME.matches(name)) { "Nome header HTTP non valido" }
                 require(!value.contains('\r') && !value.contains('\n')) { "Valore header HTTP non valido" }
@@ -84,13 +91,20 @@ class JsonHttpClient {
         try {
             if (encoded != null) connection.outputStream.use { it.write(encoded) }
             val code = connection.responseCode
+            BridgeSecurityAudit.event(requestId,"HTTP_$code")
             if (code !in 200..299) {
                 connection.errorStream?.close()
                 throw BridgeHttpException(code, "")
             }
             val text = connection.inputStream?.let { readCapped(it) }.orEmpty()
             return BridgeHttpResponse(code, text)
+        } catch (e: BridgeHttpException) {
+            throw e
+        } catch (_: Exception) {
+            BridgeSecurityAudit.event(requestId,"TRANSPORT_UNCERTAIN")
+            throw IOException("Comunicazione Bridge non confermata")
         } finally {
+            encoded?.fill(0)
             connection.disconnect()
         }
     }

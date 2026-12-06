@@ -16,8 +16,10 @@ import javax.crypto.spec.GCMParameterSpec
 
 data class TrainerDeviceConfig(
     val deviceId: String,
-    val trainerToken: String = ""
+    val trainerToken: String = "",
+    val boundEndpoint: String = ""
 ) {
+    override fun toString(): String = "TrainerDeviceConfig(paired=$paired)"
     val paired: Boolean get() = deviceId.isNotBlank() && trainerToken.isNotBlank()
 }
 
@@ -64,7 +66,8 @@ class SecureTrainerDeviceSettings(context: Context) {
 
     fun get(): TrainerDeviceConfig = TrainerDeviceConfig(
         deviceId = deviceId(),
-        trainerToken = decrypt(prefs.getString(KEY_TOKEN, "").orEmpty())
+        trainerToken = decrypt(prefs.getString(KEY_TOKEN, "").orEmpty()),
+        boundEndpoint = prefs.getString("bound_endpoint","").orEmpty()
     )
 
     fun deviceId(): String {
@@ -75,7 +78,7 @@ class SecureTrainerDeviceSettings(context: Context) {
         }.getOrDefault("")
         val generated = TrainerDeviceIdentity.derive(appContext.packageName, androidId)
             ?: TrainerDeviceIdentity.fallback()
-        prefs.edit().putString(KEY_DEVICE_ID, generated).apply()
+        check(prefs.edit().putString(KEY_DEVICE_ID, generated).commit())
         return generated
     }
 
@@ -93,11 +96,14 @@ class SecureTrainerDeviceSettings(context: Context) {
         require(TrainerDeviceIdentity.validTrainerToken(clean)) {
             "Credenziale Trainer non valida"
         }
-        prefs.edit().putString(KEY_TOKEN, encrypt(clean)).apply()
+        val server = SecureBridgeSettings(appContext).get(BridgeService.JARVIS)
+        require(server.baseUrl.startsWith("https://",true) && server.token.isNotBlank()) { "Configura prima Jarvis HTTPS con token" }
+        check(prefs.edit().putString(KEY_TOKEN, encrypt(clean))
+            .putString("bound_endpoint",server.baseUrl).commit()) { "Credenziale Trainer non salvata" }
     }
 
     fun clearTrainerToken() {
-        prefs.edit().remove(KEY_TOKEN).apply()
+        check(prefs.edit().remove(KEY_TOKEN).remove("bound_endpoint").commit()) { "Credenziale Trainer non rimossa" }
     }
 
     private fun encrypt(value: String): String {
