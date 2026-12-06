@@ -517,7 +517,10 @@ class ExpensesActivity : BaseGeActivity() {
 
             views.card.setOnClickListener { showEditor(record) }
             views.card.setOnLongClickListener {
-                confirmDelete(record)
+                AlertDialog.Builder(this@ExpensesActivity).setTitle("Movimento")
+                    .setItems(arrayOf("Storico rettifiche","Elimina movimento")) { _, which ->
+                        if (which == 0) showAuditHistory(record) else confirmDelete(record)
+                    }.show()
                 true
             }
         }
@@ -712,7 +715,8 @@ class ExpensesActivity : BaseGeActivity() {
                     record.jobsiteTitle = ""
                 }
 
-                geLoad({ store.save(record) }) { outcome ->
+                fun saveConfirmed(reason: String? = null) {
+                geLoad({ store.save(record, reason) }) { outcome ->
                     outcome.onSuccess {
                         dialog.dismiss()
                         reload()
@@ -733,12 +737,46 @@ class ExpensesActivity : BaseGeActivity() {
                             }
                         }
                     }.onFailure {
-                        toast("Salvataggio non riuscito: ${it.message}")
+                        if (it is PossibleDuplicateExpense) {
+                            val reasonInput = android.widget.EditText(this@ExpensesActivity).apply {
+                                hint = "Motivo: pagamento distinto, riferimento..."
+                            }
+                            val confirm = AlertDialog.Builder(this@ExpensesActivity)
+                                .setTitle("Possibile duplicato")
+                                .setMessage("${it.count} movimenti simili. Non confermare se rappresentano la stessa operazione.")
+                                .setView(reasonInput).setNegativeButton("Annulla", null)
+                                .setPositiveButton("Registra distinto", null).create()
+                            confirm.setOnShowListener {
+                                confirm.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                                    val why = reasonInput.text.toString().trim()
+                                    if (why.length < 8) reasonInput.error = "Motivazione di almeno 8 caratteri"
+                                    else { confirm.dismiss(); saveConfirmed(why) }
+                                }
+                            }
+                            confirm.show()
+                        } else toast("Salvataggio non riuscito: ${it.message}")
                     }
                 }
+                }
+                saveConfirmed()
             }
         }
         dialog.show()
+    }
+
+    private fun showAuditHistory(record: FinanceRecord? = null) {
+        geLoad({ store.auditHistory(record?.ge360Id) }) { outcome ->
+            outcome.onSuccess { rows ->
+                val content = rows.joinToString("\n\n") { event ->
+                    val before = event.before.takeIf { it.isNotBlank() }?.let { org.json.JSONObject(it).optDouble("amount") }
+                    val after = event.after.takeIf { it.isNotBlank() }?.let { org.json.JSONObject(it).optDouble("amount") }
+                    "${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(event.createdAt))} · ${event.type} · ${event.financeUuid.takeLast(12)}\n" +
+                        "${before?.let { euro(it) } ?: "—"} → ${after?.let { euro(it) } ?: "—"}\n${event.reason}"
+                }.ifBlank { "Nessuna rettifica registrata dal nuovo sistema." }
+                AlertDialog.Builder(this).setTitle("Storico movimento").setMessage(content)
+                    .setPositiveButton("Chiudi",null).show()
+            }.onFailure { toast("Storico non disponibile") }
+        }
     }
 
     private fun confirmDelete(record: FinanceRecord) {
@@ -828,7 +866,8 @@ class ExpensesActivity : BaseGeActivity() {
             "Importa e sostituisci",
             "Esporta CSV",
             "Riprova sincronizzazione Firefly",
-            "Forza anche i movimenti da verificare"
+            "Forza anche i movimenti da verificare",
+            "Storico rettifiche (anche eliminati)"
         )
         AlertDialog.Builder(this)
             .setTitle("Dati Spese")
@@ -862,6 +901,7 @@ class ExpensesActivity : BaseGeActivity() {
 
                     4 -> retryFirefly(includeUncertain = false)
                     5 -> confirmForceUncertain()
+                    6 -> showAuditHistory()
                 }
             }
             .show()

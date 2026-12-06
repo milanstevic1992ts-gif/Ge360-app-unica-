@@ -167,8 +167,15 @@ class CompensationActivity : AppCompatActivity() {
         val rows = ledger.accruals()
         val invoices = ledger.invoices().groupBy { it.accrualGe360Id }
         val payEvents = ledger.payments()
+        val allocationRows = ledger.allocations().groupBy { it.accrualId }
+        val historicalAllocations = ledger.allocationHistory().groupBy { it.accrualId }
+        val allocationReversals = ledger.allocationReversals().associateBy { it.allocationId }
+        val sitesById = jobs.list().associateBy { it.ge360Id }
         val movements = finance.all().associateBy { it.ge360Id }
+        val guards = finance.compensationGuards()
         val usedFinance = payEvents.mapNotNull { it.financeRecordGe360Id?.takeIf(String::isNotBlank) }.toSet()
+        val linkedPayments = payEvents.associateBy { it.ge360Id }
+        val unresolvedGuards = guards.count { linkedPayments[it.paymentUuid]?.financeRecordGe360Id != it.financeUuid }
         val confirmed = rows.filter { it.status == CompensationAccrualStatus.CONFIRMED }
         val remaining = confirmed.sumOf { ledger.balance(it).remainingCents }
         body.addView(text("REGISTRO COMPENSI", 21f, true))
@@ -181,6 +188,7 @@ class CompensationActivity : AppCompatActivity() {
                 "Le registrazioni in questa schermata non eseguono bonifici e non creano Spese.",
             12f, false
         ))
+        if (unresolvedGuards > 0) body.addView(text("$unresolvedGuards collegamenti Spese riservati ma non completati: riprova il collegamento allo stesso pagamento.",13f,true))
         body.addView(action("+ NUOVO COMPENSO") { newCompensation() })
         if (rows.isEmpty()) {
             body.addView(text("Nessun compenso nel nuovo registro. Premi Nuovo compenso.", 13f, false))
@@ -196,7 +204,34 @@ class CompensationActivity : AppCompatActivity() {
             }
             card.addView(text("$person · $label", 17f, true))
             card.addView(text("${row.periodStart} · ${row.description.ifBlank { "Prestazione" }}", 12f, false))
-            card.addView(text("Maturato confermato: ${money(row.amountCents)}", 14f, true))
+            card.addView(text("Maturato: ${money(row.amountCents)}", 14f, true))
+            val allocated = allocationRows[row.ge360Id].orEmpty()
+            val residualAllocation = it.edilmilan.ge360.core.common.economy.ExpenseControlPolicy
+                .remainingAllocation(row.amountCents, allocated.map { it.cents })
+            historicalAllocations[row.ge360Id].orEmpty().forEach { part ->
+                val reversal = allocationReversals[part.uuid]
+                card.addView(text("Ripartizione · ${sitesById[part.jobsiteId]?.displayTitle() ?: "Cantiere non disponibile"} · ${money(part.cents)}" +
+                    if (reversal != null) " · STORNATA: ${reversal.reason}" else " · ${part.reason}",12f,false))
+                if (reversal == null) card.addView(action("STORNA RIPARTIZIONE") {
+                    val why = edit("Motivo dello storno")
+                    val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Storna ripartizione")
+                        .setMessage("La quota originale resta nello storico. Nessun movimento di cassa viene modificato.")
+                        .setView(why).setNegativeButton("Annulla",null).setPositiveButton("Storna",null).create()
+                    dialog.setOnShowListener {
+                        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                            runCatching { ledger.reverseAllocation(part.uuid,why.text.toString()) }
+                                .onSuccess { dialog.dismiss(); refresh() }.onFailure { toast(it.message ?: "Storno non riuscito") }
+                        }
+                    }
+                    dialog.show()
+                })
+            }
+            if (row.status == CompensationAccrualStatus.CONFIRMED) {
+                card.addView(text("Non ripartito esplicitamente: ${money(residualAllocation)}",12f,false))
+                if (residualAllocation > 0) card.addView(action("RIPARTISCI COSTO") {
+                    allocateCost(row, agreement?.jobsiteGe360Id, residualAllocation)
+                })
+            }
             val attached = invoices[row.ge360Id].orEmpty()
             card.addView(text(
                 if (attached.isEmpty()) "Nessuna fattura allegata" else "${attached.size} fatture collegate",
@@ -245,6 +280,14 @@ class CompensationActivity : AppCompatActivity() {
                             else "ATTENZIONE: movimento Spese assente o difforme; riconciliazione da verificare",
                             12f, verified
                         ))
+                        if (verified && guards.none { it.financeUuid == linkedId && it.paymentUuid == payment.ge360Id }) {
+                            card.addView(action("VERIFICA E PROTEGGI COLLEGAMENTO") {
+                                runCatching {
+                                    val current = finance.getByGe360Id(linkedId) ?: error("Spesa non disponibile")
+                                    ledger.linkFinanceRecord(payment.ge360Id,current)
+                                }.onSuccess { refresh() }.onFailure { toast(it.message ?: "Protezione non salvata") }
+                            })
+                        }
                     } else {
                         card.addView(text("Non collegato a Spese", 12f, false))
                         val candidates = CompensationFinanceReconciliation.matching(
@@ -268,6 +311,32 @@ class CompensationActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
             body.addView(card, box)
         }
+    }
+
+    private fun allocateCost(row: CompensationAccrualV1, fixedJob: String?, remaining: Long) {
+        val sites = jobs.list().filter { fixedJob.isNullOrBlank() || it.ge360Id == fixedJob }
+        if (sites.isEmpty()) { toast("Nessun cantiere disponibile"); return }
+        val picker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@CompensationActivity, android.R.layout.simple_spinner_dropdown_item,
+                sites.map { it.displayTitle() })
+        }
+        val amount = edit("Quota in euro",true).apply { setText(BigDecimal.valueOf(remaining,2).toPlainString()) }
+        val reason = edit("Motivo della ripartizione")
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(picker); addView(amount); addView(reason) }
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Attribuisci costo maturato")
+            .setMessage("La quota non crea pagamenti né nuove spese. Le ripartizioni sono storiche e non sovrascrivibili.")
+            .setView(form).setNegativeButton("Annulla",null).setPositiveButton("Salva",null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                runCatching {
+                    val site = sites[picker.selectedItemPosition]
+                    require(jobs.getByGe360Id(site.ge360Id) != null)
+                    ledger.allocate(CompensationStore.Allocation(UUID.randomUUID().toString(),row.ge360Id,
+                        site.ge360Id,parseMoney(amount.text.toString()),System.currentTimeMillis(),reason.text.toString().trim()))
+                }.onSuccess { dialog.dismiss(); refresh() }.onFailure { toast(it.message ?: "Ripartizione non valida") }
+            }
+        }
+        dialog.show()
     }
 
     private fun newCompensation() {
@@ -433,10 +502,20 @@ class CompensationActivity : AppCompatActivity() {
             dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 runCatching {
                     val stableId = "ge360-compensi-payment:${payment.ge360Id}"
+                    val currentPayment = ledger.payments().single { it.ge360Id == payment.ge360Id }
+                    require(currentPayment == payment && ledger.payments().none { it.reversesPaymentGe360Id == payment.ge360Id }) {
+                        "Pagamento cambiato o stornato: aggiorna la schermata"
+                    }
                     val existing = finance.getByGe360Id(stableId)
+                    if (existing == null) {
+                        val used = ledger.payments().mapNotNull { it.financeRecordGe360Id }.toSet()
+                        require(CompensationFinanceReconciliation.matching(payment,jobsiteId,finance.all(),used).isEmpty()) {
+                            "Esiste una possibile uscita: verifica il collegamento prima di crearne un'altra"
+                        }
+                    }
                     val job = jobsiteId?.takeIf { it.isNotBlank() }
                         ?.let { jobs.getByGe360Id(it) }
-                    val amount = BigDecimal(payment.amountCents).movePointLeft(2).toDouble()
+                    val amount = it.edilmilan.ge360.core.common.economy.EconomicEngine.euroDouble(payment.amountCents)
                     require(amount.isFinite() && amount > 0) { "Importo non rappresentabile in Spese" }
                     val expense = existing ?: FinanceRecord(
                         ge360Id = stableId,

@@ -426,7 +426,7 @@ class BackupCoordinator(private val context: Context) {
             else warnings += "Backup precedente al modulo Note e Agenda: eventuali dati locali conservati."
 
             counts["Messaggi"] = messages.importJson(archive.readText(file, "modules/messaggi.json"), replaceAll)
-            counts["Spese"] = finances.importJson(archive.readText(file, "modules/spese.json"), replaceAll)
+            counts["Spese"] = finances.importJson(archive.readText(file, "modules/spese.json"), replaceAll, allowArchiveReplacement = true)
 
             val estimatesJson = remapEstimateClientIds(archive.readText(file, "modules/preventivi.json"), clientIds)
             // Metadata of agreements is imported first; every file must then be
