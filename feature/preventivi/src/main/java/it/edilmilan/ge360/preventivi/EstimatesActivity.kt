@@ -8,7 +8,6 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
-import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.view.KeyEvent
 import android.view.Window
@@ -30,13 +29,25 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDialog
-import com.google.android.material.color.MaterialColors
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
+import it.edilmilan.ge360.core.common.ui.Ge360Brand
+import it.edilmilan.ge360.core.common.ui.GeSpace
+import it.edilmilan.ge360.core.common.ui.GeTouch
+import it.edilmilan.ge360.core.common.ui.GeType
+import it.edilmilan.ge360.core.common.ui.geScreen
+import it.edilmilan.ge360.core.common.ui.geCompactHeader
+import it.edilmilan.ge360.core.common.ui.geSignatureText
+import it.edilmilan.ge360.core.common.ui.geWorkRow
+import it.edilmilan.ge360.core.common.ui.geInput
+import it.edilmilan.ge360.core.common.ui.gePrimaryButton
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.applyGe360Card
+import it.edilmilan.ge360.core.common.ui.geSearchInput
 import it.edilmilan.ge360.core.common.economy.EconomicEngine
 import it.edilmilan.ge360.giornata.DailyStore
 import it.edilmilan.ge360.spese.FinanceStore
@@ -938,7 +949,7 @@ class EstimatesActivity : AppCompatActivity() {
             updateQuickSummary(r, subtitle, total)
             itemAdapter.notifyDataSetChanged()
         }
-        val footer = MaterialCardView(this).apply { radius = dp(18).toFloat() }
+        val footer = MaterialCardView(this).apply { applyGe360Card() }
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(8))
@@ -990,12 +1001,7 @@ class EstimatesActivity : AppCompatActivity() {
         showQuickPage(dialog, ::confirmClose)
     }
 
-    private fun quickPage() = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(16), dp(10), dp(16), dp(10))
-        isFocusableInTouchMode = true
-        setBackgroundColor(MaterialColors.getColor(this, android.R.attr.colorBackground, Color.BLACK))
-    }
+    private fun quickPage() = geScreen().apply { isFocusableInTouchMode = true }
 
     private fun quickPageDialog(root: View) = AppCompatDialog(this).apply {
         supportRequestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -1010,45 +1016,24 @@ class EstimatesActivity : AppCompatActivity() {
         }
         dialog.show()
         dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(MaterialColors.getColor(this@EstimatesActivity,
-                android.R.attr.colorBackground, Color.BLACK)))
+            setBackgroundDrawable(ColorDrawable(Ge360Brand.Background))
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         }
     }
 
-    private fun quickText(value: String, size: Int, bold: Boolean = false) = TextView(this).apply {
-        text = value
-        textSize = size.toFloat()
-        if (bold) setTypeface(typeface, Typeface.BOLD)
-    }
+    private fun quickText(value: String, size: Int, bold: Boolean = false) =
+        geSignatureText(value, size.toFloat(), bold)
 
     private fun quickButton(value: String, secondary: Boolean = false, action: () -> Unit): MaterialButton =
-        (if (secondary) MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-            else MaterialButton(this)).apply {
-            text = value
-            textSize = 14f
-            isAllCaps = false
-            minimumHeight = dp(48)
-            setOnClickListener { action() }
+        (if (secondary) geSecondaryButton(value, action) else gePrimaryButton(value, action)).apply {
+            textSize = GeType.BODY
+            minimumHeight = dp(GeTouch.MINIMUM)
         }
 
     private fun quickHeader(title: String, subtitle: String, closeLabel: String, close: () -> Unit): View =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(LinearLayout(this@EstimatesActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(quickText(title, 23, true))
-                if (subtitle.isNotBlank()) addView(quickText(subtitle, 13).apply {
-                    maxLines = 2
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                })
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(quickButton(closeLabel, secondary = true, action = close),
-                LinearLayout.LayoutParams(-2, -2))
-        }
+        geCompactHeader(title, subtitle, closeLabel, close)
 
     private fun updateQuickSummary(r: EstimateRecord, subtitle: TextView, totalView: TextView) {
         val calculated = recalculateEstimate(r)
@@ -1094,9 +1079,7 @@ class EstimatesActivity : AppCompatActivity() {
         val dialog = quickPageDialog(root)
         var added = 0
         root.addView(quickHeader("Lavorazioni", "Cerca nel listino e nel capitolato", "Chiudi") { dialog.dismiss() })
-        val query = EditText(this).apply {
-            hint = "Cerca pittura, stucco, piastrelle…"
-            isSingleLine = true
+        val query = geSearchInput("Cerca pittura, stucco, piastrelle…").apply {
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
             textSize = 17f
         }
@@ -1245,6 +1228,7 @@ class EstimatesActivity : AppCompatActivity() {
             }
         })
         root.addView(MaterialCardView(this).apply {
+            applyGe360Card()
             addView(preview.apply { textSize = 22f; setTypeface(typeface, Typeface.BOLD); setPadding(dp(12), dp(12), dp(12), dp(12)) })
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         if (!item.included || item.optional) root.addView(TextView(this).apply {
@@ -1913,13 +1897,12 @@ class EstimatesActivity : AppCompatActivity() {
         }
     }
 
-    private fun amountField(value: Double?, hintText: String, signed: Boolean = false) = EditText(this).apply {
-        hint = hintText
-        isSingleLine = true
+    private fun amountField(value: Double?, hintText: String, signed: Boolean = false) = geInput(
+        hint = hintText,
         inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or
-            if (signed) InputType.TYPE_NUMBER_FLAG_SIGNED else 0
-        if (value != null) setText(value.toString().replace('.', ','))
-    }
+            (if (signed) InputType.TYPE_NUMBER_FLAG_SIGNED else 0),
+        initial = value?.toString()?.replace('.', ',').orEmpty()
+    )
 
     private fun parseAmount(raw: String): Double {
         var s = raw.trim().replace("€", "").replace(" ", "")
@@ -2013,38 +1996,9 @@ class EstimatesActivity : AppCompatActivity() {
         }
     }
 
-    /** One card per line: name and calculation first, technical text only in the editor. */
     private fun quickWorkCard(name: String, detail: String, amount: String, actionLabel: String,
                               actionDescription: String, onAction: (() -> Unit)?): View =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(4), 0, dp(4))
-            addView(MaterialCardView(this@EstimatesActivity).apply {
-                radius = dp(14).toFloat()
-                addView(LinearLayout(this@EstimatesActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(12), dp(10), dp(8), dp(10))
-                    addView(LinearLayout(this@EstimatesActivity).apply {
-                        orientation = LinearLayout.VERTICAL
-                        addView(quickText(name, 16, true))
-                        addView(quickText(detail, 13))
-                        addView(quickText(amount, 17, true).apply { setPadding(0, dp(5), 0, 0) })
-                    }, LinearLayout.LayoutParams(0, -2, 1f))
-                    if (onAction != null) addView(quickButton(actionLabel, secondary = true, action = onAction).apply {
-                        contentDescription = actionDescription
-                        isFocusable = false
-                        minWidth = dp(48)
-                        minimumWidth = dp(48)
-                        setPadding(dp(8), 0, dp(8), 0)
-                    }, LinearLayout.LayoutParams(dp(52), -2))
-                    else addView(quickText(actionLabel, 23, true).apply {
-                        gravity = Gravity.CENTER
-                        contentDescription = actionDescription
-                    }, LinearLayout.LayoutParams(dp(44), -2))
-                })
-            }, LinearLayout.LayoutParams(-1, -2))
-        }
+        geWorkRow(name, detail, amount, actionLabel, actionDescription, onAction)
 
     private inner class ItemAdapter(private val rows: List<EstimateItem>,
                                     private val actions: (EstimateItem) -> Unit) : BaseAdapter() {

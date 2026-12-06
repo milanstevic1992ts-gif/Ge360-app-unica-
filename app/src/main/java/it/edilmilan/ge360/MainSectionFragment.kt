@@ -25,6 +25,10 @@ import it.edilmilan.ge360.cantieri.JobsitesActivity
 import it.edilmilan.ge360.clienti.ClientsActivity
 import it.edilmilan.ge360.core.common.Ge360Contracts
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
+import it.edilmilan.ge360.core.common.ui.geActionTile
+import it.edilmilan.ge360.core.common.ui.geResponsiveTiles
+import it.edilmilan.ge360.core.common.ui.geCompactHeader
+import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.applyGe360Card
 import it.edilmilan.ge360.core.common.ui.applyGe360Primary
 import it.edilmilan.ge360.core.common.ui.applyGe360Secondary
@@ -340,63 +344,14 @@ class MainSectionFragment : Fragment() {
     private data class Tool(val title: String, val subtitle: String, val target: Class<out Activity>)
 
     private fun toolGrid(vararg tools: Tool) {
-        tools.toList().chunked(2).forEach { pair ->
-            val row = LinearLayout(requireContext()).apply {
-                orientation = LinearLayout.HORIZONTAL
-                weightSum = 2f
-            }
-            pair.forEachIndexed { index, tool ->
-                row.addView(toolCard(tool), LinearLayout.LayoutParams(0, dp(116), 1f).apply {
-                    if (index == 0) marginEnd = dp(6) else marginStart = dp(6)
-                    bottomMargin = dp(12)
-                })
-            }
-            if (pair.size == 1) row.addView(View(requireContext()), LinearLayout.LayoutParams(0, 1, 1f))
-            content.addView(row)
-        }
-    }
-
-    private fun toolCard(tool: Tool): View = MaterialCardView(requireContext()).apply {
-        applyGe360Card(fill = Ge360Brand.Surface, stroke = Ge360Brand.Border, radiusDp = 18)
-        isClickable = true
-        isFocusable = true
-        setOnClickListener { open(tool.target) }
-        addView(LinearLayout(requireContext()).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            addView(TextView(requireContext()).apply {
-                text = tool.title
-                textSize = 15f
-                setTypeface(typeface, Typeface.BOLD)
-                setTextColor(Ge360Brand.ForestDark)
-            })
-            addView(TextView(requireContext()).apply {
-                text = tool.subtitle
-                textSize = 11f
-                setTextColor(Ge360Brand.TextSecondary)
-                setPadding(0, dp(4), 0, 0)
-                maxLines = 2
-            })
-        })
+        val context = requireContext()
+        content.addView(context.geResponsiveTiles(tools.map { tool ->
+            context.geActionTile(tool.title, tool.subtitle) { open(tool.target) }
+        }))
     }
 
     private fun title(main: String, subtitle: String) {
-        content.addView(requireContext().ge360Eyebrow("EDIL MILAN STEVIC"))
-        content.addView(TextView(requireContext()).apply {
-            text = main
-            textSize = 29f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Ge360Brand.ForestDark)
-            setPadding(0, dp(3), 0, 0)
-        })
-        content.addView(requireContext().ge360AccentLine(46))
-        content.addView(TextView(requireContext()).apply {
-            text = subtitle
-            textSize = 13f
-            setTextColor(Ge360Brand.TextSecondary)
-            setPadding(0, dp(3), 0, dp(15))
-        })
+        content.addView(requireContext().geCompactHeader(main, subtitle))
     }
 
     private fun primaryButton(label: String, action: () -> Unit) {
@@ -418,7 +373,7 @@ class MainSectionFragment : Fragment() {
     private fun metricRow(vararg cells: Triple<String, String, Int>) {
         val row = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
         cells.forEachIndexed { index, cell ->
-            row.addView(metricCard(cell.first, cell.second, cell.third), LinearLayout.LayoutParams(0, dp(96), 1f).apply {
+            row.addView(metricCard(cell.first, cell.second, cell.third), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 if (index > 0) marginStart = dp(6)
                 if (index < cells.lastIndex) marginEnd = dp(6)
             })
@@ -432,6 +387,7 @@ class MainSectionFragment : Fragment() {
         addView(LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
+            minimumHeight = dp(80)
             setPadding(dp(8), dp(10), dp(8), dp(10))
             addView(TextView(requireContext()).apply {
                 text = value
@@ -442,11 +398,10 @@ class MainSectionFragment : Fragment() {
             })
             addView(TextView(requireContext()).apply {
                 text = label
-                textSize = 9.5f
+                textSize = GeType.BODY_SM
                 setTypeface(typeface, Typeface.BOLD)
                 setTextColor(Ge360Brand.TextSecondary)
                 gravity = Gravity.CENTER
-                maxLines = 2
             })
         })
     }
@@ -457,7 +412,7 @@ class MainSectionFragment : Fragment() {
             textSize = 11f
             letterSpacing = 0.07f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Ge360Brand.PrimaryDark)
+            setTextColor(Ge360Brand.Accent)
             setPadding(dp(2), dp(12), 0, dp(10))
         })
     }
