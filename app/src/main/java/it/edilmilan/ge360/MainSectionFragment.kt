@@ -231,6 +231,16 @@ class MainSectionFragment : Fragment() {
             Tool("Messaggi", "Template e prompt", MessagesActivity::class.java),
             Tool("Fisco", "Regimi e simulazioni", FiscalActivity::class.java)
         )
+        sectionTitle("Riepiloghi")
+        secondaryButton("Riepilogo cantieri") {
+            (activity as? MainActivity)?.openSectionOverview(SECTION_JOBSITES)
+        }
+        secondaryButton("Riepilogo preventivi") {
+            (activity as? MainActivity)?.openSectionOverview(SECTION_ESTIMATES)
+        }
+        secondaryButton("Riepilogo rilievi") {
+            (activity as? MainActivity)?.openSectionOverview(SECTION_FLOORPLANS)
+        }
         sectionTitle("Sistema")
         toolGrid(
             Tool("Marketing", "Lead, KPI e SEO", MarketingActivity::class.java),
