@@ -146,11 +146,15 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
     fun ensurePersonnelCatalog() {
         val known = linkedMapOf<String, Pair<String, Double>>()
         configuredRatesFromPrefs().forEach { (name, rate) -> known[collaboratorKey(name)] = name to rate }
-        readSessions(null, null, "started_at ASC").forEach { session ->
-            val key = collaboratorKey(session.collaborator)
-            if (key.isNotBlank()) {
-                val existing = known[key]
-                known[key] = session.collaborator.trim() to (existing?.second ?: session.hourlyRate)
+        readableDatabase.query("work_sessions",arrayOf("collaborator","hourly_rate"),null,null,
+            null,null,"started_at ASC").use { c ->
+            while(c.moveToNext()) {
+                val name=c.getString(0)
+                val key=collaboratorKey(name)
+                if(key.isNotBlank()) {
+                    val existing=known[key]
+                    known[key]=name.trim() to (existing?.second ?: c.getDouble(1))
+                }
             }
         }
         if (known.isEmpty()) known["milan"] = "Milan" to hourlyRateFromPrefs("Milan")
@@ -481,20 +485,17 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
     fun dashboardLabor(jobsiteIds: Set<String>, now: Long): Map<String, DashboardLabor> {
         val ids = jobsiteIds.filter(String::isNotBlank).toSet()
         if (ids.isEmpty()) return emptyMap()
-        val totals = mutableMapOf<String, DashboardLabor>()
+        val totals = mutableMapOf<String, DashboardLaborAccumulator>()
         readableDatabase.query("work_sessions",arrayOf("jobsite_id","started_at","ended_at","hourly_rate"),
             "jobsite_id<>''",null,null,null,"jobsite_id, started_at ASC").use { c ->
             while(c.moveToNext()) {
                 val id=c.getString(0)
                 if (id !in ids) continue
-                val end=c.getLong(2)
-                val minutes=((if(end>0) end else now)-c.getLong(1)).coerceAtLeast(0L)/60_000L
-                val previous=totals[id] ?: DashboardLabor()
-                totals[id]=DashboardLabor(previous.minutes+minutes,
-                    previous.cost+(minutes/60.0)*c.getDouble(3).coerceAtLeast(0.0))
+                totals.getOrPut(id) { DashboardLaborAccumulator(now) }
+                    .add(c.getLong(1),c.getLong(2),c.getDouble(3))
             }
         }
-        return totals
+        return totals.mapValues { (_,sum) -> DashboardLabor(sum.minutes,sum.cost) }
     }
 
     // ---- Tariffe / compatibilità ------------------------------------------

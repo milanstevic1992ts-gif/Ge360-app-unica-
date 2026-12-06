@@ -18,6 +18,7 @@ import java.util.concurrent.RejectedExecutionException
 object GeThumbnails {
     private val cacheLock=Any()
     private var epoch=0L
+    private var cacheEpoch=0L
     private val cache=object : LruCache<String,Bitmap>(
         (Runtime.getRuntime().maxMemory()/8/1024).coerceIn(1024,16*1024).toInt()
     ) {
@@ -57,13 +58,13 @@ object GeThumbnails {
     private fun enqueue(ticket:Ticket) {
         val target=ticket.target.get() ?: return
         if(ticket.cancelled || target.getTag(tagKey)!==ticket) return
-        val version=synchronized(cacheLock) { epoch }
+        val (version,cacheVersion)=synchronized(cacheLock) { epoch to cacheEpoch }
         val work=Runnable {
             if(!ticket.cancelled && ticket.target.get()!=null) {
                 val bitmap=synchronized(cacheLock) { cache.get(ticket.key) }
                     ?: decode(ticket.context,ticket.uri,ticket.size)
                 synchronized(cacheLock) {
-                    if(bitmap!=null && version==epoch && !ticket.cancelled) cache.put(ticket.key,bitmap)
+                    if(bitmap!=null && version==epoch && cacheVersion==cacheEpoch && !ticket.cancelled) cache.put(ticket.key,bitmap)
                 }
                 GeAsync.onMain {
                     val current=ticket.target.get()
@@ -85,7 +86,12 @@ object GeThumbnails {
     }
 
     fun clear() { synchronized(cacheLock) { epoch++; cache.evictAll() } }
-    fun trimMemory() { synchronized(cacheLock) { epoch++; cache.trimToSize(cache.maxSize()/2) } }
+    /** Memory pressure alone must not trigger re-decoding pending images.
+     * Already visible bitmaps are owned by their ImageViews, not the cache. */
+    fun trimMemory(aggressive:Boolean=false) { synchronized(cacheLock) {
+        cacheEpoch++
+        if(aggressive) cache.evictAll() else cache.trimToSize(cache.maxSize()/2)
+    } }
     fun invalidate(uriText:String) { synchronized(cacheLock) {
         epoch++
         cache.snapshot().keys.filter { it.substringBeforeLast('@')==uriText }.forEach { cache.remove(it) }

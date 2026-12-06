@@ -74,14 +74,14 @@ class Ge360Application : Application() {
     override fun onTrimMemory(level:Int) {
         super.onTrimMemory(level)
         if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
-            it.edilmilan.ge360.core.common.ui.GeThumbnails.clear()
+            it.edilmilan.ge360.core.common.ui.GeThumbnails.trimMemory(aggressive=true)
         else if(level==android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE)
             it.edilmilan.ge360.core.common.ui.GeThumbnails.trimMemory()
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
-        it.edilmilan.ge360.core.common.ui.GeThumbnails.clear()
+        it.edilmilan.ge360.core.common.ui.GeThumbnails.trimMemory(aggressive=true)
     }
 
     companion object {
