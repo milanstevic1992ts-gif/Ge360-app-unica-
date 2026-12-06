@@ -712,7 +712,8 @@ class ExpensesActivity : BaseGeActivity() {
                     record.jobsiteTitle = ""
                 }
 
-                geLoad({ store.save(record) }) { outcome ->
+                fun saveConfirmed(reason: String? = null) {
+                geLoad({ store.save(record, reason) }) { outcome ->
                     outcome.onSuccess {
                         dialog.dismiss()
                         reload()
@@ -733,9 +734,28 @@ class ExpensesActivity : BaseGeActivity() {
                             }
                         }
                     }.onFailure {
-                        toast("Salvataggio non riuscito: ${it.message}")
+                        if (it is PossibleDuplicateExpense) {
+                            val reasonInput = android.widget.EditText(this@ExpensesActivity).apply {
+                                hint = "Motivo: pagamento distinto, riferimento..."
+                            }
+                            val confirm = AlertDialog.Builder(this@ExpensesActivity)
+                                .setTitle("Possibile duplicato")
+                                .setMessage("${it.count} movimenti simili. Non confermare se rappresentano la stessa operazione.")
+                                .setView(reasonInput).setNegativeButton("Annulla", null)
+                                .setPositiveButton("Registra distinto", null).create()
+                            confirm.setOnShowListener {
+                                confirm.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                                    val why = reasonInput.text.toString().trim()
+                                    if (why.length < 8) reasonInput.error = "Motivazione di almeno 8 caratteri"
+                                    else { confirm.dismiss(); saveConfirmed(why) }
+                                }
+                            }
+                            confirm.show()
+                        } else toast("Salvataggio non riuscito: ${it.message}")
                     }
                 }
+                }
+                saveConfirmed()
             }
         }
         dialog.show()

@@ -8,6 +8,7 @@ import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
 import it.edilmilan.ge360.core.common.db.atomicWrite
 import it.edilmilan.ge360.core.common.db.requireSingleUpdate
 import it.edilmilan.ge360.core.common.economy.EconomicEngine
+import it.edilmilan.ge360.core.common.economy.ExpenseControlPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -74,6 +75,9 @@ data class MonthFinanceSummary(
     val privateBalance: Double get() = privateIncome - privateExpense
 }
 
+class PossibleDuplicateExpense(val count: Int) :
+    IllegalStateException("$count possibili duplicati: verifica prima di registrare")
+
 class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -102,6 +106,7 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         db.execSQL("CREATE INDEX idx_finance_scope ON $TABLE(scope, date DESC)")
         db.execSQL("CREATE INDEX idx_finance_jobsite ON $TABLE(jobsite_id, date DESC)")
         db.execSQL("CREATE INDEX idx_finance_category ON $TABLE(category)")
+        createAudit(db)
     }
 
     override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -111,7 +116,42 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
             db.execSQL("ALTER TABLE $TABLE ADD COLUMN firefly_last_error TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE $TABLE ADD COLUMN firefly_synced_at INTEGER NOT NULL DEFAULT 0")
         }
+        if (oldVersion < 3) createAudit(db)
     }
+
+    private fun createAudit(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS finance_audit(
+            event_uuid TEXT PRIMARY KEY NOT NULL, finance_uuid TEXT NOT NULL,
+            event_type TEXT NOT NULL, reason TEXT NOT NULL, created_at INTEGER NOT NULL,
+            before_json TEXT NOT NULL, after_json TEXT NOT NULL)""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_finance_audit_record ON finance_audit(finance_uuid, created_at)")
+    }
+
+    private fun audit(db: SQLiteDatabase, before: FinanceRecord?, after: FinanceRecord?,
+                      type: String, reason: String) {
+        db.insertOrThrow("finance_audit", null, ContentValues().apply {
+            put("event_uuid", UUID.randomUUID().toString())
+            put("finance_uuid", (after ?: requireNotNull(before)).ge360Id)
+            put("event_type", type); put("reason", reason); put("created_at", System.currentTimeMillis())
+            put("before_json", before?.let { toJson(it).toString() }.orEmpty())
+            put("after_json", after?.let { toJson(it).toString() }.orEmpty())
+        })
+    }
+
+    data class AuditEvent(val uuid: String, val financeUuid: String, val type: String, val reason: String,
+                          val createdAt: Long, val before: String, val after: String)
+    fun auditHistory(financeUuid: String? = null): List<AuditEvent> {
+        val out = mutableListOf<AuditEvent>()
+        readableDatabase.query("finance_audit", null, financeUuid?.let { "finance_uuid=?" },
+            financeUuid?.let { arrayOf(it) }, null, null, "created_at DESC, rowid DESC").use { c ->
+            while (c.moveToNext()) out += AuditEvent(c.getString(0), c.getString(1), c.getString(2),
+                c.getString(3), c.getLong(4), c.getString(5), c.getString(6))
+        }
+        return out
+    }
+
+    private fun key(r: FinanceRecord) = ExpenseControlPolicy.Key(r.type.name, r.scope.name, r.date,
+        EconomicEngine.cents(r.amount), r.category.trim().lowercase(Locale.ROOT), r.jobsiteId)
 
     fun all(): List<FinanceRecord> = queryInternal(null, null)
 
@@ -166,31 +206,64 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         }
     }
 
-    fun save(record: FinanceRecord): Long = writableDatabase.atomicWrite {
-        val now = System.currentTimeMillis()
-        if (record.ge360Id.isBlank()) record.ge360Id = UUID.randomUUID().toString()
-        if (record.createdAt <= 0) record.createdAt = now
-        record.updatedAt = now
+    fun save(record: FinanceRecord, duplicateReason: String? = null): Long = writableDatabase.atomicWrite {
+        val db = writableDatabase
+        val previous = if (record.id > 0) get(record.id) ?: error("Movimento non più presente") else null
+        require(previous == null || (previous.ge360Id == record.ge360Id && previous.updatedAt == record.updatedAt)) {
+            "Movimento cambiato: riapri la modifica"
+        }
+        require(record.amount.isFinite() && record.amount > 0 &&
+            EconomicEngine.euroDouble(EconomicEngine.cents(record.amount)) == record.amount) {
+            "Importo positivo con massimo due decimali richiesto"
+        }
+        java.time.LocalDate.parse(record.date)
         if (record.scope == FinanceScope.PRIVATE) {
-            record.jobsiteId = ""
-            record.jobsiteCode = ""
-            record.jobsiteTitle = ""
+            record.jobsiteId = ""; record.jobsiteCode = ""; record.jobsiteTitle = ""
         }
-        record.fireflyStatus = FireflySyncStatus.PENDING
-        record.fireflyLastError = ""
-        val values = toValues(record)
-        if (record.id > 0) {
-            val previous = getByGe360Id(record.ge360Id)
-            require(previous?.id == record.id) { "Identità movimento non corrispondente" }
-            requireSingleUpdate(writableDatabase.update(TABLE, values, "id=?", arrayOf(record.id.toString())))
-            record.id
-        } else {
-            writableDatabase.insertOrThrow(TABLE, null, values).also { record.id = it }
+        if (previous != null) {
+            require(!ExpenseControlPolicy.generatedCompensation(previous.ge360Id)) {
+                "Movimento generato da Compensi: rettifica dal registro dedicato"
+            }
         }
+        val changedKey = previous == null || key(previous) != key(record)
+        val matches = if (!changedKey) 0 else queryInternal("date=? AND scope=? AND type=?",
+            arrayOf(record.date, record.scope.name.lowercase(Locale.ROOT), record.type.name.lowercase(Locale.ROOT)))
+            .count { it.id != record.id && ExpenseControlPolicy.possibleDuplicate(key(it), key(record)) }
+        if (matches > 0 && !ExpenseControlPolicy.validOverride(duplicateReason)) throw PossibleDuplicateExpense(matches)
+        val now = maxOf(System.currentTimeMillis(), (previous?.updatedAt ?: 0L) + 1)
+        if (record.ge360Id.isBlank()) record.ge360Id = UUID.randomUUID().toString()
+        require(previous != null || auditHistory(record.ge360Id).isEmpty()) { "UUID storico già utilizzato" }
+        val persisted = record.copy(createdAt = previous?.createdAt ?: record.createdAt.takeIf { it > 0 } ?: now,
+            updatedAt = now, fireflyStatus = FireflySyncStatus.PENDING, fireflyLastError = "",
+            fireflyId = previous?.fireflyId ?: record.fireflyId,
+            fireflySyncedAt = previous?.fireflySyncedAt ?: record.fireflySyncedAt)
+        // Do not reset ambiguous remote creates into retryable status.
+        require(previous?.fireflyStatus != FireflySyncStatus.UNCERTAIN) {
+            "Esito Firefly incerto: riconcilia prima della modifica"
+        }
+        val values = toValues(persisted)
+        val id = if (previous != null) {
+            requireSingleUpdate(db.update(TABLE, values, "id=? AND updated_at=?",
+                arrayOf(previous.id.toString(), previous.updatedAt.toString())))
+            previous.id
+        } else db.insertOrThrow(TABLE, null, values)
+        persisted.id = id
+        audit(db, previous, persisted, if (previous == null) "CREATE" else "UPDATE",
+            if (matches > 0) "Duplicato verificato: ${duplicateReason!!.trim()}" else "Registrazione operatore")
+        record.id = id; record.updatedAt = now; record.createdAt = persisted.createdAt
+        record.fireflyStatus = persisted.fireflyStatus; record.fireflyLastError = ""
+        record.fireflyId = persisted.fireflyId; record.fireflySyncedAt = persisted.fireflySyncedAt
+        id
     }
 
-    fun delete(id: Long) {
-        writableDatabase.delete(TABLE, "id=?", arrayOf(id.toString()))
+    fun delete(id: Long) = writableDatabase.atomicWrite {
+        val current = get(id) ?: return@atomicWrite
+        require(!ExpenseControlPolicy.generatedCompensation(current.ge360Id) &&
+            current.fireflyStatus != FireflySyncStatus.UNCERTAIN) {
+            "Movimento protetto: riconcilia prima della cancellazione"
+        }
+        audit(writableDatabase, current, null, "DELETE", "Eliminazione confermata")
+        requireSingleUpdate(writableDatabase.delete(TABLE, "id=?", arrayOf(id.toString())))
     }
 
     fun markFireflySynced(ge360Id: String, fireflyId: String) {
@@ -289,6 +362,13 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         val rows = JSONArray()
         all().forEach { rows.put(toJson(it)) }
         root.put("transactions", rows)
+        root.put("auditHistory", JSONArray().apply {
+            auditHistory().forEach { row -> put(JSONObject().apply {
+                put("uuid", row.uuid); put("financeUuid", row.financeUuid); put("type", row.type)
+                put("reason", row.reason); put("createdAt", row.createdAt)
+                put("before", row.before); put("after", row.after)
+            }) }
+        })
         return root.toString(2)
     }
 
@@ -313,24 +393,40 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         var imported = 0
         db.beginTransaction()
         try {
-            if (replaceAll) db.delete(TABLE, null, null)
+            if (replaceAll) {
+                db.delete(TABLE, null, null)
+                db.delete("finance_audit", null, null)
+            }
             for (i in 0 until rows.length()) {
                 val source = rows.getJSONObject(i)
                 val legacy = schema == "spese360.v1" || !source.has("ge360_id") || source.optString("ge360_id").isBlank()
                 val incoming = if (legacy) legacyFromJson(source) else fromJson(source)
                 val existing = if (legacy) findLegacyDuplicate(incoming) else getByGe360Id(incoming.ge360Id)
                 if (existing != null) {
-                    incoming.id = existing.id
-                    incoming.ge360Id = existing.ge360Id
-                    incoming.createdAt = existing.createdAt
-                    if (incoming.jobsiteId.isBlank() && existing.jobsiteId.isNotBlank()) {
-                        incoming.jobsiteId = existing.jobsiteId
-                        incoming.jobsiteCode = existing.jobsiteCode
-                        incoming.jobsiteTitle = existing.jobsiteTitle
+                    require(existing.copy(id=0, updatedAt=0, createdAt=0) ==
+                        incoming.copy(id=0, ge360Id=existing.ge360Id, updatedAt=0, createdAt=0)) {
+                        "Movimento divergente: importazione non sovrascrive lo storico"
                     }
-                }
-                save(incoming)
+                } else db.insertOrThrow(TABLE, null, toValues(incoming))
                 imported++
+            }
+            val history = if (root.has("auditHistory")) root.getJSONArray("auditHistory") else JSONArray()
+            for (i in 0 until history.length()) {
+                val row = history.getJSONObject(i)
+                val event = AuditEvent(row.getString("uuid"), row.getString("financeUuid"), row.getString("type"),
+                    row.getString("reason"), row.getLong("createdAt"), row.getString("before"), row.getString("after"))
+                require(event.uuid.isNotBlank() && event.financeUuid.isNotBlank() &&
+                    event.type in setOf("CREATE","UPDATE","DELETE") && event.createdAt >= 0)
+                listOf(event.before,event.after).filter { it.isNotBlank() }.forEach {
+                    require(JSONObject(it).getString("ge360_id") == event.financeUuid)
+                }
+                val old = auditHistory(event.financeUuid).singleOrNull { it.uuid == event.uuid }
+                if (old != null) require(old == event) { "Storico Spese divergente" }
+                else db.insertOrThrow("finance_audit", null, ContentValues().apply {
+                    put("event_uuid",event.uuid); put("finance_uuid",event.financeUuid)
+                    put("event_type",event.type); put("reason",event.reason); put("created_at",event.createdAt)
+                    put("before_json",event.before); put("after_json",event.after)
+                })
             }
             db.setTransactionSuccessful()
         } finally {
@@ -487,6 +583,6 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
 
         private const val TABLE = "finance_transactions"
         private const val DB_NAME = "ge360_spese.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
     }
 }
