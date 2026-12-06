@@ -385,6 +385,12 @@ class GalleryActivity : BaseGeActivity() {
             return PhotoHolder(CellViews(card, image, caption, meta))
         }
 
+        override fun onViewRecycled(holder: PhotoHolder) {
+            GeThumbnails.cancel(holder.views.image)
+            holder.views.image.setImageBitmap(null)
+            super.onViewRecycled(holder)
+        }
+
         override fun onBindViewHolder(holder: PhotoHolder, position: Int) {
             val photo = items[position]
             val views = holder.views

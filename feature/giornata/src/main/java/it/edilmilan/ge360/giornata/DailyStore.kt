@@ -76,6 +76,11 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
         db.execSQL("CREATE INDEX idx_daily_report_jobsite ON daily_reports(jobsite_id, work_date DESC)")
         createPersonnelTable(db)
         createPersonnelPlanningTable(db)
+        createDashboardIndex(db)
+    }
+
+    private fun createDashboardIndex(db: SQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_daily_dashboard_labor ON work_sessions(jobsite_id, started_at, ended_at, hourly_rate)")
     }
 
     override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -90,6 +95,7 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_daily_session_personnel ON work_sessions(personnel_id, work_date DESC)")
         }
         if (oldVersion < 4) createPersonnelPlanningTable(db)
+        if (oldVersion < 5) createDashboardIndex(db)
     }
 
     private fun createPersonnelTable(db: SQLiteDatabase) {
@@ -800,7 +806,7 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
 
     companion object {
         private const val DB_NAME = "ge360_giornata.db"
-        private const val DB_VERSION = 4
+        private const val DB_VERSION = 5
         private const val PERSONNEL_TABLE = "personnel"
         private const val ASSIGNMENT_TABLE = "personnel_assignments"
         private const val STANDARD_DAY_MINUTES = 480

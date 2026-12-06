@@ -7,107 +7,101 @@ import android.net.Uri
 import android.util.LruCache
 import android.widget.ImageView
 import it.edilmilan.ge360.core.common.R
+import java.lang.ref.WeakReference
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.RejectedExecutionException
 
-/**
- * Caricatore di miniature con cache in memoria.
- *
- * Prima la Galleria decodificava l'immagine dentro `getView` dell'adapter:
- * apertura del ContentResolver e `BitmapFactory.decodeStream` completo sul
- * thread della UI, per ogni riga, a ogni riciclo durante lo scorrimento, senza
- * cache e con `inSampleSize` fisso a 8 (quindi una miniatura da 74dp pesava
- * come mezza foto).
- *
- * Qui:
- * - la decodifica avviene in background;
- * - `inSampleSize` viene calcolato sulle dimensioni reali del file, cosi' una
- *   miniatura occupa la memoria di una miniatura;
- * - i risultati stanno in una [LruCache] dimensionata su un ottavo della heap;
- * - ogni ImageView viene marcata con la chiave richiesta, quindi una vista
- *   riciclata non si ritrova la foto sbagliata (bug classico delle liste).
- */
+/** Bounded thumbnail decoder, separate from database work. Recycled views
+ * cancel queued work; running decoding is not interrupted. */
 object GeThumbnails {
-
-    private val cache: LruCache<String, Bitmap> = object : LruCache<String, Bitmap>(
-        ((Runtime.getRuntime().maxMemory() / 1024) / 8).toInt().coerceAtLeast(4 * 1024)
+    private val cacheLock=Any()
+    private var epoch=0L
+    private val cache=object : LruCache<String,Bitmap>(
+        (Runtime.getRuntime().maxMemory()/8/1024).coerceIn(1024,16*1024).toInt()
     ) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
+        override fun sizeOf(key:String,value:Bitmap):Int =
+            ((value.allocationByteCount.toLong()+1023)/1024).coerceAtLeast(1).toInt()
+    }
+    private val decoder=ThreadPoolExecutor(2,2,0L,TimeUnit.MILLISECONDS,ArrayBlockingQueue<Runnable>(48),
+        { task -> Thread(task,"ge360-thumbnail").apply { isDaemon=true; priority=Thread.NORM_PRIORITY-1 } })
+    private val tagKey=R.id.ge360_thumb_tag
+    private class Ticket(val target:WeakReference<ImageView>,val context:Context,
+                         val uri:String,val size:Int,val key:String) {
+        @Volatile var cancelled=false
+        var runnable:Runnable?=null
     }
 
-    private val tagKey = R.id.ge360_thumb_tag
+    /** Must be called on the UI thread, like load. */
+    fun cancel(target:ImageView) {
+        val old=target.getTag(tagKey) as? Ticket ?: return
+        old.cancelled=true
+        old.runnable?.let { decoder.remove(it) }
+        GeAsync.cancel(old)
+        target.setTag(tagKey,null)
+    }
 
-    /**
-     * Mostra la miniatura di [uriText] dentro [target].
-     *
-     * Se e' gia' in cache la applica subito, senza passare dal background: la
-     * lista scorre senza sfarfallio. [placeholder] viene mostrato nel frattempo.
-     */
-    fun load(
-        target: ImageView,
-        uriText: String,
-        sizePx: Int,
-        placeholder: Int = Ge360Brand.ForestSoft
-    ) {
-        val key = "$uriText@$sizePx"
-        target.setTag(tagKey, key)
-
-        cache.get(key)?.let {
-            target.setImageBitmap(it)
-            return
-        }
-
+    fun load(target:ImageView,uriText:String,sizePx:Int,placeholder:Int=Ge360Brand.ForestSoft) {
+        cancel(target)
+        val size=sizePx.coerceIn(1,1024)
+        val ticket=Ticket(WeakReference(target),target.context.applicationContext,uriText,size,"$uriText@$size")
+        target.setTag(tagKey,ticket)
+        val cached=synchronized(cacheLock) { cache.get(ticket.key) }
+        if(cached!=null) { target.setImageBitmap(cached); return }
         target.setImageBitmap(null)
         target.setBackgroundColor(placeholder)
+        enqueue(ticket)
+    }
 
-        val context = target.context.applicationContext
-        GeAsync.execute {
-            val bitmap = decode(context, uriText, sizePx)
-            if (bitmap != null) cache.put(key, bitmap)
-            GeAsync.onMain {
-                // La vista potrebbe essere stata riciclata per un'altra foto.
-                if (target.getTag(tagKey) == key && bitmap != null) {
-                    target.setImageBitmap(bitmap)
+    private fun enqueue(ticket:Ticket) {
+        val target=ticket.target.get() ?: return
+        if(ticket.cancelled || target.getTag(tagKey)!==ticket) return
+        val version=synchronized(cacheLock) { epoch }
+        val work=Runnable {
+            if(!ticket.cancelled && ticket.target.get()!=null) {
+                val bitmap=synchronized(cacheLock) { cache.get(ticket.key) }
+                    ?: decode(ticket.context,ticket.uri,ticket.size)
+                synchronized(cacheLock) {
+                    if(bitmap!=null && version==epoch && !ticket.cancelled) cache.put(ticket.key,bitmap)
+                }
+                GeAsync.onMain {
+                    val current=ticket.target.get()
+                    if(current!=null && !ticket.cancelled && current.getTag(tagKey)===ticket) {
+                        if(synchronized(cacheLock) { epoch==version }) {
+                            if(bitmap!=null) current.setImageBitmap(bitmap)
+                        } else enqueue(ticket)
+                    }
                 }
             }
         }
+        ticket.runnable=work
+        try { decoder.execute(work) }
+        catch(_:RejectedExecutionException) {
+            // No silent loss of the latest visible request when the bounded
+            // queue is full. One retry per target; rebinding cancels it.
+            GeAsync.onMainDelayed(120,ticket) { enqueue(ticket) }
+        }
     }
 
-    /** Svuota la cache, es. dopo un import massivo o la cancellazione di foto. */
-    fun clear() = cache.evictAll()
+    fun clear() { synchronized(cacheLock) { epoch++; cache.evictAll() } }
+    fun trimMemory() { synchronized(cacheLock) { epoch++; cache.trimToSize(cache.maxSize()/2) } }
+    fun invalidate(uriText:String) { synchronized(cacheLock) {
+        epoch++
+        cache.snapshot().keys.filter { it.substringBeforeLast('@')==uriText }.forEach { cache.remove(it) }
+    } }
 
-    /** Rimuove dalla cache tutte le dimensioni di una singola foto. */
-    fun invalidate(uriText: String) {
-        cache.snapshot().keys
-            .filter { it.substringBeforeLast('@') == uriText }
-            .forEach { cache.remove(it) }
-    }
-
-    private fun decode(context: Context, uriText: String, sizePx: Int): Bitmap? = runCatching {
-        val uri = Uri.parse(uriText)
-
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, bounds)
+    private fun decode(context:Context,uriText:String,sizePx:Int):Bitmap?=runCatching {
+        val uri=Uri.parse(uriText)
+        val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,bounds) }
+        if(bounds.outWidth<=0 || bounds.outHeight<=0) return@runCatching null
+        val options=BitmapFactory.Options().apply {
+            inSampleSize=sampleSize(bounds.outWidth,bounds.outHeight,sizePx)
+            inPreferredConfig=Bitmap.Config.RGB_565
         }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-
-        val options = BitmapFactory.Options().apply {
-            inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, sizePx)
-            inPreferredConfig = Bitmap.Config.RGB_565
-        }
-        context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, options)
-        }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,options) }
     }.getOrNull()
 
-    /** La potenza di due piu' grande che tiene la miniatura sopra [targetPx]. */
-    internal fun sampleSize(width: Int, height: Int, targetPx: Int): Int {
-        if (targetPx <= 0) return 1
-        var sample = 1
-        var shortest = minOf(width, height)
-        while (shortest / 2 >= targetPx) {
-            shortest /= 2
-            sample *= 2
-        }
-        return sample
-    }
+    internal fun sampleSize(width:Int,height:Int,targetPx:Int):Int=ThumbnailBudget.sampleSize(width,height,targetPx)
 }

@@ -50,8 +50,13 @@ class Ge360Application : Application() {
         // Fase 8: il controllo proattivo parte dopo il bootstrap, mai prima della prima UI.
         // WorkManager esegue soltanto letture del feed Jarvis e notifiche locali.
         Handler(Looper.getMainLooper()).postDelayed({
-            if (!RestoreRecoveryState.hasPending(applicationContext)) {
-                runCatching { JarvisProactiveScheduler.schedule(applicationContext) }
+            // Recovery scratch cleanup remains synchronous above. Only the
+            // deferred WorkManager registration is moved off the UI thread.
+            val app = applicationContext
+            kotlin.concurrent.thread(name="ge360-startup-scheduler") {
+                if (!RestoreRecoveryState.hasPending(app)) {
+                    runCatching { JarvisProactiveScheduler.schedule(app) }
+                }
             }
         }, 2_500L)
     }
@@ -64,6 +69,19 @@ class Ge360Application : Application() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         Ge360Brand.sync(this)
+    }
+
+    override fun onTrimMemory(level:Int) {
+        super.onTrimMemory(level)
+        if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+            it.edilmilan.ge360.core.common.ui.GeThumbnails.clear()
+        else if(level==android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE)
+            it.edilmilan.ge360.core.common.ui.GeThumbnails.trimMemory()
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        it.edilmilan.ge360.core.common.ui.GeThumbnails.clear()
     }
 
     companion object {
