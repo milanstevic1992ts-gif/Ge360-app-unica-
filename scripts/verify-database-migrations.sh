@@ -2,17 +2,29 @@
 set -euo pipefail
 
 failed=0
+helper="core/common/src/main/java/it/edilmilan/ge360/core/common/db/PreservingSQLiteOpenHelper.kt"
+for contract in 'final override fun onUpgrade' 'migrate(db, oldVersion, newVersion)' 'final override fun onDowngrade' 'Migrazione GE360 non implementata: database conservato'; do
+  if ! grep -Fq "$contract" "$helper"; then
+    echo "Contratto helper conservativo mancante: $contract" >&2
+    failed=1
+  fi
+done
 while IFS= read -r file; do
   version=$(sed -nE 's/.*DB_VERSION[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' "$file" | tail -n1)
   [[ -z "$version" || "$version" -le 1 ]] && continue
 
-  if ! grep -q 'override fun onUpgrade' "$file"; then
-    echo "Migrazione mancante per DB_VERSION=$version: $file" >&2
+  # Step 10 uses the final onUpgrade in the preserving helper and overrides migrate.
+  if grep -Eq ':[[:space:]]*PreservingSQLiteOpenHelper\(' "$file"; then
+    method=migrate
+  else
+    method=onUpgrade
+  fi
+  if ! grep -Eq "override fun ${method}[[:space:]]*\\(" "$file"; then
+    echo "Migrazione mancante per DB_VERSION=$version: $file ($method)" >&2
     failed=1
     continue
   fi
-
-  if grep -Eq 'override fun onUpgrade\([^)]*\)[[:space:]]*=[[:space:]]*Unit' "$file"; then
+  if grep -Eq "override fun ${method}\\([^)]*\\)[[:space:]]*(=[[:space:]]*Unit|\\{[[:space:]]*\\})" "$file"; then
     echo "Migrazione vuota per DB_VERSION=$version: $file" >&2
     failed=1
   fi
