@@ -15,6 +15,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
+import it.edilmilan.ge360.core.common.economy.EconomicEngine
 import it.edilmilan.ge360.scanner.DocumentStore
 import it.edilmilan.ge360.scanner.ScannerDocument
 import it.edilmilan.ge360.spese.FinanceStore
@@ -515,7 +516,7 @@ class CompensationActivity : AppCompatActivity() {
                     }
                     val job = jobsiteId?.takeIf { it.isNotBlank() }
                         ?.let { jobs.getByGe360Id(it) }
-                    val amount = it.edilmilan.ge360.core.common.economy.EconomicEngine.euroDouble(payment.amountCents)
+                    val amount = EconomicEngine.euroDouble(payment.amountCents)
                     require(amount.isFinite() && amount > 0) { "Importo non rappresentabile in Spese" }
                     val expense = existing ?: FinanceRecord(
                         ge360Id = stableId,

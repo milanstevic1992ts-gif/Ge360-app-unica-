@@ -1,0 +1,89 @@
+name: GE360 Core Stability Regression
+
+on:
+  push:
+    branches:
+      - 'fix/core-stability-19-automated-testing'
+  pull_request:
+    branches:
+      - 'fix/core-stability-18-jarvis-reliability'
+      - 'fix/core-stability-19-automated-testing'
+  workflow_dispatch:
+    inputs:
+      sqlite_emulator:
+        description: Run SQLite instrumentation on Android API 35
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-stability-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Test regression gate itself
+        run: python3 -m unittest discover -s scripts -p 'test_core_stability_gate.py'
+      - name: Static contracts and all JVM test modules
+        run: python3 scripts/run_core_stability_tests.py
+      - name: Build debug APK (no release or deployment)
+        run: gradle :app:assembleDebug --stacktrace
+      - name: Upload diagnostics even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-stability-jvm-reports
+          path: |
+            **/build/test-results/testDebugUnitTest/TEST-*.xml
+            **/build/reports/tests/testDebugUnitTest/**
+          if-no-files-found: warn
+          retention-days: 7
+
+  sqlite:
+    if: github.event_name == 'workflow_dispatch' && inputs.sqlite_emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: SQLite transaction and migration instrumentation
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          script: gradle :core:common:connectedDebugAndroidTest --stacktrace
+      - name: Upload instrumentation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-stability-sqlite-reports
+          path: |
+            core/common/build/outputs/androidTest-results/**
+            core/common/build/reports/androidTests/**
+          if-no-files-found: warn
+          retention-days: 7

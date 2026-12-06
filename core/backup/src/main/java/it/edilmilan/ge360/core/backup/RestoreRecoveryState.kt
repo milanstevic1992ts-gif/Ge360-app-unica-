@@ -8,8 +8,11 @@ import java.io.File
 object RestoreRecoveryState {
     fun journal(context: Context) =
         RestoreRecoveryJournal(File(context.applicationContext.filesDir, "ge360-restore-recovery")) { directory ->
-            val fd = Os.open(directory.absolutePath, OsConstants.O_RDONLY or OsConstants.O_DIRECTORY, 0)
+            val fd = Os.open(directory.absolutePath, OsConstants.O_RDONLY, 0)
             try {
+                // O_DIRECTORY is not exposed by the Android SDK. Verify the opened
+                // descriptor itself before syncing; errors still propagate.
+                check(OsConstants.S_ISDIR(Os.fstat(fd).st_mode)) { "Registro recupero non è una directory" }
                 Os.fsync(fd)
             } finally {
                 Os.close(fd)
