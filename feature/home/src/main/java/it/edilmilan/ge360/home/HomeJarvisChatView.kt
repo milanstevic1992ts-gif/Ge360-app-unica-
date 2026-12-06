@@ -25,6 +25,12 @@ import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.applyGe360Card
 import it.edilmilan.ge360.core.common.ui.brandRounded
 import it.edilmilan.ge360.jarvis.JarvisActivity
+import it.edilmilan.ge360.jarvis.JarvisProtocol
+import it.edilmilan.ge360.jarvis.JarvisReliabilityPolicy
+import it.edilmilan.ge360.jarvis.JarvisSessionScope
+import androidx.appcompat.app.AlertDialog
+import android.os.Handler
+import android.os.Looper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -51,7 +57,9 @@ class HomeJarvisChatView @JvmOverloads constructor(
     private val settings = SecureBridgeSettings(context.applicationContext)
     private val http = JsonHttpClient()
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private val jarvisPrefs = context.applicationContext.getSharedPreferences(JARVIS_PREFS, Context.MODE_PRIVATE)
+    private val main = Handler(Looper.getMainLooper())
+    private var generation=0L
+    private var saving=false
 
     private lateinit var messages: LinearLayout
     private lateinit var status: TextView
@@ -159,140 +167,155 @@ class HomeJarvisChatView @JvmOverloads constructor(
     private fun updateConnectionLabel() {
         val config = settings.get(BridgeService.JARVIS)
         status.text = if (config.configured) {
-            "● Backend configurato · stessa sessione della schermata Jarvis"
+            "● Backend configurato · stessa sessione di Jarvis. Cronologia locale anche di sessioni precedenti."
         } else {
             "○ Backend non configurato · tocca APRI per configurarlo"
         }
     }
 
+    override fun onDetachedFromWindow() {
+        generation++
+        super.onDetachedFromWindow()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!saving) setBusy(false,"● Apri Jarvis per verificare la connessione")
+    }
+
     private fun sendMessage() {
-        val text = input.text.toString().trim()
-        if (text.isBlank()) return
-        val config = settings.get(BridgeService.JARVIS)
-        if (!config.configured) {
-            appendLine("assistant", "Il backend Jarvis non è configurato. Tocca APRI e inserisci l'indirizzo del server.")
-            return
+        if(!send.isEnabled || JarvisSessionScope.busy() || saving) return
+        val text=input.text.toString().trim()
+        if(!JarvisReliabilityPolicy.validText(text)) {
+            status.text="Scrivi una richiesta entro 12.000 caratteri"; return
         }
-
+        if(JarvisSessionScope.uncertain(context)) {
+            status.text="Esito precedente incerto: apri Jarvis e verifica sul server"; return
+        }
+        val config=settings.get(BridgeService.JARVIS)
+        if(!config.configured) {
+            status.text="Configura il backend in Jarvis"; return
+        }
+        val session=runCatching { JarvisSessionScope.session(context,config) }.getOrElse {
+            status.text="Sessione non disponibile"; return
+        }
+        if(!JarvisSessionScope.acquire()) return
+        val requestId=UUID.randomUUID().toString()
+        val current=++generation
+        val scopeRevision=JarvisSessionScope.revision()
         input.text.clear()
-        appendLine("user", text)
-        setBusy(true, "Jarvis sta pensando…")
-
-        val body = JSONObject()
-            .put("text", text)
-            .put("sessionId", sessionId())
-            .put("dryRun", true)
-            .put("clientDate", LocalDate.now().toString())
-
-        thread(name = "ge360-home-jarvis") {
-            val response = runCatching {
-                http.request(config, "/api/jarvis/text", "POST", body, timeoutMs = 45_000).jsonObject()
+        appendLine("user",text)
+        setBusy(true,"Jarvis sta analizzando…")
+        val body=JSONObject().put("text",text).put("sessionId",session)
+            .put("dryRun",true).put("clientDate",LocalDate.now().toString())
+        thread(name="ge360-home-jarvis") {
+            val response=runCatching {
+                val root=http.request(config,"/api/jarvis/text","POST",body,
+                    timeoutMs=JarvisReliabilityPolicy.TIMEOUT_MS).jsonObject()
+                JarvisProtocol.parse(root,session,text,true)
             }
-            post {
-                response.onSuccess { root ->
-                    val baseReply = root.optString("reply", "Jarvis ha risposto senza testo.")
-                    val action = root.optJSONObject("proposedAction")
-                    val reminder = if (action?.optString("type") == REMINDER_ACTION) {
-                        saveReminder(action)
-                    } else null
-
-                    val reply = buildString {
-                        append(baseReply)
-                        reminder?.let { saved ->
-                            append("\n\n")
-                            append(if (saved.ok) "✓ " else "⚠ ")
-                            append(saved.detail)
-                        }
+            main.post {
+                JarvisSessionScope.release()
+                if(!isAttachedToWindow || current!=generation) return@post
+                setBusy(false,"Risposta non confermata")
+                if(settings.get(BridgeService.JARVIS)!=config ||
+                    runCatching { JarvisSessionScope.session(context,config) }.getOrNull()!=session) return@post
+                response.onSuccess { parsed ->
+                    val reminder=parsed.reminder
+                    if(reminder!=null) {
+                        appendLine("assistant","Promemoria proposto: ${reminder.title}. Non ancora salvato.")
+                        confirmReminder(reminder,requestId,current,config,session,scopeRevision)
+                    } else {
+                        appendLine("assistant",parsed.reply+"\n\nRisposta del server: verifica eventuali dati aziendali negli archivi."+
+                            if(parsed.memory!=null) "\nApri Jarvis per una nuova analisi e conferma della memoria." else "")
                     }
-                    appendLine("assistant", reply)
-                    setBusy(false, "● Jarvis online · ${root.optString("intent", "chat")}")
-
-                    if (reminder?.ok == true) {
-                        findTodayDashboard()?.refresh()
-                    }
-                }.onFailure { error ->
-                    appendLine(
-                        "assistant",
-                        "Non riesco a raggiungere Jarvis adesso. Controlla che il backend GE360 sia acceso e raggiungibile.\n${error.message.orEmpty()}"
-                    )
-                    setBusy(false, "○ Jarvis non raggiungibile")
+                    status.text="● Risposta ricevuta · nessuna esecuzione automatica"
+                }.onFailure {
+                    appendLine("assistant","Analisi non disponibile o risposta non valida. Riprova manualmente.")
+                    status.text="○ Risposta non confermata"
                 }
             }
         }
     }
 
-    private fun saveReminder(action: JSONObject): ReminderSaveResult {
-        val title = action.optString("title").trim()
-        if (title.isBlank()) return ReminderSaveResult(false, "Jarvis non ha restituito un titolo valido: promemoria non salvato.")
-
-        val due = action.optString("dueDate").trim().takeIf { it.isNotBlank() }?.let {
-            runCatching { LocalDate.parse(it) }.getOrNull()
-        }
-        val hint = action.optString("jobsiteHint").trim()
-        val sourceText = action.optString("sourceText").trim()
-
-        val jobs = JobsiteStore(context.applicationContext)
-        val workflow = JobsiteWorkflowStore(context.applicationContext)
-        return try {
-            val operational = jobs.list().filter { it.status != JobsiteStore.STATUS_ARCHIVED }
-            val job = resolveJobsite(hint, operational)
-            val scope = job?.ge360Id ?: GENERAL_REMINDER_SCOPE
-            val detail = buildString {
-                append("Creato da Jarvis")
-                if (hint.isNotBlank() && job == null) append(" · riferimento cantiere non associato: $hint")
-                if (sourceText.isNotBlank()) append("\nOrigine: $sourceText")
+    private fun confirmReminder(action:JarvisProtocol.Reminder,requestId:String,current:Long,
+                                config:it.edilmilan.ge360.core.bridge.BridgeServiceConfig,session:String,scopeRevision:Long) {
+        val app=context.applicationContext
+        setBusy(true,"Verifica cantiere del promemoria…")
+        thread(name="ge360-reminder-preview") {
+            val preview=runCatching {
+                JobsiteStore(app).use { jobs ->
+                    resolveJobsite(action.jobHint,jobs.list().filter { it.status!=JobsiteStore.STATUS_ARCHIVED })
+                }
             }
-            workflow.saveTask(
-                WorkflowTask(
-                    jobsiteId = scope,
-                    workType = job?.workType ?: GENERAL_WORK_TYPE,
-                    templateId = reminderToken(due),
-                    phase = if (job == null) "Promemoria generale" else "Promemoria",
-                    sortOrder = REMINDER_SORT_BASE + (System.currentTimeMillis() % 900_000L).toInt(),
-                    title = title,
-                    detail = detail,
-                    source = WorkflowSources.MANUAL
-                )
-            )
-            val whenLabel = due?.let { " per ${it.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM"))}" }
-                ?: " finché non clicchi Fatto"
-            when {
-                job != null -> ReminderSaveResult(true, "Salvato nei Promemoria · ${job.displayTitle()}$whenLabel.")
-                hint.isNotBlank() -> ReminderSaveResult(true, "Salvato nei Promemoria come Generale$whenLabel; non ho associato automaticamente '$hint' a un cantiere per evitare errori.")
-                else -> ReminderSaveResult(true, "Salvato nei Promemoria · Generale$whenLabel.")
+            main.post {
+                if(!isAttachedToWindow || generation!=current) return@post
+                setBusy(false,"Promemoria non salvato")
+                preview.onSuccess { job ->
+                    val date=action.due?.toString() ?: "Senza scadenza"
+                    val scope=job?.displayTitle() ?: "Generale"
+                    val unresolved=if(job==null && action.jobHint.isNotBlank())
+                        "\nRiferimento non associato: ${action.jobHint}" else ""
+                    AlertDialog.Builder(context).setTitle("Conferma promemoria")
+                        .setMessage("${action.title}\nData: $date\nCantiere: $scope$unresolved\n\nControlla i dati prima del salvataggio.")
+                        .setNegativeButton("Annulla",null)
+                        .setPositiveButton("Salva") { _,_ ->
+                            if(!isAttachedToWindow || generation!=current || saving ||
+                                JarvisSessionScope.busy() || JarvisSessionScope.uncertain(context) ||
+                                JarvisSessionScope.revision()!=scopeRevision ||
+                                settings.get(BridgeService.JARVIS)!=config ||
+                                runCatching { JarvisSessionScope.session(context,config) }.getOrNull()!=session) {
+                                status.text="Contesto cambiato: ripeti l'analisi"; return@setPositiveButton
+                            }
+                            saving=true
+                            setBusy(true,"Salvataggio promemoria…")
+                            thread(name="ge360-reminder-save") {
+                                val outcome=runCatching { saveReminder(action,requestId,job?.ge360Id) }
+                                main.post {
+                                    saving=false
+                                    if(!isAttachedToWindow || generation!=current) return@post
+                                    val saved=outcome.getOrElse { ReminderSaveResult(false,"Salvataggio non confermato: verifica Promemoria prima di ripetere.") }
+                                    appendLine("assistant",saved.detail)
+                                    setBusy(false,if(saved.ok) "Promemoria salvato" else "Salvataggio non confermato")
+                                    if(saved.ok) findTodayDashboard()?.refresh()
+                                }
+                            }
+                        }.show()
+                }.onFailure { status.text="Cantiere non verificabile: promemoria non salvato" }
             }
-        } catch (error: Throwable) {
-            ReminderSaveResult(false, "Non sono riuscito a salvare il promemoria: ${error.message ?: "errore"}")
-        } finally {
-            jobs.close()
-            workflow.close()
         }
     }
 
-    private fun resolveJobsite(hint: String, jobs: List<JobsiteRecord>): JobsiteRecord? {
-        val needle = normalize(hint)
-        if (needle.isBlank()) return null
-
-        jobs.firstOrNull { normalize(it.code) == needle }?.let { return it }
-        if (needle.length < 3) return null
-
-        val direct = jobs.filter { job ->
-            val values = listOf(job.title, job.address, job.code, job.clientName, job.displayTitle())
-                .map(::normalize)
-                .filter { it.isNotBlank() }
-            values.any { value -> value == needle || value.contains(needle) || (needle.length >= 6 && needle.contains(value)) }
+    private fun saveReminder(action:JarvisProtocol.Reminder,requestId:String,expectedJob:String?):ReminderSaveResult {
+        val app=context.applicationContext
+        return JobsiteStore(app).use { jobs ->
+            JobsiteWorkflowStore(app).use { workflow ->
+                val job=resolveJobsite(action.jobHint,jobs.list().filter { it.status!=JobsiteStore.STATUS_ARCHIVED })
+                require(job?.ge360Id==expectedJob) { "Associazione cantiere cambiata" }
+                val detail=buildString {
+                    append("Creato da Jarvis dopo conferma")
+                    if(job==null && action.jobHint.isNotBlank()) append(" · riferimento non associato: ${action.jobHint}")
+                    append("\nOrigine: ${action.source}")
+                }
+                workflow.saveConfirmedJarvisReminder(WorkflowTask(
+                    ge360Id=requestId,jobsiteId=job?.ge360Id ?: GENERAL_REMINDER_SCOPE,
+                    workType=job?.workType ?: GENERAL_WORK_TYPE,templateId=reminderToken(action.due),
+                    phase=if(job==null) "Promemoria generale" else "Promemoria",
+                    sortOrder=REMINDER_SORT_BASE+(System.currentTimeMillis()%900_000L).toInt(),
+                    title=action.title,detail=detail,source=WorkflowSources.MANUAL
+                ))
+                ReminderSaveResult(true,"Salvato nei Promemoria · ${job?.displayTitle() ?: "Generale"}.")
+            }
         }
-        if (direct.size == 1) return direct.first()
+    }
 
-        val tokens = needle.split(' ').filter { it.length >= 3 }.toSet()
-        if (tokens.isEmpty()) return null
-        val scored = jobs.map { job ->
-            val haystack = normalize(listOf(job.code, job.title, job.address, job.clientName).joinToString(" "))
-            job to tokens.count { haystack.contains(it) }
-        }.sortedByDescending { it.second }
-        val best = scored.firstOrNull() ?: return null
-        val second = scored.getOrNull(1)?.second ?: 0
-        return if (best.second >= 2 && best.second > second) best.first else null
+    /** Do not infer identity from fuzzy text. An ambiguous reference stays general. */
+    private fun resolveJobsite(hint:String,jobs:List<JobsiteRecord>):JobsiteRecord? {
+        val needle=normalize(hint)
+        if(needle.isBlank()) return null
+        return jobs.filter { job ->
+            listOf(job.code,job.title,job.address,job.displayTitle()).any { normalize(it)==needle }
+        }.singleOrNull()
     }
 
     private fun normalize(value: String): String = value
@@ -376,15 +399,6 @@ class HomeJarvisChatView @JvmOverloads constructor(
                 .put("timestamp", line.timestamp))
         }
         prefs.edit().putString(KEY_HISTORY, array.toString()).apply()
-    }
-
-    private fun sessionId(): String {
-        var value = jarvisPrefs.getString("session_id", "").orEmpty()
-        if (value.isBlank()) {
-            value = UUID.randomUUID().toString()
-            jarvisPrefs.edit().putString("session_id", value).apply()
-        }
-        return value
     }
 
     private fun findTodayDashboard(): TodayDashboardView? {
