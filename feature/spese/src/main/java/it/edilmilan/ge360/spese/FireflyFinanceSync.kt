@@ -174,16 +174,16 @@ object FireflyFinanceSync {
      *
      * - [creating] false: e' un aggiornamento su una transazione che esiste
      *   gia'. Ripeterlo non crea nulla, quindi l'esito non e' mai "ignoto".
-     * - 4xx: richiesta rifiutata senza essere elaborata, non ha prodotto nulla.
-     * - 5xx: la richiesta e' arrivata, il server puo' aver scritto comunque.
+     * - Only known validation/auth/not-found codes are treated as rejection.
+     * - Redirect, conflict, timeout and other HTTP errors: the outcome may be unknown.
      * - altra [IOException]: nessuna risposta, non si sa se sia arrivata.
-     * - tutto il resto (es. configurazione mancante, risposta senza id): non e'
-     *   nemmeno partita, oppure e' andata a buon fine a meta' in modo noto.
+     * - Local configuration/validation errors are not sent. Malformed success
+     *   responses are surfaced as IOException and require reconciliation.
      */
     internal fun isOutcomeUnknown(creating: Boolean, error: Throwable): Boolean {
         if (!creating) return false
         return when (error) {
-            is BridgeHttpException -> error.isServerError
+            is BridgeHttpException -> error.code !in setOf(400,401,403,404,422)
             is IOException -> true
             else -> false
         }
@@ -230,10 +230,11 @@ object FireflyFinanceSync {
                 body = body,
                 extraHeaders = headers
             )
-            .jsonObject()
-
-        val fireflyId = response.optString("fireflyTransactionId", record.fireflyId).trim()
-        require(fireflyId.isNotBlank()) { "Firefly non ha restituito l'ID della transazione" }
+        val parsed = try { response.jsonObject() } catch (_: Exception) {
+            throw IOException("Risposta Firefly non verificabile")
+        }
+        val fireflyId = parsed.optString("fireflyTransactionId", record.fireflyId).trim()
+        if (fireflyId.isBlank()) throw IOException("Firefly non ha confermato l'ID della transazione")
         return fireflyId
     }
 
