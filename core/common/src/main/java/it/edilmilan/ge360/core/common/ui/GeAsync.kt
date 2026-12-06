@@ -32,6 +32,14 @@ object GeAsync {
         }
     )
 
+    // Read-only dashboard work is isolated from business writes and thumbnail IO.
+    private val reads = java.util.concurrent.ThreadPoolExecutor(2,2,0L,
+        java.util.concurrent.TimeUnit.MILLISECONDS,java.util.concurrent.ArrayBlockingQueue<Runnable>(16),
+        ThreadFactory { r -> Thread(r,"ge360-read").apply { isDaemon=true; priority=Thread.NORM_PRIORITY-1 } })
+    internal fun executeRead(work: () -> Unit): Boolean = try {
+        reads.execute(Runnable { work() }); true
+    } catch (_: java.util.concurrent.RejectedExecutionException) { false }
+
     private val main = Handler(Looper.getMainLooper())
 
     internal fun execute(work: () -> Unit) {

@@ -942,6 +942,15 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         return out
     }
 
+    /** Lightweight dashboard projection: no per-header query of estimate items.
+     * Full list/get/export methods retain their original semantics. */
+    fun dashboardHeaders(): List<EstimateRecord> {
+        val out=mutableListOf<EstimateRecord>()
+        readableDatabase.query("estimates",null,"jobsite_id<>''",null,null,null,"updated_at DESC")
+            .use { c -> while(c.moveToNext()) out += recordFromCursor(c,false) }
+        return out
+    }
+
     fun get(id: Long): EstimateRecord? = readableDatabase.query("estimates", null, "id=?", arrayOf(id.toString()), null, null, null, "1").use { c -> if (c.moveToFirst()) recordFromCursor(c, true) else null }
     fun getByGe360Id(id: String): EstimateRecord? = if (id.isBlank()) null else readableDatabase.query("estimates", null, "ge360_id=?", arrayOf(id), null, null, null, "1").use { c -> if (c.moveToFirst()) recordFromCursor(c, true) else null }
     fun forJobsite(jobsiteId: String): List<EstimateRecord> = if (jobsiteId.isBlank()) emptyList() else {

@@ -468,6 +468,29 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
 
     fun totalMinutesForJobsite(jobsiteId: String): Long = sessionsForJobsite(jobsiteId).sumOf { it.durationMinutes() }
 
+    data class DashboardLabor(val minutes: Long = 0, val cost: Double = 0.0)
+
+    /** One projected cursor, no WorkSession allocation per historical row.
+     * Same historical tariff and duration formula as the legacy dashboard. */
+    fun dashboardLabor(jobsiteIds: Set<String>, now: Long): Map<String, DashboardLabor> {
+        val ids = jobsiteIds.filter(String::isNotBlank).toSet()
+        if (ids.isEmpty()) return emptyMap()
+        val totals = mutableMapOf<String, DashboardLabor>()
+        readableDatabase.query("work_sessions",arrayOf("jobsite_id","started_at","ended_at","hourly_rate"),
+            "jobsite_id<>''",null,null,null,"jobsite_id, started_at ASC").use { c ->
+            while(c.moveToNext()) {
+                val id=c.getString(0)
+                if (id !in ids) continue
+                val end=c.getLong(2)
+                val minutes=((if(end>0) end else now)-c.getLong(1)).coerceAtLeast(0L)/60_000L
+                val previous=totals[id] ?: DashboardLabor()
+                totals[id]=DashboardLabor(previous.minutes+minutes,
+                    previous.cost+(minutes/60.0)*c.getDouble(3).coerceAtLeast(0.0))
+            }
+        }
+        return totals
+    }
+
     // ---- Tariffe / compatibilità ------------------------------------------
 
     fun hourlyRate(collaborator: String): Double {
