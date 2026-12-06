@@ -33,6 +33,9 @@ class JobsitesActivity : AppCompatActivity() {
         clients = ClientStore(this)
         setContentView(buildScreen())
         loadJobsites()
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_CREATE_NEW, false)) {
+            editJobsite(null)
+        }
     }
 
     override fun onResume() {
@@ -466,6 +469,7 @@ class JobsitesActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_CLIENT_ID = "ge360_client_id"
+        const val EXTRA_CREATE_NEW = "ge360_new_jobsite"
         private const val REQUEST_EXPORT = 501
         private const val REQUEST_IMPORT = 502
         private var pendingReplace = false

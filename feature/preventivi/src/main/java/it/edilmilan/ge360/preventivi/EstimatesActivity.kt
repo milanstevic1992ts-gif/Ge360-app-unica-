@@ -86,9 +86,12 @@ class EstimatesActivity : AppCompatActivity() {
         setContentView(buildScreen())
         refresh()
         if (savedInstanceState == null) {
-            intent.getStringExtra(EXTRA_ESTIMATE_ID)?.takeIf { it.isNotBlank() }
-                ?.let(store::getByGe360Id)
-                ?.let(::actions)
+            val existingId = intent.getStringExtra(EXTRA_ESTIMATE_ID)?.takeIf { it.isNotBlank() }
+            if (existingId != null) {
+                store.getByGe360Id(existingId)?.let(::actions)
+            } else if (intent.getBooleanExtra(EXTRA_CREATE_NEW, false)) {
+                editHeader(EstimateRecord())
+            }
         }
     }
 
@@ -2027,6 +2030,7 @@ class EstimatesActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_ESTIMATE_ID = "ge360_estimate_id"
+        const val EXTRA_CREATE_NEW = "ge360_new_estimate"
         private const val REQ_EXPORT = 601
         private const val REQ_IMPORT = 602
         private const val REQ_EVIDENCE_FILE = 603

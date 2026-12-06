@@ -7,6 +7,7 @@ on:
       - 'audit/ge360-final-audit'
       - 'feat/step-21-quick-estimates'
       - 'feat/step-22-design-system'
+      - 'feat/step-23-smart-navigation'
   pull_request:
     branches:
       - 'fix/core-stability-19-automated-testing'

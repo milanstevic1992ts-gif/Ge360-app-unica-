@@ -12,18 +12,16 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import com.google.android.material.floatingactionbutton.FloatingActionButton
-import it.edilmilan.ge360.agenda.AgendaActivity
-import it.edilmilan.ge360.agenda.AgendaEntry
 import it.edilmilan.ge360.backup.BackupScheduler
 import it.edilmilan.ge360.backup.BackupActivity
 import it.edilmilan.ge360.core.backup.RestoreRecoveryState
 import it.edilmilan.ge360.backup.JobsiteReplicaCoordinator
-import it.edilmilan.ge360.cantieri.JobsitesActivity
 import it.edilmilan.ge360.core.common.ui.BaseGeActivity
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.GeRadius
@@ -32,10 +30,6 @@ import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.dp
 import it.edilmilan.ge360.giornata.CollaboratorPaymentReminderScheduler
 import it.edilmilan.ge360.home.HomeFragment
-import it.edilmilan.ge360.planimetrie.FloorPlansActivity
-import it.edilmilan.ge360.preventivi.EstimatesActivity
-import it.edilmilan.ge360.scanner.ScannerActivity
-import it.edilmilan.ge360.spese.ExpensesActivity
 import it.edilmilan.ge360.storage.JobsitePersistenceCoordinator
 import it.edilmilan.ge360.core.common.R as CommonR
 
@@ -47,6 +41,7 @@ class MainActivity : BaseGeActivity() {
     private var currentDestination = R.id.nav_home
     private lateinit var navTabs: Map<Int, NavTab>
     private var servicesStarted = false
+    private var directLaunchPending = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val recoveryPending = RestoreRecoveryState.hasPending(this)
@@ -76,6 +71,7 @@ class MainActivity : BaseGeActivity() {
 
     override fun onResume() {
         super.onResume()
+        directLaunchPending = false
         if (!isFinishing && RestoreRecoveryState.hasPending(this)) openRecovery()
     }
 
@@ -139,8 +135,7 @@ class MainActivity : BaseGeActivity() {
                 }
             )
             tab.container.setOnClickListener {
-                val reselected = destination == currentDestination
-                showDestination(destination, force = reselected)
+                onNavigationTap(destination)
             }
         }
         navTabs = tabs
@@ -217,6 +212,42 @@ class MainActivity : BaseGeActivity() {
         super.onSaveInstanceState(outState)
     }
 
+    /** Direct module launches are user events only, never replayed by saved-state restore. */
+    private fun onNavigationTap(itemId: Int) {
+        val route = SmartNavigation.tabRoute(itemId)
+        if (route != null) {
+            launchOperational(route)
+        } else {
+            showDestination(itemId, force = itemId == currentDestination)
+        }
+    }
+
+    private fun launchOperational(route: SmartNavigation.Route) {
+        if (directLaunchPending || isFinishing || isDestroyed) return
+        if (RestoreRecoveryState.hasPending(this)) {
+            openRecovery()
+            return
+        }
+        directLaunchPending = true
+        runCatching { startActivity(SmartNavigation.intent(this, route)) }
+            .onFailure { error ->
+                directLaunchPending = false
+                Log.e("GE360_NAV", "Errore apertura modulo", error)
+                Toast.makeText(this, "Modulo non disponibile. Riprova.", Toast.LENGTH_LONG).show()
+            }
+    }
+
+    /** Legacy overview remains explicitly reachable from Altro, never a mandatory stop. */
+    fun openSectionOverview(section: String) {
+        val destination = when (section) {
+            MainSectionFragment.SECTION_JOBSITES -> R.id.nav_cantieri
+            MainSectionFragment.SECTION_ESTIMATES -> R.id.nav_preventivi
+            MainSectionFragment.SECTION_FLOORPLANS -> R.id.nav_rilievi
+            else -> return
+        }
+        showDestination(destination, force = true)
+    }
+
     private fun showDestination(itemId: Int, force: Boolean = false) {
         if (!isKnownDestination(itemId)) return
         if (!force && itemId == currentDestination && supportFragmentManager.findFragmentById(R.id.mainContainer) != null) {
@@ -287,6 +318,7 @@ class MainActivity : BaseGeActivity() {
             val selected = destination == itemId
             val tint = if (selected) Ge360Brand.Accent else Ge360Brand.TextSecondary
 
+            tab.container.isSelected = selected
             tab.icon.setColorFilter(tint)
             tab.label.setTextColor(tint)
             tab.label.setTypeface(tab.label.typeface, if (selected) Typeface.BOLD else Typeface.NORMAL)
@@ -380,30 +412,12 @@ class MainActivity : BaseGeActivity() {
         itemId == R.id.nav_altro
 
     private fun showQuickAdd() {
-        val actions = arrayOf(
-            "Cantiere",
-            "Preventivo",
-            "Nuovo rilievo",
-            "Spesa / entrata",
-            "Scansiona documento",
-            "Nota veloce",
-            "Attività",
-            "Appuntamento"
-        )
+        val actions = SmartNavigation.quickActions
         runCatching {
             AlertDialog.Builder(this)
-                .setTitle("Aggiungi rapidamente")
-                .setItems(actions) { _, which ->
-                    when (which) {
-                        0 -> startActivity(Intent(this, JobsitesActivity::class.java))
-                        1 -> startActivity(Intent(this, EstimatesActivity::class.java))
-                        2 -> startActivity(Intent(this, FloorPlansActivity::class.java).putExtra(FloorPlansActivity.EXTRA_CREATE_NEW, true))
-                        3 -> startActivity(Intent(this, ExpensesActivity::class.java))
-                        4 -> startActivity(Intent(this, ScannerActivity::class.java))
-                        5 -> startActivity(Intent(this, AgendaActivity::class.java).putExtra(AgendaActivity.EXTRA_CREATE_KIND, AgendaEntry.NOTE))
-                        6 -> startActivity(Intent(this, AgendaActivity::class.java).putExtra(AgendaActivity.EXTRA_CREATE_KIND, AgendaEntry.TASK))
-                        7 -> startActivity(Intent(this, AgendaActivity::class.java).putExtra(AgendaActivity.EXTRA_CREATE_KIND, AgendaEntry.EVENT))
-                    }
+                .setTitle("Cosa vuoi aggiungere?")
+                .setItems(actions.map { it.label }.toTypedArray()) { _, which ->
+                    actions.getOrNull(which)?.let { launchOperational(it.route) }
                 }
                 .setNegativeButton("Chiudi", null)
                 .show()
@@ -414,15 +428,18 @@ class MainActivity : BaseGeActivity() {
 
     @Suppress("UNUSED_PARAMETER")
     fun openFloorPlans(view: View) {
-        showDestination(R.id.nav_rilievi, force = true)
+        launchOperational(SmartNavigation.Route.FLOOR_PLANS)
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (currentDestination != R.id.nav_home) {
-            showDestination(R.id.nav_home, force = true)
-        } else {
-            super.onBackPressed()
+        when {
+            SmartNavigation.tabRoute(currentDestination) != null ->
+                showDestination(R.id.nav_altro, force = true)
+            currentDestination != R.id.nav_home ||
+                supportFragmentManager.findFragmentById(R.id.mainContainer) is HomeFragment ->
+                showDestination(R.id.nav_home, force = true)
+            else -> super.onBackPressed()
         }
     }
 

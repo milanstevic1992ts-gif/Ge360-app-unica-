@@ -38,6 +38,7 @@ import it.edilmilan.ge360.core.common.ui.geLoad
 import it.edilmilan.ge360.galleria.GalleryActivity
 import it.edilmilan.ge360.giornata.DailyWorkActivity
 import it.edilmilan.ge360.jarvis.ProactiveAlertsActivity
+import it.edilmilan.ge360.jarvis.JarvisActivity
 import it.edilmilan.ge360.scanner.ScannerActivity
 import it.edilmilan.ge360.spese.ExpensesActivity
 import java.time.LocalDate
@@ -292,6 +293,7 @@ class TodayFragment : Fragment() {
                 )
             }
 
+            add("Jarvis", "Parla con il tuo assistente", JarvisActivity::class.java)
             add("La mia giornata", "Urgenze, impegni e attività", OperationalDayActivity::class.java)
             add("Agenda", "Oggi, settimana e mese", AgendaActivity::class.java)
             add("Settimana cantieri", "Squadra, sopralluoghi, materiali", WeeklySitePlannerActivity::class.java)
