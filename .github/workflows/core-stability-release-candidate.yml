@@ -6,6 +6,7 @@ on:
       - 'fix/core-stability-20-release-candidate'
   pull_request:
     branches:
+      - 'fix/core-stability-19-automated-testing'
       - 'fix/core-stability-20-release-candidate'
   workflow_dispatch:
 
@@ -52,6 +53,7 @@ jobs:
       - name: Recheck exact APK and create evidence bundle
         run: |
           bash scripts/check_rc_apk.sh
+          sha256sum -c rc-diagnostics/tested-apk.sha256
           mkdir -p rc-evidence
           cp app/build/outputs/apk/debug/app-debug.apk rc-evidence/GE360-debug-candidate.apk
           (cd rc-evidence && sha256sum GE360-debug-candidate.apk > SHA256SUMS)
