@@ -176,7 +176,8 @@ class GeFilterRow internal constructor(context: Context) : HorizontalScrollView(
     /** Evidenzia il filtro attivo. */
     fun select(value: String) {
         buttons.forEach { (option, button) ->
-            if (option == value) button.applyGe360Primary() else button.applyGe360Secondary()
+            button.isSelected = option == value
+            if (button.isSelected) button.applyGe360Primary() else button.applyGe360Secondary()
         }
     }
 }
@@ -217,7 +218,7 @@ fun Context.geFilterRow(
         row.register(option, button)
         strip.addView(
             button,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(GeTouch.MINIMUM - 8)).apply {
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(GeTouch.MINIMUM)).apply {
                 marginEnd = dp(GeSpace.SM)
             }
         )
@@ -266,6 +267,7 @@ fun Context.geInput(
         radiusDp = GeRadius.CONTROL
     )
     setPadding(dp(GeSpace.MD), dp(GeSpace.SM), dp(GeSpace.MD), dp(GeSpace.SM))
+    minimumHeight = dp(GeTouch.MINIMUM)
     if (!singleLine) gravity = Gravity.TOP
 }
 

@@ -21,6 +21,9 @@ import it.edilmilan.ge360.agenda.AgendaStore
 import it.edilmilan.ge360.agenda.OperationalDayActivity
 import it.edilmilan.ge360.agenda.WeeklySitePlannerActivity
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
+import it.edilmilan.ge360.core.common.ui.geActionTile
+import it.edilmilan.ge360.core.common.ui.geResponsiveTiles
+import it.edilmilan.ge360.core.common.ui.geCompactHeader
 import it.edilmilan.ge360.core.common.ui.GeRadius
 import it.edilmilan.ge360.core.common.ui.GeSpace
 import it.edilmilan.ge360.core.common.ui.GeTouch
@@ -131,51 +134,8 @@ class TodayFragment : Fragment() {
                 .replaceFirstChar { it.uppercase() }
         }.getOrDefault(today.toString())
 
-        val titles = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(context.ge360Eyebrow("EDIL MILAN STEVIC"))
-            addView(TextView(context).apply {
-                text = "Oggi"
-                applyGe360Title(GeType.TITLE)
-            })
-            addView(TextView(context).apply {
-                text = formatted
-                applyGe360Subtitle(GeType.BODY_SM)
-            })
-        }
-
-        val dashboard = TextView(context).apply {
-            text = "Quadro\ncompleto"
-            textSize = GeType.CAPTION
-            gravity = Gravity.CENTER
-            setTextColor(Ge360Brand.Accent)
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(
-                context.dp(GeSpace.MD),
-                context.dp(GeSpace.SM),
-                context.dp(GeSpace.MD),
-                context.dp(GeSpace.SM)
-            )
-            background = context.brandRounded(
-                fill = Ge360Brand.PrimarySoft,
-                stroke = Ge360Brand.PrimarySoft,
-                radiusDp = GeRadius.CONTROL,
-                strokeDp = 0
-            )
-            isClickable = true
-            isFocusable = true
-            contentDescription = "Apri la dashboard completa"
-            setOnClickListener { (activity as? MainActivity)?.openFullDashboard() }
-        }
-
-        return LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(
-                titles,
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            )
-            addView(dashboard)
+        return context.geCompactHeader("Oggi", formatted, "Quadro completo") {
+            (activity as? MainActivity)?.openFullDashboard()
         }
     }
 
@@ -297,103 +257,20 @@ class TodayFragment : Fragment() {
     // Le quattro azioni quotidiane
     // -----------------------------------------------------------------------
 
-    private fun buildActions(context: Context): View {
-        val first = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(
-                actionTile(context, "Ore", "Rapportino di oggi", R.drawable.ic_today_hours) {
-                    startActivity(Intent(context, DailyWorkActivity::class.java))
-                },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            )
-            addView(
-                actionTile(context, "Foto", "Galleria cantieri", R.drawable.ic_today_photo) {
-                    startActivity(Intent(context, GalleryActivity::class.java))
-                },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginStart = context.dp(GeSpace.SM)
-                }
-            )
+    private fun buildActions(context: Context): View = context.geResponsiveTiles(listOf(
+        context.geActionTile("Ore", "Rapportino di oggi", R.drawable.ic_today_hours) {
+            startActivity(Intent(context, DailyWorkActivity::class.java))
+        },
+        context.geActionTile("Foto", "Galleria cantieri", R.drawable.ic_today_photo) {
+            startActivity(Intent(context, GalleryActivity::class.java))
+        },
+        context.geActionTile("Spesa", "Segna un movimento", R.drawable.ic_today_expense) {
+            startActivity(Intent(context, ExpensesActivity::class.java).putExtra(ExpensesActivity.EXTRA_NEW_EXPENSE, true))
+        },
+        context.geActionTile("Scansiona", "Fattura o bolla", R.drawable.ic_today_scan) {
+            startActivity(Intent(context, ScannerActivity::class.java).putExtra(ScannerActivity.EXTRA_SCAN_NOW, true))
         }
-
-        val second = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(
-                actionTile(context, "Spesa", "Segna un movimento", R.drawable.ic_today_expense) {
-                    startActivity(
-                        Intent(context, ExpensesActivity::class.java)
-                            .putExtra(ExpensesActivity.EXTRA_NEW_EXPENSE, true)
-                    )
-                },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            )
-            addView(
-                actionTile(context, "Scansiona", "Fattura o bolla", R.drawable.ic_today_scan) {
-                    startActivity(
-                        Intent(context, ScannerActivity::class.java)
-                            .putExtra(ScannerActivity.EXTRA_SCAN_NOW, true)
-                    )
-                },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginStart = context.dp(GeSpace.SM)
-                }
-            )
-        }
-
-        return LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(first)
-            addView(
-                second,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = context.dp(GeSpace.SM) }
-            )
-        }
-    }
-
-    /** Bersaglio grande: si centra anche con una mano sola e con i guanti. */
-    private fun actionTile(
-        context: Context,
-        label: String,
-        hint: String,
-        iconRes: Int,
-        onClick: () -> Unit
-    ): View = MaterialCardView(context).apply {
-        applyGe360Card(fill = Ge360Brand.SurfaceWarm)
-        isClickable = true
-        isFocusable = true
-        contentDescription = "$label · $hint"
-        setOnClickListener { onClick() }
-        addView(LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            minimumHeight = context.dp(112)
-            setPadding(
-                context.dp(GeSpace.MD),
-                context.dp(GeSpace.LG),
-                context.dp(GeSpace.MD),
-                context.dp(GeSpace.LG)
-            )
-            addView(ImageView(context).apply {
-                setImageResource(iconRes)
-                setColorFilter(Ge360Brand.Accent)
-                layoutParams = LinearLayout.LayoutParams(context.dp(30), context.dp(30))
-            })
-            addView(TextView(context).apply {
-                text = label
-                applyGe360Title(GeType.H3)
-                gravity = Gravity.CENTER
-                setPadding(0, context.dp(GeSpace.SM), 0, 0)
-            })
-            addView(TextView(context).apply {
-                text = hint
-                applyGe360Subtitle(GeType.MICRO)
-                gravity = Gravity.CENTER
-            })
-        })
-    }
+    ))
 
     // -----------------------------------------------------------------------
     // Collegamenti secondari
