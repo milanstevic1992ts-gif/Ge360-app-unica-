@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.atomicWrite
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.preventivi.EstimateRecord
 import org.json.JSONArray
@@ -319,6 +320,20 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         }
         if (recordChange) recordEvent(task.jobsiteId, "TASK", task.title, "${task.source} · ${task.status}", task.ge360Id)
         return id
+    }
+
+    /** Same request ID is a no-op, never an update of an existing task.
+     * The task and its history event share one transaction. */
+    fun saveConfirmedJarvisReminder(task: WorkflowTask): Long = writableDatabase.atomicWrite {
+        require(task.id==0L && task.ge360Id.isNotBlank() && task.title.isNotBlank())
+        val previous=findTaskByGe360(task.ge360Id)
+        if(previous!=null) {
+            require(previous.jobsiteId==task.jobsiteId && previous.title==task.title &&
+                previous.templateId==task.templateId && previous.detail==task.detail) {
+                "Identificativo promemoria già utilizzato"
+            }
+            previous.id
+        } else saveTask(task)
     }
 
     fun updateStatus(task: WorkflowTask, status: String) {
