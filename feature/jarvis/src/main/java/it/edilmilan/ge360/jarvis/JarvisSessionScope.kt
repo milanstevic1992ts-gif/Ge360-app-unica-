@@ -8,7 +8,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Shared Home/Activity request gate; history is scoped to endpoint and credential. */
 object JarvisSessionScope {
     private val active=AtomicBoolean(false)
-    fun acquire()=active.compareAndSet(false,true)
+    private val epoch=java.util.concurrent.atomic.AtomicLong()
+    fun revision()=epoch.get()
+    fun acquire():Boolean {
+        if(!active.compareAndSet(false,true)) return false
+        epoch.incrementAndGet()
+        return true
+    }
     fun release() { active.set(false) }
     fun busy()=active.get()
     private fun prefs(c:Context)=c.applicationContext.getSharedPreferences("ge360_jarvis_ui",Context.MODE_PRIVATE)
@@ -29,6 +35,7 @@ object JarvisSessionScope {
         return write(c,JarvisExecutionConsent.fingerprint(config.baseUrl+"\n"+config.token))
     }
     private fun write(c:Context,binding:String):String {
+        epoch.incrementAndGet()
         val id=UUID.randomUUID().toString()
         check(prefs(c).edit().putString("session_id",id).putString("session_binding_v1",binding).commit()) {
             "Sessione Jarvis non salvata"

@@ -43,6 +43,7 @@ object JarvisProtocol {
             return Analysis(reply,status,intent,executed=true)
         }
         val a=root.optJSONObject("proposedAction")
+        if(root.has("proposedAction")) require(a!=null)
         if(status=="read_only") require(!approval && a==null && !root.has("proposal"))
         if(status=="proposed" && intent=="ge360.memory") {
             require(approval && a!=null && str(a,"type",128)=="ge360.memory.remember" && bool(a,"executionAvailable"))

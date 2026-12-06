@@ -167,7 +167,7 @@ class HomeJarvisChatView @JvmOverloads constructor(
     private fun updateConnectionLabel() {
         val config = settings.get(BridgeService.JARVIS)
         status.text = if (config.configured) {
-            "● Backend configurato · stessa sessione della schermata Jarvis"
+            "● Backend configurato · stessa sessione di Jarvis. Cronologia locale anche di sessioni precedenti."
         } else {
             "○ Backend non configurato · tocca APRI per configurarlo"
         }
@@ -202,6 +202,7 @@ class HomeJarvisChatView @JvmOverloads constructor(
         if(!JarvisSessionScope.acquire()) return
         val requestId=UUID.randomUUID().toString()
         val current=++generation
+        val scopeRevision=JarvisSessionScope.revision()
         input.text.clear()
         appendLine("user",text)
         setBusy(true,"Jarvis sta analizzando…")
@@ -220,9 +221,10 @@ class HomeJarvisChatView @JvmOverloads constructor(
                 if(settings.get(BridgeService.JARVIS)!=config ||
                     runCatching { JarvisSessionScope.session(context,config) }.getOrNull()!=session) return@post
                 response.onSuccess { parsed ->
-                    if(parsed.reminder!=null) {
-                        appendLine("assistant","Promemoria proposto: ${parsed.reminder.title}. Non ancora salvato.")
-                        confirmReminder(parsed.reminder,requestId,current,config,session)
+                    val reminder=parsed.reminder
+                    if(reminder!=null) {
+                        appendLine("assistant","Promemoria proposto: ${reminder.title}. Non ancora salvato.")
+                        confirmReminder(reminder,requestId,current,config,session,scopeRevision)
                     } else {
                         appendLine("assistant",parsed.reply+"\n\nRisposta del server: verifica eventuali dati aziendali negli archivi."+
                             if(parsed.memory!=null) "\nApri Jarvis per una nuova analisi e conferma della memoria." else "")
@@ -237,7 +239,7 @@ class HomeJarvisChatView @JvmOverloads constructor(
     }
 
     private fun confirmReminder(action:JarvisProtocol.Reminder,requestId:String,current:Long,
-                                config:it.edilmilan.ge360.core.bridge.BridgeServiceConfig,session:String) {
+                                config:it.edilmilan.ge360.core.bridge.BridgeServiceConfig,session:String,scopeRevision:Long) {
         val app=context.applicationContext
         setBusy(true,"Verifica cantiere del promemoria…")
         thread(name="ge360-reminder-preview") {
@@ -260,6 +262,7 @@ class HomeJarvisChatView @JvmOverloads constructor(
                         .setPositiveButton("Salva") { _,_ ->
                             if(!isAttachedToWindow || generation!=current || saving ||
                                 JarvisSessionScope.busy() || JarvisSessionScope.uncertain(context) ||
+                                JarvisSessionScope.revision()!=scopeRevision ||
                                 settings.get(BridgeService.JARVIS)!=config ||
                                 runCatching { JarvisSessionScope.session(context,config) }.getOrNull()!=session) {
                                 status.text="Contesto cambiato: ripeti l'analisi"; return@setPositiveButton
