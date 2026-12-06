@@ -31,3 +31,6 @@ Record PASS/FAIL/BLOCKED, exact commit, APK hash, test device/Android, backend c
 
 ## Reproduction
 Use JDK 17 / Gradle 8.9 / SDK 35. python3 -m unittest discover -s scripts -p 'test_*.py'; python3 scripts/run_core_stability_tests.py; gradle :app:assembleDebug; bash scripts/check_rc_apk.sh; on a fresh isolated emulator only, bash scripts/run_rc_emulator.sh. See Actions: GE360 Release Candidate Gate.
+
+## Second CI remediation
+Step 19 run 47642833881 failed at Backup and Jarvis compilation: both consumers lacked core:common on the compile classpath after Step 10 introduced public PreservingSQLiteOpenHelper supertypes. Add explicit project dependency in both modules; no database helper or store behavior changes. 12/15 JVM modules produced reports; full rerun is mandatory. The Step 20 branch includes these Gradle fixes, so the opening no-runtime-change statement remains true for Kotlin sources and database schema.
