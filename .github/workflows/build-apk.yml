@@ -25,31 +25,13 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Verify static GE360 contracts
-        run: |
-          for f in scripts/verify-*.sh; do bash "$f"; done
-
       - name: Build installable debug APK
         run: gradle :app:assembleDebug --stacktrace
 
-      - name: Run critical module tests
-        id: tests
-        continue-on-error: true
+      - name: Run complete regression gate
         run: |
-          gradle \
-            :app:testDebugUnitTest \
-            :core:common:testDebugUnitTest \
-            :core:backup:testDebugUnitTest \
-            :feature:backup:testDebugUnitTest \
-            :feature:agenda:testDebugUnitTest \
-            :feature:giornata:testDebugUnitTest \
-            :feature:attrezzi:testDebugUnitTest \
-            :feature:planimetrie:testDebugUnitTest \
-            :feature:preventivi:testDebugUnitTest \
-            :feature:fisco:testDebugUnitTest \
-            :feature:spese:testDebugUnitTest \
-            --stacktrace
-
+          python3 -m unittest discover -s scripts -p 'test_core_stability_gate.py'
+          python3 scripts/run_core_stability_tests.py
 
       - name: Verify APK structure and checksum
         if: success()
@@ -74,6 +56,3 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Enforce all unit tests passed
-        if: steps.tests.outcome != 'success'
-        run: exit 1

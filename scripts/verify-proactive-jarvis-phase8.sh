@@ -17,7 +17,7 @@ done
 grep -Fq 'PeriodicWorkRequestBuilder<JarvisProactiveWorker>(15, TimeUnit.MINUTES)' "$proactive"
 grep -Fq 'NetworkType.CONNECTED' "$proactive"
 grep -Fq '/api/v1/jarvis/proactive?limit=50&minimum_severity=' "$proactive"
-grep -Fq 'root.optBoolean("actionsExecuted", true)' "$proactive"
+grep -Fq 'root.opt("actionsExecuted") != false' "$proactive"
 grep -Fq 'JarvisProactivePolicy.shouldNotify' "$proactive"
 grep -Fq 'markSeen(posted)' "$proactive"
 grep -Fq 'POST_NOTIFICATIONS' "$manifest"
