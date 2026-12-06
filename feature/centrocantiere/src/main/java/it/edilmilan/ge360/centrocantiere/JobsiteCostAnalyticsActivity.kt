@@ -126,8 +126,8 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
         body.addView(sectionTitle("MATERIALI CONSUMATI", "Valore dei prelievi Materiali 2.0 collegati a questo cantiere."))
         body.addView(chartCard(data.materialSlices, data.stockMaterialCost, "MAGAZZINO", emptyMessage = "Nessun consumo di magazzino valorizzato."))
         body.addView(metricLine("Sovrapposizione verificata",money(data.materialOverlap)))
-        body.addView(metricLine("Massimo dei costi noti senza duplicati verificati",money(data.materialUpperEstimate)))
-        body.addView(methodText("Stima prudente nel margine: massimo tra acquisti e consumi noti. Le differenze non riconciliate possono nascondere costi distinti. Collegamenti da verificare: ${data.materialInvalidLinks}."))
+        body.addView(metricLine("Massimo stimato delle voci riconciliabili",money(data.materialUpperEstimate)))
+        body.addView(methodText("Il margine usa una stima minima dei costi materiali (massimo tra acquisti e consumi noti), quindi può sovrastimare l'utile. Il massimo esposto riguarda solo le voci riconciliabili. Collegamenti da verificare: ${data.materialInvalidLinks}. Spese materiali escluse dal confronto: ${data.materialExcludedExpenses}."))
         body.addView(MaterialButton(this).apply {
             text = "RICONCILIA MATERIALI E SPESE"
             applyGe360Secondary()
@@ -323,6 +323,7 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
         val stockMaterialCents = EconomicEngine.sum(materialValueRows.map { it.second })
         val stockMaterialCost = money(stockMaterialCents)
         val purchaseFacts = expenses.mapNotNull(::materialExpenseFact)
+        val materialExcludedExpenses = expenses.count { category(it) == "materiali" } - purchaseFacts.size
         val links = materialStore.expenseLinks().filter { it.expense.job == jobsite.ge360Id }
         val materialReconciliation = InventoryExpenseReconciliation.summarize(purchaseFacts,
             materialValueRows.map { InventoryExpenseReconciliation.Consumption(it.first.ge360Id,jobsite.ge360Id,it.second) },links)
@@ -401,6 +402,7 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
             materialOverlap = money(materialReconciliation.verifiedOverlap),
             materialUpperEstimate = money(materialReconciliation.upperEstimate),
             materialInvalidLinks = materialReconciliation.invalidLinks,
+            materialExcludedExpenses = materialExcludedExpenses,
             costSlices = costSlices,
             laborSlices = laborSlices,
             materialSlices = materialSlices
@@ -663,6 +665,7 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
         val materialOverlap: Double,
         val materialUpperEstimate: Double,
         val materialInvalidLinks: Int,
+        val materialExcludedExpenses: Int,
         val costSlices: List<DonutSlice>,
         val laborSlices: List<DonutSlice>,
         val materialSlices: List<DonutSlice>
