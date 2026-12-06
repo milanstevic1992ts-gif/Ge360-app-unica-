@@ -12,28 +12,14 @@ data class BridgeHttpResponse(val code: Int, val text: String) {
     fun jsonArray(): JSONArray = JSONArray(text.ifBlank { "[]" })
 }
 
-/**
- * Il server ha risposto, ma con un codice fuori da 2xx.
- *
- * Serve a distinguere i tre esiti che prima erano indistinguibili, perche' per
- * chi scrive dati non sono affatto equivalenti:
- *
- * - **[BridgeHttpException] 4xx**: la richiesta e' arrivata ed e' stata
- *   rifiutata. Non ha prodotto nulla: ritentarla identica e' inutile.
- * - **[BridgeHttpException] 5xx**: la richiesta e' arrivata e il server e'
- *   andato in errore. Puo' avere comunque scritto qualcosa.
- * - **[IOException] semplice**: nessuna risposta (timeout, connessione caduta).
- *   La richiesta puo' essere arrivata o no: l'esito e' ignoto.
- *
- * Il messaggio mantiene il formato "HTTP <codice>: <corpo>" di prima, cosi' i
- * testi mostrati all'utente e quelli salvati non cambiano aspetto.
- */
+/** HTTP error code only. A non-2xx response does not prove that a mutation did not occur. */
 class BridgeHttpException(
     val code: Int,
-    val bodySnippet: String
-) : IOException("HTTP $code" + if (bodySnippet.isBlank()) "" else ": $bodySnippet") {
+    @Suppress("UNUSED_PARAMETER") bodySnippet: String
+) : IOException("HTTP $code") {
+    val bodySnippet: String get() = ""
 
-    /** True quando il server ha rifiutato la richiesta senza elaborarla. */
+    /** HTTP classification only; not a guarantee of no side effects. */
     val isClientError: Boolean get() = code in 400..499
 
     /** True quando il server ha ricevuto la richiesta ma e' andato in errore. */
@@ -51,37 +37,60 @@ class JsonHttpClient {
         followRedirects: Boolean = true
     ): BridgeHttpResponse {
         require(config.configured) { "Servizio non configurato" }
-        if (config.baseUrl.startsWith("http://", true) && !config.allowInsecureHttp) {
-            error("HTTP non sicuro bloccato: abilitalo esplicitamente oppure usa HTTPS")
-        }
         val cleanPath = if (path.startsWith('/')) path else "/$path"
+        val verb = method.uppercase(java.util.Locale.ROOT)
+        val requestId = UUID.randomUUID().toString()
+        try {
+            BridgeRequestPolicy.validate(config.baseUrl,config.token,config.allowInsecureHttp,cleanPath,verb,extraHeaders)
+        } catch (_: Exception) {
+            BridgeSecurityAudit.event(requestId,"BLOCKED")
+            throw IllegalArgumentException("Richiesta Bridge bloccata: verifica HTTPS, token e parametri")
+        }
+        require(timeoutMs in 1..120_000)
+        require(body == null || verb !in setOf("GET","HEAD"))
+        val encoded = body?.toString()?.toByteArray(Charsets.UTF_8)
+        require(encoded == null || encoded.size <= 32 * 1024 * 1024) { "Richiesta Bridge troppo grande" }
         val connection = (URL(config.baseUrl.trimEnd('/') + cleanPath).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = followRedirects
-            requestMethod = method.uppercase()
+            // Retain the old parameter for source compatibility; never follow redirects.
+            instanceFollowRedirects = false
+            requestMethod = verb
             connectTimeout = timeoutMs
             readTimeout = timeoutMs
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("X-GE360-Protocol", "2")
             setRequestProperty("X-GE360-Api-Version", "1")
-            setRequestProperty("X-GE360-Request-Id", UUID.randomUUID().toString())
-            if (config.token.isNotBlank()) setRequestProperty("Authorization", "Bearer ${config.token}")
+            useCaches = false
+            setRequestProperty("X-GE360-Request-Id", requestId)
+            if (!BridgeRequestPolicy.publicProbe(cleanPath,verb) && config.token.isNotBlank()) setRequestProperty("Authorization", "Bearer ${config.token}")
             extraHeaders.forEach { (name, value) ->
                 require(HEADER_NAME.matches(name)) { "Nome header HTTP non valido" }
                 require(!value.contains('\r') && !value.contains('\n')) { "Valore header HTTP non valido" }
                 setRequestProperty(name, value)
             }
             doInput = true
-            if (body != null) doOutput = true
+            if (encoded != null) {
+                doOutput = true
+                setFixedLengthStreamingMode(encoded.size)
+            }
         }
         try {
-            if (body != null) connection.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(body.toString()) }
+            if (encoded != null) connection.outputStream.use { it.write(encoded) }
             val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.let { readCapped(it) }.orEmpty()
-            if (code !in 200..299) throw BridgeHttpException(code, text.take(ERROR_SNIPPET_CHARS))
+            BridgeSecurityAudit.event(requestId,"HTTP_$code")
+            if (code !in 200..299) {
+                connection.errorStream?.close()
+                throw BridgeHttpException(code, "")
+            }
+            val text = connection.inputStream?.let { readCapped(it) }.orEmpty()
             return BridgeHttpResponse(code, text)
+        } catch (e: BridgeHttpException) {
+            throw e
+        } catch (_: Exception) {
+            BridgeSecurityAudit.event(requestId,"TRANSPORT_UNCERTAIN")
+            throw IOException("Comunicazione Bridge non confermata")
         } finally {
+            encoded?.fill(0)
             connection.disconnect()
         }
     }

@@ -329,7 +329,7 @@ class ProactiveAlertsActivity : AppCompatActivity() {
                     toast(if (state == "executed") "Azione eseguita e registrata" else "Proposta: $state")
                     refresh()
                 }.onFailure { error ->
-                    toast("Azione non eseguita: ${error.message}")
+                    toast("Esito azione non confermato: verifica lo stato prima di riprovare")
                     refresh()
                 }
             }

@@ -41,6 +41,7 @@ class MarketingActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         settings = SecureBridgeSettings(this)
         setContentView(buildScreen())
         loadConfig()
@@ -66,7 +67,12 @@ class MarketingActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12))
                 addView(title("Connessione GE360 Marketing"))
                 url = field("URL server, es. https://marketing.miodominio.it")
-                token = field("Token Bridge opzionale").apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
+                token = field("Token Bridge (HTTPS)").apply {
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    isSaveEnabled = false
+                    importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                    imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                }
                 allowHttp = CheckBox(this@MarketingActivity).apply { text = "Consenti HTTP locale non cifrato" }
                 addView(url, lp52()); addView(token, lp52()); addView(allowHttp)
                 addView(LinearLayout(this@MarketingActivity).apply {

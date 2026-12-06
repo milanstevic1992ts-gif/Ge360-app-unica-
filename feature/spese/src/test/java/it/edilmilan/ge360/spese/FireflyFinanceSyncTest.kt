@@ -53,7 +53,7 @@ class FireflyFinanceSyncTest {
     @Test
     fun `un errore del server durante una creazione lascia l'esito ignoto`() {
         // Il server ha ricevuto la richiesta: puo' aver scritto comunque.
-        listOf(500, 502, 503).forEach { code ->
+        listOf(301, 302, 307, 308, 408, 409, 429, 500, 502, 503).forEach { code ->
             assertTrue(
                 "HTTP $code dovrebbe essere incerto",
                 FireflyFinanceSync.isOutcomeUnknown(
@@ -67,7 +67,7 @@ class FireflyFinanceSyncTest {
     @Test
     fun `una richiesta rifiutata non ha prodotto nulla`() {
         // 4xx: la richiesta e' arrivata ed e' stata scartata senza effetti.
-        listOf(400, 401, 404, 409, 422).forEach { code ->
+        listOf(400, 401, 403, 404, 422).forEach { code ->
             assertFalse(
                 "HTTP $code dovrebbe essere un errore definitivo",
                 FireflyFinanceSync.isOutcomeUnknown(
@@ -106,13 +106,11 @@ class FireflyFinanceSyncTest {
     }
 
     @Test
-    fun `una risposta senza id non e un esito ignoto`() {
-        // Il server ha risposto 2xx ma senza l'id: sappiamo che e' arrivata, il
-        // problema e' la risposta malformata, non l'incertezza.
-        assertFalse(
+    fun `una risposta senza id lascia la creazione da riconciliare`() {
+        assertTrue(
             FireflyFinanceSync.isOutcomeUnknown(
                 creating = true,
-                error = IllegalArgumentException("Firefly non ha restituito l'ID della transazione")
+                error = IOException("Firefly non ha confermato l'ID della transazione")
             )
         )
     }

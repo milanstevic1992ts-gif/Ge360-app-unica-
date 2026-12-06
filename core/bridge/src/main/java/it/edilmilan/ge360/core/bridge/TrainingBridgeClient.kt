@@ -43,7 +43,10 @@ class TrainingBridgeClient(private val http: JsonHttpClient = JsonHttpClient()) 
         body: JSONObject? = null,
         timeoutMs: Int = 10_000
     ): BridgeHttpResponse {
-        require(trainer.deviceId.isNotBlank()) { "Identita' Trainer non disponibile" }
+        require(trainer.deviceId.matches(Regex("^[A-Za-z0-9._:-]{3,128}$"))) { "Identita' Trainer non disponibile" }
+        require(trainer.boundEndpoint.isNotBlank() && trainer.boundEndpoint == server.baseUrl) {
+            "Trainer non abbinato a questo server: reinserisci la credenziale"
+        }
         require(trainer.trainerToken.isNotBlank()) { "Dispositivo Trainer non abbinato" }
         require(TrainerDeviceIdentity.validTrainerToken(trainer.trainerToken)) {
             "Credenziale Trainer non valida"
@@ -257,7 +260,7 @@ class TrainingBridgeClient(private val http: JsonHttpClient = JsonHttpClient()) 
         require(relative.isNotBlank()) { "Percorso Training Bridge incompleto" }
         val pathOnly = relative.substringBefore('?')
         require(!pathOnly.split('/').any { it == ".." || it == "." }) { "Percorso Training Bridge non valido" }
-        return "/api/v1/training/$relative"
+        return "/api/v1/training/$relative".also(BridgeRequestPolicy::validatePath)
     }
 
     private fun review(

@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Typeface
 import android.text.InputType
+import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -33,6 +34,8 @@ class TrainerPairingDialog(
 ) {
     private val trainerSettings = SecureTrainerDeviceSettings(activity)
     private val training = TrainingBridgeClient(http)
+    private var pairingGeneration = 0L
+    private var pairingBusy = false
 
     fun show() {
         val deviceId = trainerSettings.deviceId()
@@ -72,6 +75,9 @@ class TrainerPairingDialog(
             }
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             isSingleLine = true
+            isSaveEnabled = false
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         }
         root.addView(tokenInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))
 
@@ -108,60 +114,55 @@ class TrainerPairingDialog(
                 confirmClear(status, tokenInput)
             }
         }
+        dialog.setOnDismissListener {
+            pairingGeneration++
+            pairingBusy = false
+            tokenInput.text?.clear()
+        }
         dialog.show()
+        dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     private fun pairOrVerify(tokenInput: EditText, status: TextView) {
+        if (pairingBusy) return
         val typed = tokenInput.text.toString().trim()
-        if (typed.isNotBlank()) {
-            val saved = runCatching { trainerSettings.saveTrainerToken(typed) }
-            if (saved.isFailure) {
-                tokenInput.text?.clear()
-                status.text = saved.exceptionOrNull()?.message ?: "Credenziale Trainer non valida"
-                return
-            }
-            tokenInput.text?.clear()
-            tokenInput.hint = "Credenziale salvata · lascia vuoto per verificarla"
-        }
-
-        val trainer = trainerSettings.get()
-        if (!trainer.paired) {
-            status.text = "Inserisci prima la credenziale Trainer generata dal server GE360"
-            return
-        }
+        tokenInput.text?.clear()
         val server = bridgeSettings.get(BridgeService.JARVIS)
-        if (!server.configured) {
-            status.text = "Configura prima la connessione Jarvis"
-            return
+        if (!server.configured || server.token.isBlank() || !server.baseUrl.startsWith("https://",true)) {
+            status.text = "Configura prima Jarvis HTTPS con token"; return
         }
-
+        val old = trainerSettings.get()
+        val candidate = if (typed.isBlank()) old else old.copy(trainerToken=typed,boundEndpoint=server.baseUrl)
+        if (!candidate.paired || candidate.boundEndpoint != server.baseUrl) {
+            status.text = "Inserisci una credenziale Trainer per questo server"; return
+        }
+        pairingBusy = true
+        val generation = ++pairingGeneration
         status.text = "Verifica autorizzazione Trainer in corso..."
         thread(name = "ge360-trainer-pairing") {
-            val check = runCatching { training.me(server, trainer) }
+            val check = runCatching {
+                val me = training.me(server,candidate)
+                require(me.optString("deviceId") == candidate.deviceId && me.optBoolean("enabled",false)) {
+                    "Il server non ha confermato questo dispositivo"
+                }
+                me
+            }
             activity.runOnUiThread {
+                if (generation != pairingGeneration || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                pairingBusy = false
                 check.onSuccess { me ->
-                    val returnedId = me.optString("deviceId")
-                    val enabled = me.optBoolean("enabled", false)
-                    if (returnedId != trainer.deviceId || !enabled) {
-                        trainerSettings.clearTrainerToken()
-                        tokenInput.hint = "Credenziale Trainer trn_..."
-                        status.text = "Il server non ha confermato questo dispositivo Trainer"
+                    runCatching {
+                        require(bridgeSettings.get(BridgeService.JARVIS) == server && trainerSettings.get() == old) {
+                            "Configurazione cambiata: ripeti la verifica"
+                        }
+                        if (typed.isNotBlank()) trainerSettings.saveTrainerToken(typed,server)
+                    }.onSuccess {
+                        tokenInput.hint = "Credenziale verificata · lascia vuoto per verificarla"
+                        status.text = "Trainer autorizzato · credenziale v${me.optInt("credentialVersion",0)}"
                         onStateChanged?.invoke()
-                        return@onSuccess
-                    }
-                    val version = me.optInt("credentialVersion", 0)
-                    val label = me.optString("label", trainerSettings.deviceLabel())
-                    status.text = "Trainer autorizzato · $label · credenziale v$version"
-                    onStateChanged?.invoke()
-                }.onFailure { error ->
-                    if (error.message.orEmpty().startsWith("HTTP 403")) {
-                        trainerSettings.clearTrainerToken()
-                        tokenInput.hint = "Credenziale Trainer trn_..."
-                        status.text = "Credenziale rifiutata o revocata dal server · abbinamento locale rimosso"
-                        onStateChanged?.invoke()
-                    } else {
-                        status.text = "Impossibile verificare ora il Trainer: ${safeMessage(error)}"
-                    }
+                    }.onFailure { status.text = "Abbinamento non salvato: ${it.message}" }
+                }.onFailure {
+                    status.text = "Verifica non riuscita: controlla credenziale e server. Nessun nuovo token salvato."
                 }
             }
         }
@@ -176,6 +177,8 @@ class TrainerPairingDialog(
             .setTitle("Disaccoppiare questo telefono?")
             .setMessage("Viene cancellata solo la credenziale locale. La revoca definitiva del dispositivo resta disponibile sul server GE360.")
             .setPositiveButton("DISACCOPPIA") { _, _ ->
+                pairingGeneration++
+                pairingBusy = false
                 trainerSettings.clearTrainerToken()
                 tokenInput.text?.clear()
                 tokenInput.hint = "Credenziale Trainer trn_..."
