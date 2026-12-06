@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Typeface
 import android.text.InputType
+import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -144,6 +145,10 @@ class TrainerPairingDialog(
         thread(name = "ge360-trainer-pairing") {
             val check = runCatching { training.me(server, trainer) }
             activity.runOnUiThread {
+                // Ignore stale checks after token or endpoint changes; they must
+                // not clear a newly paired credential.
+                if (trainerSettings.get() != trainer || bridgeSettings.get(BridgeService.JARVIS) != server ||
+                    activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 check.onSuccess { me ->
                     val returnedId = me.optString("deviceId")
                     val enabled = me.optBoolean("enabled", false)

@@ -20,6 +20,7 @@ object BridgeRequestPolicy {
         return uri
     }
     fun validatePath(value: String) {
+        URI(value) // reject malformed percent escapes, including in query
         val path = value.substringBefore('?')
         require(path.startsWith("/") && !path.startsWith("//") &&
             path.matches(Regex("[A-Za-z0-9._~/-]+")) &&

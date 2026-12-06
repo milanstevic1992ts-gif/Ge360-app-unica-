@@ -56,7 +56,13 @@ class JarvisActivity : AppCompatActivity() {
     private var lastResponse: JSONObject? = null
     private val consent = JarvisExecutionConsent()
     private var inFlight = false
-    private var uncertainExecution = false
+    private var uncertainExecution: Boolean
+        get() = prefs.getBoolean("execution_unconfirmed_v1",false)
+        set(value) {
+            check(prefs.edit().putBoolean("execution_unconfirmed_v1",value).commit()) {
+                "Stato di esecuzione non salvabile"
+            }
+        }
     private val prefs by lazy { getSharedPreferences("ge360_jarvis_ui", MODE_PRIVATE) }
 
     private val voiceTrainerLauncher = registerForActivityResult(
@@ -288,6 +294,14 @@ class JarvisActivity : AppCompatActivity() {
 
     private fun send(c: BridgeServiceConfig, outgoing: String, session: String, generation: Long, dryRun: Boolean) {
         if (inFlight) return
+        // Persist uncertainty BEFORE transmitting a confirmed write. A kill or
+        // timeout must not make it silently retryable after recreation.
+        if (!dryRun) {
+            try { uncertainExecution = true } catch (_: Exception) {
+                toast("Impossibile registrare lo stato di sicurezza: invio bloccato")
+                return
+            }
+        }
         inFlight = true
         execute.isEnabled = false
         val body = JSONObject().put("text",outgoing).put("sessionId",session).put("dryRun",dryRun)
@@ -311,9 +325,12 @@ class JarvisActivity : AppCompatActivity() {
                     correctTraining.isEnabled = lastUserText.isNotBlank() && lastAssistantText.isNotBlank()
                     status.text = if (dryRun) "Analisi completata · nessuna esecuzione richiesta"
                         else "Risposta esecutiva: ${root.optString("actionStatus","non confermata")}"
-                    if (!dryRun && root.optString("actionStatus") !in setOf("executed","blocked")) uncertainExecution = true
+                    if (!dryRun && root.optString("actionStatus") in setOf("executed","blocked")) {
+                        runCatching { uncertainExecution = false }.onFailure {
+                            status.text = "Esito ricevuto, ma verifica di sicurezza ancora necessaria"
+                        }
+                    }
                 }.onFailure {
-                    if (!dryRun) uncertainExecution = true
                     status.text = if (dryRun) "Analisi non disponibile" else "Esito esecuzione incerto: verifica sul server, non ripetere"
                     result.text = status.text
                 }
@@ -404,8 +421,8 @@ class JarvisActivity : AppCompatActivity() {
             AlertDialog.Builder(this).setTitle("Verifica esecuzione precedente")
                 .setMessage("Apri il server e verifica se la memoria è stata salvata. Non ripetere il comando senza controllo.")
                 .setNegativeButton("Annulla",null).setPositiveButton("Ho verificato") { _,_ ->
-                    uncertainExecution=false
-                    newSession()
+                    runCatching { uncertainExecution=false }.onSuccess { newSession() }
+                        .onFailure { toast("Impossibile salvare la verifica") }
                 }.show()
             return
         }

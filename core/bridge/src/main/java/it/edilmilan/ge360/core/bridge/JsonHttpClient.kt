@@ -15,8 +15,9 @@ data class BridgeHttpResponse(val code: Int, val text: String) {
 /** HTTP error code only. A non-2xx response does not prove that a mutation did not occur. */
 class BridgeHttpException(
     val code: Int,
-    val bodySnippet: String
+    @Suppress("UNUSED_PARAMETER") bodySnippet: String
 ) : IOException("HTTP $code") {
+    val bodySnippet: String get() = ""
 
     /** HTTP classification only; not a guarantee of no side effects. */
     val isClientError: Boolean get() = code in 400..499
