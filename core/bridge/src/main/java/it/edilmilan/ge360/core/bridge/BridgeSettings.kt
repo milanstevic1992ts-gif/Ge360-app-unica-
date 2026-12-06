@@ -17,7 +17,8 @@ enum class BridgeService(val key: String) { MARKETING("marketing"), JARVIS("jarv
 data class BridgeServiceConfig(
     val baseUrl: String = "",
     val token: String = "",
-    val allowInsecureHttp: Boolean = false
+    val allowInsecureHttp: Boolean = false,
+    val credentialUnavailable: Boolean = false
 ) {
     val configured: Boolean get() = baseUrl.isNotBlank()
     override fun toString(): String = "BridgeServiceConfig(configured=$configured, tokenPresent=${token.isNotBlank()})"
@@ -32,9 +33,15 @@ class SecureBridgeSettings(private val context: Context) {
             if (storedUrl.isBlank()) DEFAULT_GE360_SERVER_URL
             else runCatching { normalizeServerUrl(storedUrl) }.getOrDefault("")
         } else if (storedUrl.isBlank()) "" else runCatching { normalizeBaseUrl(storedUrl) }.getOrDefault("")
+        val ciphertext = prefs.getString("${service.key}_token","").orEmpty()
+        val decoded = runCatching {
+            if (ciphertext.isNotBlank()) require(baseUrl.isNotBlank() && storedUrl.isNotBlank())
+            decrypt(ciphertext,service,baseUrl)
+        }
         return BridgeServiceConfig(
             baseUrl = baseUrl,
-            token = if (baseUrl.isBlank() || storedUrl.isBlank()) "" else decrypt(prefs.getString("${service.key}_token", "").orEmpty(),service,baseUrl),
+            token = decoded.getOrDefault(""),
+            credentialUnavailable = decoded.isFailure,
             allowInsecureHttp = prefs.getBoolean("${service.key}_allow_http", false) &&
                 baseUrl.startsWith("http://", ignoreCase = true)
         )
@@ -44,8 +51,11 @@ class SecureBridgeSettings(private val context: Context) {
         val normalized = if (service == BridgeService.JARVIS) normalizeServerUrl(baseUrl) else normalizeBaseUrl(baseUrl)
         require(BridgeRequestPolicy.validSecret(token.trim())) { "Credenziale Bridge non valida" }
         require(token.isBlank() || normalized.startsWith("https://",true)) { "Il token richiede HTTPS" }
-        val old = runCatching { get(service) }.getOrNull()
-        require(old == null || old.baseUrl == normalized || old.token.isBlank() || token.trim() != old.token) {
+        val old = get(service)
+        require(!old.credentialUnavailable || token.isNotBlank()) {
+            "Credenziale non leggibile: inserisci un nuovo token oppure rimuovi esplicitamente la configurazione"
+        }
+        require(old.baseUrl == normalized || old.token.isBlank() || token.trim() != old.token) {
             "Server cambiato: non riutilizzare il token precedente"
         }
         check(prefs.edit()

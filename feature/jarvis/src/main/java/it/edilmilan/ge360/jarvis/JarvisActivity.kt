@@ -228,7 +228,11 @@ class JarvisActivity : AppCompatActivity() {
     private fun loadConfig() {
         val c = settings.get(BridgeService.JARVIS)
         url.setText(c.baseUrl); token.setText(c.token); allowHttp.isChecked = c.allowInsecureHttp
-        status.text = if (c.configured) "Jarvis configurato · sessione ${sessionId().take(8)}" else "Backend Jarvis non configurato"
+        status.text = when {
+            c.credentialUnavailable -> "Credenziale non leggibile: reinserisci il token"
+            c.configured -> "Jarvis configurato · sessione ${sessionId().take(8)}"
+            else -> "Backend Jarvis non configurato"
+        }
     }
 
     private fun saveConfig(): BridgeServiceConfig? = runCatching {
@@ -251,16 +255,18 @@ class JarvisActivity : AppCompatActivity() {
             val response = runCatching {
                 val health = http.request(c, "/health").jsonObject()
                 val capabilities = runCatching { http.request(c, "/api/v1/capabilities").jsonObject() }.getOrNull()
-                health to capabilities
+                Triple(health, capabilities, verifyBackendAuthentication(c))
             }
             runOnUiThread {
-                response.onSuccess { (h, caps) ->
+                response.onSuccess { (h, caps, auth) ->
                     status.text = "Jarvis ${h.optString("status", "?")} · PostgreSQL ${h.optString("postgres", "?")} · Redis ${h.optString("redis", "?")}"
                     val details = buildString {
                         appendLine("Servizio: ${h.optString("service", "GE360 Jarvis")}")
                         appendLine("Versione: ${h.optString("version", "?")}")
                         appendLine("PostgreSQL: ${h.optString("postgres", "?")}")
                         appendLine("Redis: ${h.optString("redis", "?")}")
+                        appendLine()
+                        appendLine("Autenticazione API: $auth")
                         caps?.let {
                             appendLine(); appendLine("Protocollo: ${it.optString("protocolVersion", "?")}")
                             appendLine("API: ${it.optString("apiVersion", "?")}")
@@ -272,6 +278,21 @@ class JarvisActivity : AppCompatActivity() {
                 }.onFailure { status.text = "Jarvis non raggiungibile: ${it.message}" }
             }
         }
+    }
+
+    /** Explicit operator diagnostic, read-only, no response payload displayed.
+     * A successful public health probe alone proves nothing about authorization. */
+    private fun verifyBackendAuthentication(c: BridgeServiceConfig): String {
+        if (!c.baseUrl.startsWith("https://",true) || c.token.isBlank())
+            return "non verificata: configura HTTPS e token"
+        val invalid = c.copy(token="ge360-diagnostic-invalid-${UUID.randomUUID()}")
+        val rejected = runCatching { http.request(invalid,"/api/v1/sync/state") }
+        if (rejected.isSuccess) return "ATTENZIONE: endpoint riservato accessibile con token di prova"
+        val code = (rejected.exceptionOrNull() as? it.edilmilan.ge360.core.bridge.BridgeHttpException)?.code
+        if (code !in listOf(401,403)) return "non verificabile: risposta inattesa al token di prova"
+        val actual = runCatching { http.request(c,"/api/v1/sync/state") }
+        return if (actual.isSuccess) "verificata su /api/v1/sync/state: prova rifiutata, token configurato accettato"
+        else "token configurato non confermato"
     }
 
     private fun analyze() {
