@@ -1041,27 +1041,11 @@ class BackupCoordinator(private val context: Context) {
         }
     }
 
-    private fun remapJobsiteClientIds(json: String, clientIds: Map<String, Long>): String {
-        val root = JSONObject(json)
-        val rows = root.optJSONArray("jobsites") ?: return json
-        for (i in 0 until rows.length()) {
-            val row = rows.getJSONObject(i)
-            val uuid = row.optString("clientGe360Id", "")
-            row.put("clientId", clientIds[uuid] ?: 0L)
-        }
-        return root.toString()
-    }
+    private fun remapJobsiteClientIds(json: String, clientIds: Map<String, Long>): String =
+        BackupClientIdRemapper.remap(json, "jobsites", clientIds)
 
-    private fun remapEstimateClientIds(json: String, clientIds: Map<String, Long>): String {
-        val root = JSONObject(json)
-        val rows = root.optJSONArray("estimates") ?: return json
-        for (i in 0 until rows.length()) {
-            val row = rows.getJSONObject(i)
-            val uuid = row.optString("clientGe360Id", "")
-            row.put("clientId", clientIds[uuid] ?: 0L)
-        }
-        return root.toString()
-    }
+    private fun remapEstimateClientIds(json: String, clientIds: Map<String, Long>): String =
+        BackupClientIdRemapper.remap(json, "estimates", clientIds)
 
     private fun restoreScanner(
         file: File,
