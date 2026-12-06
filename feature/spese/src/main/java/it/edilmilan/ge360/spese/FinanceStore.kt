@@ -227,7 +227,7 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         }
         val changedKey = previous == null || key(previous) != key(record)
         val matches = if (!changedKey) 0 else queryInternal("date=? AND scope=? AND type=?",
-            arrayOf(record.date, record.scope.name.lowercase(Locale.ROOT), record.type.name.lowercase(Locale.ROOT)))
+            arrayOf(record.date, record.scope.name, record.type.name))
             .count { it.id != record.id && ExpenseControlPolicy.possibleDuplicate(key(it), key(record)) }
         if (matches > 0 && !ExpenseControlPolicy.validOverride(duplicateReason)) throw PossibleDuplicateExpense(matches)
         val now = maxOf(System.currentTimeMillis(), (previous?.updatedAt ?: 0L) + 1)

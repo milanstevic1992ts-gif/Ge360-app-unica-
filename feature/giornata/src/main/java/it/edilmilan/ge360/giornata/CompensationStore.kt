@@ -8,6 +8,9 @@ import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
+import it.edilmilan.ge360.core.common.db.atomicWrite
+import it.edilmilan.ge360.core.common.economy.ExpenseControlPolicy
+import it.edilmilan.ge360.core.common.economy.EconomicEngine
 
 /**
  * Offline-only ledger for confirmed accruals and manually registered payments.
@@ -69,13 +72,55 @@ class CompensationStore(context: Context) :
             scanner_document_id TEXT NOT NULL UNIQUE
         )""")
         db.execSQL("CREATE INDEX idx_comp_invoice_accrual ON invoice_links(accrual_id)")
+        createAllocations(db)
     }
 
     override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // The first schema has no legacy data to migrate. Future versions must be additive.
-        require(newVersion == VERSION && oldVersion == VERSION) {
-            "Unsupported compensation database migration; original data must be preserved"
+        require(oldVersion == 1 && newVersion == 2)
+        createAllocations(db)
+    }
+
+    private fun createAllocations(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS allocations(
+            ge360_id TEXT PRIMARY KEY NOT NULL, accrual_id TEXT NOT NULL,
+            jobsite_id TEXT NOT NULL, amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
+            created_at INTEGER NOT NULL, reason TEXT NOT NULL)""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_comp_allocation_accrual ON allocations(accrual_id)")
+    }
+
+    data class Allocation(val uuid: String, val accrualId: String, val jobsiteId: String,
+                          val cents: Long, val createdAt: Long, val reason: String)
+
+    fun allocations(): List<Allocation> = read("allocations", "created_at, ge360_id") { c ->
+        Allocation(c.str("ge360_id"), c.str("accrual_id"), c.str("jobsite_id"),
+            c.long("amount_cents"), c.long("created_at"), c.str("reason"))
+    }
+
+    private fun insertAllocation(db: SQLiteDatabase, row: Allocation) {
+        db.insertOrThrow("allocations", null, ContentValues().apply {
+            put("ge360_id",row.uuid); put("accrual_id",row.accrualId); put("jobsite_id",row.jobsiteId)
+            put("amount_cents",row.cents); put("created_at",row.createdAt); put("reason",row.reason)
+        })
+    }
+
+    private fun validateAllocation(row: Allocation, accrual: CompensationAccrualV1,
+                                   agreement: CompensationAgreementV1) {
+        require(row.uuid.isNotBlank() && row.jobsiteId.isNotBlank() && row.createdAt >= 0 &&
+            ExpenseControlPolicy.validOverride(row.reason) && accrual.status == CompensationAccrualStatus.CONFIRMED)
+        require(agreement.jobsiteGe360Id.isNullOrBlank() || agreement.jobsiteGe360Id == row.jobsiteId) {
+            "Accordo già attribuito a un altro cantiere"
         }
+    }
+
+    /** Append-only distribution of existing cost, never creates another accrual. */
+    fun allocate(row: Allocation) = writableDatabase.atomicWrite {
+        val accrual = accruals().single { it.ge360Id == row.accrualId }
+        val agreement = agreements().single { it.ge360Id == accrual.agreementGe360Id }
+        validateAllocation(row, accrual, agreement)
+        val current = allocations().filter { it.accrualId == row.accrualId }
+        require(current.none { it.uuid == row.uuid })
+        ExpenseControlPolicy.remainingAllocation(accrual.amountCents, current.map { it.cents } + row.cents)
+        insertAllocation(writableDatabase, row)
     }
 
     fun agreements(): List<CompensationAgreementV1> =
@@ -174,6 +219,22 @@ class CompensationStore(context: Context) :
                 ?: error("Maturato non trovato")
             val recorded = payments()
             require(recorded.none { it.ge360Id == event.ge360Id }) { "Evento già registrato" }
+            require(event.financeRecordGe360Id.isNullOrBlank()) {
+                "Registra prima il pagamento, poi collega il movimento Spese verificato"
+            }
+            if (event.kind == CompensationPaymentKind.REVERSAL) {
+                val original = recorded.single { it.ge360Id == event.reversesPaymentGe360Id }
+                require(original.financeRecordGe360Id.isNullOrBlank()) {
+                    "Pagamento collegato a Spese: riconciliazione contabile necessaria"
+                }
+            } else {
+                val reversed = recorded.mapNotNull { it.reversesPaymentGe360Id }.toSet()
+                require(recorded.none { it.kind == CompensationPaymentKind.PAYMENT &&
+                    it.ge360Id !in reversed && it.accrualGe360Id == event.accrualGe360Id &&
+                    it.amountCents == event.amountCents && it.recordedAt == event.recordedAt }) {
+                    "Pagamento simile già registrato: controlla lo storico prima di procedere"
+                }
+            }
             // A linked FinanceRecord must be unique across all accruals, not just this one.
             val financeId = event.financeRecordGe360Id?.takeIf(String::isNotBlank)
             require(financeId == null || recorded.none {
@@ -308,6 +369,10 @@ class CompensationStore(context: Context) :
         .put("accruals", JSONArray().apply { accruals().forEach { put(accrualJson(it)) } })
         .put("payments", JSONArray().apply { payments().forEach { put(paymentJson(it)) } })
         .put("invoiceLinks", JSONArray().apply { invoices().forEach { put(invoiceJson(it)) } })
+        .put("allocations", JSONArray().apply { allocations().forEach { row ->
+            put(JSONObject().put("uuid",row.uuid).put("accrualId",row.accrualId).put("jobsiteId",row.jobsiteId)
+                .put("cents",row.cents).put("createdAt",row.createdAt).put("reason",row.reason))
+        } })
         .toString(2)
 
     fun importJson(json: String, replaceAll: Boolean): Int {
@@ -316,6 +381,11 @@ class CompensationStore(context: Context) :
         val ag = decodeArray(root, "agreements", ::agreementFromJson)
         val ac = decodeArray(root, "accruals", ::accrualFromJson)
         val pay = decodeArray(root, "payments", ::paymentFromJson)
+        val allocations = if (root.has("allocations")) decodeArray(root,"allocations") { row ->
+            Allocation(row.getString("uuid"), row.getString("accrualId"), row.getString("jobsiteId"),
+                row.getLong("cents"), row.getLong("createdAt"), row.getString("reason"))
+        } else emptyList()
+        require(allocations.distinctBy { it.uuid }.size == allocations.size)
         val invoices = if (root.has("invoiceLinks")) {
             decodeArray(root, "invoiceLinks", ::invoiceFromJson)
         } else emptyList()
@@ -329,6 +399,7 @@ class CompensationStore(context: Context) :
         db.beginTransaction()
         try {
             if (replaceAll) {
+                db.delete("allocations", null, null)
                 db.delete("invoice_links", null, null)
                 db.delete("payments", null, null)
                 db.delete("accruals", null, null)
@@ -399,6 +470,16 @@ class CompensationStore(context: Context) :
                     db.insertOrThrow("invoice_links", null, invoiceValues(candidate))
                     inserted++
                 }
+            }
+            allocations.forEach { row ->
+                val accrual = allAccruals[row.accrualId] ?: error("Maturato ripartizione mancante")
+                validateAllocation(row, accrual, allAgreements.getValue(accrual.agreementGe360Id))
+                val old = this.allocations().singleOrNull { it.uuid == row.uuid }
+                if (old != null) require(old == row) { "Ripartizione divergente" }
+                else { insertAllocation(db,row); inserted++ }
+            }
+            this.allocations().groupBy { it.accrualId }.forEach { (id, rows) ->
+                ExpenseControlPolicy.remainingAllocation(allAccruals.getValue(id).amountCents, rows.map { it.cents })
             }
             // Validate the complete imported ledger before committing.
             val allPayments = payments()
@@ -532,6 +613,6 @@ class CompensationStore(context: Context) :
     companion object {
         const val SCHEMA = "ge360.compensi.v1"
         private const val DATABASE = "ge360_compensi_v1.db"
-        private const val VERSION = 1
+        private const val VERSION = 2
     }
 }
