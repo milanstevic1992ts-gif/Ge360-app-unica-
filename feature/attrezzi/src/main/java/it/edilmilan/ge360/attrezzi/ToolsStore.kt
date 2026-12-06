@@ -348,7 +348,7 @@ class ToolsStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME
     private fun allJobResources(): List<JobResource> { val out=mutableListOf<JobResource>(); readableDatabase.query("job_resources",null,null,null,null,null,"jobsite_code, kind, name").use{c->while(c.moveToNext())out+=jobResourceFromCursor(c)}; return out }
     private fun findCatalogByGe360(id:String)=findOne("catalog_resources",id,::catalogFromCursor)
     private fun findJobResourceByGe360(id:String)=findOne("job_resources",id,::jobResourceFromCursor)
-    private fun findRequestByGe360(id:String)=findOne("resource_requests",id,::requestFromCursor)
+    fun findRequestByGe360(id:String)=findOne("resource_requests",id,::requestFromCursor)
     private fun findTaskByGe360(id:String)=findOne("team_tasks",id,::taskFromCursor)
     private fun <T> findOne(table:String,id:String, mapper:(Cursor)->T):T? { if(id.isBlank()) return null; readableDatabase.query(table,null,"ge360_id=?",arrayOf(id),null,null,null,"1").use{c->return if(c.moveToFirst())mapper(c) else null} }
 
