@@ -87,12 +87,30 @@ class CompensationStore(context: Context) :
             jobsite_id TEXT NOT NULL, amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
             created_at INTEGER NOT NULL, reason TEXT NOT NULL)""")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_comp_allocation_accrual ON allocations(accrual_id)")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS allocation_reversals(
+            allocation_id TEXT PRIMARY KEY NOT NULL, created_at INTEGER NOT NULL, reason TEXT NOT NULL)""")
     }
 
     data class Allocation(val uuid: String, val accrualId: String, val jobsiteId: String,
                           val cents: Long, val createdAt: Long, val reason: String)
 
-    fun allocations(): List<Allocation> = read("allocations", "created_at, ge360_id") { c ->
+    data class AllocationReversal(val allocationId: String, val createdAt: Long, val reason: String)
+    fun allocationReversals(): List<AllocationReversal> = read("allocation_reversals","created_at, allocation_id") {
+        AllocationReversal(it.str("allocation_id"),it.long("created_at"),it.str("reason"))
+    }
+    fun allocations(): List<Allocation> {
+        val reversed = allocationReversals().map { it.allocationId }.toSet()
+        return allocationHistory().filterNot { it.uuid in reversed }
+    }
+    fun reverseAllocation(uuid: String, reason: String) = writableDatabase.atomicWrite {
+        require(ExpenseControlPolicy.validOverride(reason))
+        require(allocations().any { it.uuid == uuid }) { "Ripartizione assente o già stornata" }
+        writableDatabase.insertOrThrow("allocation_reversals",null,ContentValues().apply {
+            put("allocation_id",uuid); put("created_at",System.currentTimeMillis()); put("reason",reason.trim())
+        })
+    }
+
+    fun allocationHistory(): List<Allocation> = read("allocations", "created_at, ge360_id") { c ->
         Allocation(c.str("ge360_id"), c.str("accrual_id"), c.str("jobsite_id"),
             c.long("amount_cents"), c.long("created_at"), c.str("reason"))
     }
@@ -119,7 +137,7 @@ class CompensationStore(context: Context) :
         val agreement = agreements().single { it.ge360Id == accrual.agreementGe360Id }
         validateAllocation(row, accrual, agreement)
         val current = allocations().filter { it.accrualId == row.accrualId }
-        require(current.none { it.uuid == row.uuid })
+        require(allocationHistory().none { it.uuid == row.uuid })
         ExpenseControlPolicy.remainingAllocation(accrual.amountCents, current.map { it.cents } + row.cents)
         insertAllocation(writableDatabase, row)
     }
@@ -379,7 +397,10 @@ class CompensationStore(context: Context) :
         .put("accruals", JSONArray().apply { accruals().forEach { put(accrualJson(it)) } })
         .put("payments", JSONArray().apply { payments().forEach { put(paymentJson(it)) } })
         .put("invoiceLinks", JSONArray().apply { invoices().forEach { put(invoiceJson(it)) } })
-        .put("allocations", JSONArray().apply { allocations().forEach { row ->
+        .put("allocationReversals", JSONArray().apply { allocationReversals().forEach { row ->
+            put(JSONObject().put("allocationId",row.allocationId).put("createdAt",row.createdAt).put("reason",row.reason))
+        } })
+        .put("allocations", JSONArray().apply { allocationHistory().forEach { row ->
             put(JSONObject().put("uuid",row.uuid).put("accrualId",row.accrualId).put("jobsiteId",row.jobsiteId)
                 .put("cents",row.cents).put("createdAt",row.createdAt).put("reason",row.reason))
         } })
@@ -396,6 +417,10 @@ class CompensationStore(context: Context) :
                 row.getLong("cents"), row.getLong("createdAt"), row.getString("reason"))
         } else emptyList()
         require(allocations.distinctBy { it.uuid }.size == allocations.size)
+        val reversals = if (root.has("allocationReversals")) decodeArray(root,"allocationReversals") { row ->
+            AllocationReversal(row.getString("allocationId"),row.getLong("createdAt"),row.getString("reason"))
+        } else emptyList()
+        require(reversals.distinctBy { it.allocationId }.size == reversals.size)
         val invoices = if (root.has("invoiceLinks")) {
             decodeArray(root, "invoiceLinks", ::invoiceFromJson)
         } else emptyList()
@@ -409,6 +434,7 @@ class CompensationStore(context: Context) :
         db.beginTransaction()
         try {
             if (replaceAll) {
+                db.delete("allocation_reversals", null, null)
                 db.delete("allocations", null, null)
                 db.delete("invoice_links", null, null)
                 db.delete("payments", null, null)
@@ -484,9 +510,18 @@ class CompensationStore(context: Context) :
             allocations.forEach { row ->
                 val accrual = allAccruals[row.accrualId] ?: error("Maturato ripartizione mancante")
                 validateAllocation(row, accrual, allAgreements.getValue(accrual.agreementGe360Id))
-                val old = this.allocations().singleOrNull { it.uuid == row.uuid }
+                val old = this.allocationHistory().singleOrNull { it.uuid == row.uuid }
                 if (old != null) require(old == row) { "Ripartizione divergente" }
                 else { insertAllocation(db,row); inserted++ }
+            }
+            reversals.forEach { row ->
+                val original = allocationHistory().single { it.uuid == row.allocationId }
+                require(row.createdAt >= original.createdAt && ExpenseControlPolicy.validOverride(row.reason))
+                val old = allocationReversals().singleOrNull { it.allocationId == row.allocationId }
+                if (old != null) require(old == row) { "Storno ripartizione divergente" }
+                else db.insertOrThrow("allocation_reversals",null,ContentValues().apply {
+                    put("allocation_id",row.allocationId); put("created_at",row.createdAt); put("reason",row.reason)
+                })
             }
             this.allocations().groupBy { it.accrualId }.forEach { (id, rows) ->
                 ExpenseControlPolicy.remainingAllocation(allAccruals.getValue(id).amountCents, rows.map { it.cents })

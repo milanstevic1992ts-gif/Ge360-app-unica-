@@ -764,13 +764,13 @@ class ExpensesActivity : BaseGeActivity() {
         dialog.show()
     }
 
-    private fun showAuditHistory(record: FinanceRecord) {
-        geLoad({ store.auditHistory(record.ge360Id) }) { outcome ->
+    private fun showAuditHistory(record: FinanceRecord? = null) {
+        geLoad({ store.auditHistory(record?.ge360Id) }) { outcome ->
             outcome.onSuccess { rows ->
                 val content = rows.joinToString("\n\n") { event ->
                     val before = event.before.takeIf { it.isNotBlank() }?.let { org.json.JSONObject(it).optDouble("amount") }
                     val after = event.after.takeIf { it.isNotBlank() }?.let { org.json.JSONObject(it).optDouble("amount") }
-                    "${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(event.createdAt))} · ${event.type}\n" +
+                    "${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(event.createdAt))} · ${event.type} · ${event.financeUuid.takeLast(12)}\n" +
                         "${before?.let { euro(it) } ?: "—"} → ${after?.let { euro(it) } ?: "—"}\n${event.reason}"
                 }.ifBlank { "Nessuna rettifica registrata dal nuovo sistema." }
                 AlertDialog.Builder(this).setTitle("Storico movimento").setMessage(content)
@@ -866,7 +866,8 @@ class ExpensesActivity : BaseGeActivity() {
             "Importa e sostituisci",
             "Esporta CSV",
             "Riprova sincronizzazione Firefly",
-            "Forza anche i movimenti da verificare"
+            "Forza anche i movimenti da verificare",
+            "Storico rettifiche (anche eliminati)"
         )
         AlertDialog.Builder(this)
             .setTitle("Dati Spese")
@@ -900,6 +901,7 @@ class ExpensesActivity : BaseGeActivity() {
 
                     4 -> retryFirefly(includeUncertain = false)
                     5 -> confirmForceUncertain()
+                    6 -> showAuditHistory()
                 }
             }
             .show()

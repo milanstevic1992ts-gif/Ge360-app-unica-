@@ -168,6 +168,8 @@ class CompensationActivity : AppCompatActivity() {
         val invoices = ledger.invoices().groupBy { it.accrualGe360Id }
         val payEvents = ledger.payments()
         val allocationRows = ledger.allocations().groupBy { it.accrualId }
+        val historicalAllocations = ledger.allocationHistory().groupBy { it.accrualId }
+        val allocationReversals = ledger.allocationReversals().associateBy { it.allocationId }
         val sitesById = jobs.list().associateBy { it.ge360Id }
         val movements = finance.all().associateBy { it.ge360Id }
         val guards = finance.compensationGuards()
@@ -206,8 +208,23 @@ class CompensationActivity : AppCompatActivity() {
             val allocated = allocationRows[row.ge360Id].orEmpty()
             val residualAllocation = it.edilmilan.ge360.core.common.economy.ExpenseControlPolicy
                 .remainingAllocation(row.amountCents, allocated.map { it.cents })
-            allocated.forEach { part ->
-                card.addView(text("Ripartizione · ${sitesById[part.jobsiteId]?.displayTitle() ?: "Cantiere non disponibile"} · ${money(part.cents)}",12f,false))
+            historicalAllocations[row.ge360Id].orEmpty().forEach { part ->
+                val reversal = allocationReversals[part.uuid]
+                card.addView(text("Ripartizione · ${sitesById[part.jobsiteId]?.displayTitle() ?: "Cantiere non disponibile"} · ${money(part.cents)}" +
+                    if (reversal != null) " · STORNATA: ${reversal.reason}" else " · ${part.reason}",12f,false))
+                if (reversal == null) card.addView(action("STORNA RIPARTIZIONE") {
+                    val why = edit("Motivo dello storno")
+                    val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Storna ripartizione")
+                        .setMessage("La quota originale resta nello storico. Nessun movimento di cassa viene modificato.")
+                        .setView(why).setNegativeButton("Annulla",null).setPositiveButton("Storna",null).create()
+                    dialog.setOnShowListener {
+                        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                            runCatching { ledger.reverseAllocation(part.uuid,why.text.toString()) }
+                                .onSuccess { dialog.dismiss(); refresh() }.onFailure { toast(it.message ?: "Storno non riuscito") }
+                        }
+                    }
+                    dialog.show()
+                })
             }
             if (row.status == CompensationAccrualStatus.CONFIRMED) {
                 card.addView(text("Non ripartito esplicitamente: ${money(residualAllocation)}",12f,false))

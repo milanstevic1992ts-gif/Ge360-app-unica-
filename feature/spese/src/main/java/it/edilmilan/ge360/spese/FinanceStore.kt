@@ -422,7 +422,7 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         }
     }
 
-    fun importJson(json: String, replaceAll: Boolean): Int {
+    fun importJson(json: String, replaceAll: Boolean, allowArchiveReplacement: Boolean = false): Int {
         val root = JSONObject(json)
         val schema = root.optString("schema", "")
         val rows = root.getJSONArray("transactions")
@@ -431,6 +431,10 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         db.beginTransaction()
         try {
             if (replaceAll) {
+                require(allowArchiveReplacement || (auditHistory().isEmpty() && compensationGuards().isEmpty() &&
+                    all().none { ExpenseControlPolicy.generatedCompensation(it.ge360Id) })) {
+                    "Archivio con storico o collegamenti protetti: usa il ripristino completo GE360"
+                }
                 db.delete(TABLE, null, null)
                 db.delete("finance_audit", null, null)
                 db.delete("finance_compensation_guard", null, null)
@@ -445,7 +449,13 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
                         incoming.copy(id=0, ge360Id=existing.ge360Id, updatedAt=0, createdAt=0)) {
                         "Movimento divergente: importazione non sovrascrive lo storico"
                     }
-                } else db.insertOrThrow(TABLE, null, toValues(incoming))
+                } else {
+                    require(replaceAll || auditHistory(incoming.ge360Id).none { it.type == "DELETE" }) {
+                        "Movimento cancellato nello storico: importazione non lo ricrea"
+                    }
+                    require(incoming.amount.isFinite()) { "Importo backup non valido" }
+                    db.insertOrThrow(TABLE, null, toValues(incoming))
+                }
                 imported++
             }
             val guards = if (root.has("compensationGuards")) root.getJSONArray("compensationGuards") else JSONArray()
