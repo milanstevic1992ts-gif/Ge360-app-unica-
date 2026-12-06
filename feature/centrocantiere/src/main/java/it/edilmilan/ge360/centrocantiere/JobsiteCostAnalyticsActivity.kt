@@ -1,6 +1,9 @@
 package it.edilmilan.ge360.centrocantiere
 
 import android.content.Intent
+import android.content.Context
+import it.edilmilan.ge360.core.common.ui.GeReadLoader
+import it.edilmilan.ge360.giornata.isLaborDayEntry
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -52,41 +55,73 @@ import kotlin.math.max
  * (Spese, Giornata e Materiali 2.0) e calcola le statistiche quando la schermata viene aperta.
  */
 class JobsiteCostAnalyticsActivity : AppCompatActivity() {
-    private lateinit var jobsiteStore: JobsiteStore
-    private lateinit var dailyStore: DailyStore
+    private val analyticsLoader = GeReadLoader<AnalyticsScreen>()
+    private data class AnalyticsScreen(val job: JobsiteRecord,val data: Analytics,
+        val compensation: Result<CompensationCostReport.Report>)
     private lateinit var financeStore: FinanceStore
     private lateinit var materialStore: MaterialInventoryStore
     private lateinit var jobsite: JobsiteRecord
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        jobsiteStore = JobsiteStore(this)
-        dailyStore = DailyStore(this)
         financeStore = FinanceStore(this)
         materialStore = MaterialInventoryStore(this)
-        jobsite = resolveJobsite() ?: run {
-            Toast.makeText(this, "Cantiere non trovato", Toast.LENGTH_LONG).show()
-            finish()
-            return
-        }
-        setContentView(buildScreen())
     }
 
     override fun onResume() {
         super.onResume()
-        if (::jobsite.isInitialized) setContentView(buildScreen())
+        refreshAnalytics()
     }
 
     override fun onDestroy() {
-        jobsiteStore.close()
-        dailyStore.close()
+        analyticsLoader.cancel()
         financeStore.close()
         materialStore.close()
         super.onDestroy()
     }
 
-    private fun buildScreen(): View {
-        val data = calculate()
+    private fun refreshAnalytics() {
+        val context = applicationContext
+        val uuid = intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty()
+        val localId = intent.getLongExtra(Ge360Contracts.EXTRA_JOBSITE_LOCAL_ID,0L)
+        val root = LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(14),dp(10),dp(14),dp(14))
+            setBackgroundColor(Ge360Brand.Background)
+        }
+        root.addView(buildScreenHeaderWithSubtitle(this,"Costi / statistiche","Aggiornamento dati",onBack={ finish() }))
+        val message = TextView(this).apply { text="Caricamento statistiche…"; textSize=16f }
+        root.addView(message)
+        setContentView(root)
+        analyticsLoader.submit(work={
+            val job = JobsiteStore(context).use { resolveJobsite(it,uuid,localId) }
+                ?: error("Cantiere non trovato")
+            FinanceStore(context).use { finance ->
+                DailyStore(context).use { daily ->
+                    MaterialInventoryStore(context).use { materials ->
+                        val data=calculate(job,daily,finance,materials)
+                        val compensation=runCatching {
+                            CompensationStore(context).use { ledger ->
+                                CompensationCostReport.calculate(job.ge360Id,ledger.agreements(),ledger.accruals(),
+                                    ledger.payments(),ledger.allocations(),finance.all())
+                            }
+                        }
+                        AnalyticsScreen(job,data,compensation)
+                    }
+                }
+            }
+        }) { outcome ->
+            if (!isFinishing && !isDestroyed) outcome.onSuccess { screen ->
+                jobsite=screen.job
+                setContentView(buildScreen(screen.data,screen.compensation))
+            }.onFailure {
+                message.text="Statistiche non disponibili · tocca per riprovare"
+                message.setOnClickListener { refreshAnalytics() }
+            }
+        }
+    }
+
+    private fun buildScreen(data: Analytics, compensation: Result<CompensationCostReport.Report>): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(10), dp(14), dp(14))
@@ -135,12 +170,6 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
         },full(dp(50)))
 
         body.addView(sectionTitle("COMPENSI E RICONCILIAZIONE", "Competenza e cassa: valori separati, non sommati al margine stimato."))
-        val compensation = runCatching {
-            CompensationStore(this).use { ledger ->
-                CompensationCostReport.calculate(jobsite.ge360Id,ledger.agreements(),ledger.accruals(),
-                    ledger.payments(),ledger.allocations(),financeStore.all())
-            }
-        }
         compensation.onSuccess { report ->
             body.addView(metricLine("Compensi maturati attribuiti",money(EconomicEngine.euroDouble(report.attributedCents))))
             body.addView(metricLine("Pagamenti collegati a Spese del cantiere",money(EconomicEngine.euroDouble(report.verifiedCashCents))))
@@ -174,9 +203,9 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
         return root
     }
 
-    private fun materialExpenseFact(row: FinanceRecord): InventoryExpenseReconciliation.Expense? =
+    private fun materialExpenseFact(row: FinanceRecord, jobId: String = jobsite.ge360Id): InventoryExpenseReconciliation.Expense? =
         if (row.type == FinanceType.EXPENSE && row.scope == FinanceScope.BUSINESS &&
-            row.jobsiteId == jobsite.ge360Id && category(row) == "materiali" && row.amount.isFinite() &&
+            row.jobsiteId == jobId && category(row) == "materiali" && row.amount.isFinite() &&
             row.amount > 0.0 && row.ge360Id.isNotBlank()) {
             val cents = EconomicEngine.cents(row.amount)
             if (cents > 0 && EconomicEngine.euroDouble(cents) == row.amount)
@@ -202,7 +231,7 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
                         androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Annulla collegamento")
                             .setView(why).setNegativeButton("Annulla",null).setPositiveButton("Conferma") { _,_ ->
                                 runCatching { materialStore.voidExpenseLink(link.id,why.text.toString()) }
-                                    .onSuccess { setContentView(buildScreen()) }
+                                    .onSuccess { refreshAnalytics() }
                                     .onFailure { Toast.makeText(this,it.message ?: "Operazione non riuscita",Toast.LENGTH_LONG).show() }
                             }.show()
                     }
@@ -244,20 +273,21 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
                     .setMessage("Inserisci solo la quota che rappresenta lo stesso costo in entrambi gli archivi. Non viene creata o modificata una spesa.")
                     .setView(form).setNegativeButton("Annulla",null).setPositiveButton("Conferma") { _,_ ->
                         runCatching {
-                            val current = financeStore.getByGe360Id(expected.id)?.let(::materialExpenseFact)
+                            val current = financeStore.getByGe360Id(expected.id)?.let { materialExpenseFact(it) }
                             require(current == expected) { "Spesa cambiata: ripeti il confronto" }
                             val cents = java.math.BigDecimal(amount.text.toString().trim().replace(',','.'))
                                 .movePointRight(2).longValueExact()
                             materialStore.reconcileExpense(InventoryExpenseReconciliation.Link(
                                 java.util.UUID.randomUUID().toString(),movement.ge360Id,expected,cents,
                                 System.currentTimeMillis(),reason.text.toString().trim()))
-                        }.onSuccess { setContentView(buildScreen()) }
+                        }.onSuccess { refreshAnalytics() }
                             .onFailure { Toast.makeText(this,it.message ?: "Riconciliazione non riuscita",Toast.LENGTH_LONG).show() }
                     }.show()
             }.setNegativeButton("Annulla",null).show()
     }
 
-    private fun calculate(): Analytics {
+    private fun calculate(jobsite: JobsiteRecord,dailyStore: DailyStore,
+                          financeStore: FinanceStore,materialStore: MaterialInventoryStore): Analytics {
         val financeRows = financeStore.forJobsite(jobsite.ge360Id)
         val now = System.currentTimeMillis()
         fun money(cents: Long) = EconomicEngine.euroDouble(cents)
@@ -322,7 +352,7 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
         }
         val stockMaterialCents = EconomicEngine.sum(materialValueRows.map { it.second })
         val stockMaterialCost = money(stockMaterialCents)
-        val purchaseFacts = expenses.mapNotNull(::materialExpenseFact)
+        val purchaseFacts = expenses.mapNotNull { materialExpenseFact(it,jobsite.ge360Id) }
         val materialExcludedExpenses = expenses.count { category(it) == "materiali" } - purchaseFacts.size
         val links = materialStore.expenseLinks().filter { it.expense.job == jobsite.ge360Id }
         val materialReconciliation = InventoryExpenseReconciliation.summarize(purchaseFacts,
@@ -395,7 +425,9 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
             otherCost = other,
             internalMinutes = internalMinutes,
             allMinutes = allMinutes,
-            personDays = dailyStore.laborDayWorkedPersonDaysForJobsite(jobsite.ge360Id),
+            personDays = sessions.filter { it.isLaborDayEntry() }
+                .map { "${it.personnelId.ifBlank { it.collaborator }}|${it.workDate}" }.distinct().size,
+            completeMaterialHistory = materialStore.hasCompleteMovementHistory(),
             financeMovements = financeRows.size,
             materialMovements = materialMovements.size,
             estimatedMaterialRows = estimatedMaterialRows,
@@ -555,7 +587,7 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
             addView(methodText("• Materiali: confronta acquisti Materiali in Spese e consumi Materiali 2.0; usa il valore maggiore per evitare il doppio conteggio dello stesso materiale."))
             addView(methodHighlight("Materiali da Spese ${money(data.materialFinanceCost)} · da magazzino ${money(data.stockMaterialCost)} · attribuiti ${money(data.attributedMaterialCost)}"))
             if (data.estimatedMaterialRows > 0) addView(methodHighlight("${data.estimatedMaterialRows} consumi senza costo storico noto: esclusi dalla valorizzazione, non ricalcolati al prezzo attuale."))
-            if (!materialStore.hasCompleteMovementHistory()) addView(methodHighlight("Storico magazzino non completo o non riconciliato: importi indicativi."))
+            if (!data.completeMaterialHistory) addView(methodHighlight("Storico magazzino non completo o non riconciliato: importi indicativi."))
             addView(methodText("• Smaltimenti, trasporti, carburante, attrezzi e altre spese vengono presi direttamente dai movimenti collegati al cantiere."))
         })
     }
@@ -619,9 +651,7 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
         })
     }
 
-    private fun resolveJobsite(): JobsiteRecord? {
-        val uuid = intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty()
-        val localId = intent.getLongExtra(Ge360Contracts.EXTRA_JOBSITE_LOCAL_ID, 0L)
+    private fun resolveJobsite(jobsiteStore: JobsiteStore, uuid: String, localId: Long): JobsiteRecord? {
         return jobsiteStore.list().firstOrNull {
             (uuid.isNotBlank() && it.ge360Id == uuid) || (localId > 0L && it.id == localId)
         }
@@ -659,6 +689,7 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
         val internalMinutes: Long,
         val allMinutes: Long,
         val personDays: Int,
+        val completeMaterialHistory: Boolean,
         val financeMovements: Int,
         val materialMovements: Int,
         val estimatedMaterialRows: Int,

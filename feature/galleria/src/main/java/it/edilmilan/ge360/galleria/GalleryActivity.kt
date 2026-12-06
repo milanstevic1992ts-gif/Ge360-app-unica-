@@ -39,13 +39,12 @@ import it.edilmilan.ge360.core.common.ui.applyGe360Title
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
 import it.edilmilan.ge360.core.common.ui.dp
 import it.edilmilan.ge360.core.common.ui.geActionBar
-import it.edilmilan.ge360.core.common.ui.geCancelPending
 import it.edilmilan.ge360.core.common.ui.geEmptyState
 import it.edilmilan.ge360.core.common.ui.geFieldLabel
 import it.edilmilan.ge360.core.common.ui.geFilterRow
 import it.edilmilan.ge360.core.common.ui.geInput
 import it.edilmilan.ge360.core.common.ui.geLoad
-import it.edilmilan.ge360.core.common.ui.geLoadDebounced
+import it.edilmilan.ge360.core.common.ui.GeReadLoader
 import it.edilmilan.ge360.core.common.ui.gePrimaryButton
 import it.edilmilan.ge360.core.common.ui.geScreen
 import it.edilmilan.ge360.core.common.ui.geSearchInput
@@ -84,7 +83,8 @@ class GalleryActivity : BaseGeActivity() {
     private var cameraTempFile: File? = null
     private var thumbSizePx = 0
 
-    private val searchToken = Any()
+    private val galleryLoader = GeReadLoader<Screen>()
+    private val jobLoader = GeReadLoader<List<JobsiteRecord>>()
 
     private data class IngestResult(val photo: GalleryPhoto, val duplicate: Boolean)
 
@@ -99,7 +99,6 @@ class GalleryActivity : BaseGeActivity() {
         jobsites = JobsiteStore(this).managed()
         archive = GalleryArchive(this)
         setContentView(buildScreen())
-        loadJobsites(keepId = null)
     }
 
     override fun onResume() {
@@ -110,7 +109,8 @@ class GalleryActivity : BaseGeActivity() {
     }
 
     override fun onDestroy() {
-        geCancelPending(searchToken)
+        galleryLoader.cancel()
+        jobLoader.cancel()
         super.onDestroy()
     }
 
@@ -195,7 +195,8 @@ class GalleryActivity : BaseGeActivity() {
     // -----------------------------------------------------------------------
 
     private fun loadJobsites(keepId: String?) {
-        geLoad({ jobsites.list() }) { outcome ->
+        val context = applicationContext
+        jobLoader.submit(work = { JobsiteStore(context).use { it.list() } }) { outcome ->
             outcome.onSuccess { rows ->
                 jobRows = rows
                 installJobSpinner(keepId)
@@ -234,8 +235,10 @@ class GalleryActivity : BaseGeActivity() {
         val query = if (::search.isInitialized) search.text.toString() else ""
         val favorites = favoritesOnly
 
+        val context = applicationContext
         val work = {
-            val rows = store.list(
+            GalleryStore(context).use { readStore ->
+            val rows = readStore.list(
                 jobsiteId = jobId,
                 phase = phase,
                 query = query,
@@ -245,11 +248,12 @@ class GalleryActivity : BaseGeActivity() {
                 "${rows.size} foto · archivio locale ${if (archive.localReady()) "OK" else "da configurare"} · " +
                     "Drive ${if (archive.driveReady()) "OK" else "non configurato"}"
             } else {
-                val s = store.summary(job.ge360Id)
+                val s = readStore.summary(job.ge360Id)
                 "${job.code} · ${s.total} foto · prima ${s.before} · durante ${s.during} · " +
                     "dopo ${s.after} · problemi ${s.problems} · Drive attesa ${s.drivePending}"
             }
             Screen(rows, text)
+            }
         }
 
         val onResult: (Result<Screen>) -> Unit = { outcome ->
@@ -272,11 +276,7 @@ class GalleryActivity : BaseGeActivity() {
             }
         }
 
-        if (debounced) {
-            geLoadDebounced(searchToken, work = work, onResult = onResult)
-        } else {
-            geLoad(work, onResult)
-        }
+        galleryLoader.submit(delayMs = if (debounced) 220L else 0L, work = work, onResult = onResult)
     }
 
     private fun emptyStateView(): View {
