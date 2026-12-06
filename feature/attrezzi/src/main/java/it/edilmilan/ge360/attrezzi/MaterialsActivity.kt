@@ -607,7 +607,7 @@ class MaterialsActivity : AppCompatActivity() {
 
         addLabeled(box, "Tipo", type)
         addLabeled(box, "Quantità (${item.unit})", quantity)
-        addLabeled(box, "Costo per ${item.unit} € (facoltativo)", unitCost)
+        addLabeled(box, "Costo entrata per ${item.unit} € (uscite al costo medio)", unitCost)
         addLabeled(box, "Cantiere (facoltativo)", job)
         addLabeled(box, "Nota", note, 82)
 
@@ -740,8 +740,8 @@ class MaterialsActivity : AppCompatActivity() {
             .setTitle("Disattivare ${item.name}?")
             .setMessage("La scheda sparirà dal magazzino attivo. Lo storico dei movimenti resta salvato.")
             .setPositiveButton("Disattiva") { _, _ ->
-                inventory.deactivate(item.id)
-                render()
+                runCatching { inventory.deactivate(item.id) }
+                    .onSuccess { render() }.onFailure { toast(it.message ?: "Disattivazione non riuscita") }
             }
             .setNegativeButton("Annulla", null)
             .show()

@@ -539,15 +539,16 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
      * If more events exist than are included, no client may treat the snapshot
      * as a complete accounting history or calculate a confirmed variance.
      */
-    fun exportSyncJson(limit: Int = 500): String {
+    fun exportSyncJson(limit: Int = 500): String = writableDatabase.atomicWrite {
         val bounded = limit.coerceIn(1, 1000)
         val total = readableDatabase.rawQuery(
             "SELECT COUNT(*) FROM material_movements", null
         ).use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
-        return JSONObject()
+        JSONObject()
             .put("schema", SCHEMA)
             .put("exportedAt", System.currentTimeMillis())
             .put("completeMovementHistory", hasCompleteMovementHistory() && total <= bounded)
+            .put("expenseLinksIncluded", false)
             .put("totalMovementCount", total)
             .put("syncedMovementCount", minOf(total, bounded.toLong()))
             .put("materials", JSONArray().apply {
@@ -563,6 +564,10 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
         val root = JSONObject(json)
         require(root.optString("schema") == SCHEMA) { "Formato Materiali 2.0 non riconosciuto" }
         val sourceHistoryComplete = root.optBoolean("completeMovementHistory", false)
+        val materialRows = root.getJSONArray("materials")
+        val movementRows = root.getJSONArray("movements")
+        require((0 until materialRows.length()).map { materialRows.getJSONObject(it).getString("ge360Id") }.distinct().size == materialRows.length())
+        require((0 until movementRows.length()).map { movementRows.getJSONObject(it).getString("ge360Id") }.distinct().size == movementRows.length())
         var count = 0
         val db = writableDatabase
         db.beginTransaction()
@@ -574,7 +579,7 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
                 db.delete("material_movements", null, null)
                 db.delete("materials", null, null)
             }
-            root.optJSONArray("materials")?.let { rows ->
+            materialRows.let { rows ->
                 for (i in 0 until rows.length()) {
                     val item = materialFromJson(rows.getJSONObject(i))
                     require(item.ge360Id.isNotBlank() && item.name.isNotBlank() &&
@@ -596,7 +601,7 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
                     }
                 }
             }
-            root.optJSONArray("movements")?.let { rows ->
+            movementRows.let { rows ->
                 for (i in 0 until rows.length()) {
                     val movement = movementFromJson(rows.getJSONObject(i))
                     require(movement.ge360Id.isNotBlank() && movement.materialGe360Id.isNotBlank() &&

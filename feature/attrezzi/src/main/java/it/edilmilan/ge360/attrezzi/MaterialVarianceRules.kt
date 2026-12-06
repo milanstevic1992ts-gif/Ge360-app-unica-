@@ -76,14 +76,23 @@ object MaterialVarianceRulesV1 {
             relevant.filter { it.type == type }.sumOf { abs(it.quantity) }
 
         val loads = sumType(MaterialStockMovement.TYPE_LOAD)
-        val consumption = sumType(MaterialStockMovement.TYPE_CONSUME)
+        val consumed = relevant.filter { it.type == MaterialStockMovement.TYPE_CONSUME }
+        val byId = consumed.filter { it.ge360Id.isNotBlank() }.associateBy { it.ge360Id }
+        val reversed = mutableSetOf<String>()
+        val validReturns = relevant.filter { it.type == MaterialStockMovement.TYPE_RETURN && it.reversesId.isNotBlank() }.all { row ->
+            val original = byId[row.reversesId]
+            original != null && original.quantity < 0 && row.quantity == -original.quantity &&
+                original.unit == row.unit && original.jobsiteId == row.jobsiteId &&
+                reversed.add(original.ge360Id)
+        }
+        val consumption = consumed.filterNot { it.ge360Id in reversed }.sumOf { abs(it.quantity) }
         val returns = sumType(MaterialStockMovement.TYPE_RETURN)
         val adjustments = sumType(MaterialStockMovement.TYPE_ADJUST_PLUS) -
             sumType(MaterialStockMovement.TYPE_ADJUST_MINUS)
 
         val status = when {
             mismatch -> MaterialComparisonStatusV1.UNIT_MISMATCH
-            !completeHistory -> MaterialComparisonStatusV1.PARTIAL_HISTORY
+            !completeHistory || !validReturns -> MaterialComparisonStatusV1.PARTIAL_HISTORY
             plan == null -> MaterialComparisonStatusV1.NO_PLAN
             else -> MaterialComparisonStatusV1.COMPARABLE
         }
