@@ -15,6 +15,18 @@ object CompensationCostReport {
                   allocations: List<CompensationStore.Allocation>,
                   finances: List<FinanceRecord>): Report {
         require(jobsite.isNotBlank())
+        require(agreements.distinctBy { it.ge360Id }.size == agreements.size &&
+            accruals.distinctBy { it.ge360Id }.size == accruals.size &&
+            payments.distinctBy { it.ge360Id }.size == payments.size &&
+            allocations.distinctBy { it.uuid }.size == allocations.size &&
+            finances.distinctBy { it.ge360Id }.size == finances.size) { "Identificativi duplicati nel report" }
+        val financeIds = payments.filter { it.kind == CompensationPaymentKind.PAYMENT }
+            .mapNotNull { it.financeRecordGe360Id?.takeIf(String::isNotBlank) }
+        require(financeIds.distinct().size == financeIds.size) { "Movimento Spese collegato più volte" }
+        require(allocations.all { row -> accruals.any { it.ge360Id == row.accrualId &&
+            it.status == CompensationAccrualStatus.CONFIRMED } })
+        require(payments.all { row -> accruals.any { it.ge360Id == row.accrualGe360Id &&
+            it.status == CompensationAccrualStatus.CONFIRMED } })
         val byAgreement = agreements.associateBy { it.ge360Id }
         val byFinance = finances.associateBy { it.ge360Id }
         val reversed = payments.mapNotNull { it.reversesPaymentGe360Id }.toSet()
@@ -40,7 +52,7 @@ object CompensationCostReport {
                 val valid = CompensationFinanceReconciliation.linkedFinanceValid(payment, finance, agreement.jobsiteGe360Id)
                 if (valid && finance?.jobsiteId == jobsite)
                     verified = Math.addExact(verified,payment.amountCents)
-                else if (share > 0L && (!valid || finance?.jobsiteId.isNullOrBlank())) pending++
+                else if (share > 0L && (!valid || finance?.jobsiteId != jobsite)) pending++
             }
         }
         return Report(attributed,verified,pending,unallocated)

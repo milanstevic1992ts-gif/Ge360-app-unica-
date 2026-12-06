@@ -104,9 +104,9 @@ class CompensationStore(context: Context) :
     }
     fun reverseAllocation(uuid: String, reason: String) = writableDatabase.atomicWrite {
         require(ExpenseControlPolicy.validOverride(reason))
-        require(allocations().any { it.uuid == uuid }) { "Ripartizione assente o già stornata" }
+        val original = allocations().singleOrNull { it.uuid == uuid } ?: error("Ripartizione assente o già stornata")
         writableDatabase.insertOrThrow("allocation_reversals",null,ContentValues().apply {
-            put("allocation_id",uuid); put("created_at",System.currentTimeMillis()); put("reason",reason.trim())
+            put("allocation_id",uuid); put("created_at",maxOf(System.currentTimeMillis(),original.createdAt)); put("reason",reason.trim())
         })
     }
 

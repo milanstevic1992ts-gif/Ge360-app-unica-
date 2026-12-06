@@ -148,6 +148,8 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
     fun protectCompensationLink(expected: FinanceRecord, paymentUuid: String) = writableDatabase.atomicWrite {
         require(paymentUuid.isNotBlank())
         val actual = getByGe360Id(expected.ge360Id) ?: error("Movimento Spese non disponibile")
+        require(actual.type == FinanceType.EXPENSE && actual.scope == FinanceScope.BUSINESS &&
+            actual.amount.isFinite() && actual.amount > 0) { "Movimento non riconciliabile" }
         require(actual.type == expected.type && actual.scope == expected.scope &&
             actual.amount == expected.amount && actual.date == expected.date &&
             actual.jobsiteId == expected.jobsiteId && actual.updatedAt == expected.updatedAt) {
@@ -184,7 +186,7 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
     }
 
     private fun key(r: FinanceRecord) = ExpenseControlPolicy.Key(r.type.name, r.scope.name, r.date,
-        EconomicEngine.cents(r.amount), r.category.trim().lowercase(Locale.ROOT), r.jobsiteId)
+        EconomicEngine.cents(r.amount), r.category.trim().ifBlank { "Altro" }.lowercase(Locale.ROOT), r.jobsiteId.trim())
 
     fun all(): List<FinanceRecord> = queryInternal(null, null)
 
