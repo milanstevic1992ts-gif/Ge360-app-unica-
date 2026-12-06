@@ -5,6 +5,8 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.atomicWrite
+import it.edilmilan.ge360.core.common.db.requireSingleUpdate
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -60,7 +62,10 @@ data class MaterialStockMovement(
     var jobsiteCode: String = "",
     var jobsiteTitle: String = "",
     var note: String = "",
-    var createdAt: Long = System.currentTimeMillis()
+    var createdAt: Long = System.currentTimeMillis(),
+    var valueCents: Long = -1L,
+    var requestId: String = "",
+    var reversesId: String = ""
 ) {
     companion object {
         const val TYPE_LOAD = "Carico"
@@ -89,7 +94,8 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
     fun hasCompleteMovementHistory(): Boolean {
         // Open the DB first: onCreate establishes provenance for brand-new installations.
         readableDatabase
-        return provenance.getBoolean("complete_history_v1", false)
+        return readableDatabase.rawQuery("SELECT complete FROM inventory_provenance WHERE id=1",null)
+            .use { it.moveToFirst() && it.getInt(0) == 1 }
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -137,11 +143,116 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
         db.execSQL("CREATE INDEX idx_materials_catalog ON materials(catalog_ge360_id)")
         db.execSQL("CREATE INDEX idx_material_movements_material ON material_movements(material_ge360_id, created_at DESC)")
         db.execSQL("CREATE INDEX idx_material_movements_job ON material_movements(jobsite_id, created_at DESC)")
-        provenance.edit().putBoolean("complete_history_v1", true).commit()
+        addIntegritySchema(db, true)
+    }
+
+    override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        require(oldVersion == 1 && newVersion == 2)
+        addIntegritySchema(db, provenance.getBoolean("complete_history_v1", false))
+        // Legacy histories can include stock edited outside movements. Never
+        // certify them as complete merely because the old preference was true.
+        if (!runCatching { balancesAgree(db) }.getOrDefault(false)) setCompleteness(db, false)
+    }
+
+    private fun addIntegritySchema(db: SQLiteDatabase, complete: Boolean) {
+        db.execSQL("ALTER TABLE material_movements ADD COLUMN value_cents INTEGER NOT NULL DEFAULT -1")
+        db.execSQL("ALTER TABLE material_movements ADD COLUMN request_id TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE material_movements ADD COLUMN reverses_id TEXT NOT NULL DEFAULT ''")
+        db.execSQL("CREATE UNIQUE INDEX idx_material_request ON material_movements(request_id) WHERE request_id<>''")
+        db.execSQL("CREATE UNIQUE INDEX idx_material_reversal ON material_movements(reverses_id) WHERE reverses_id<>''")
+        db.execSQL("CREATE TABLE inventory_provenance(id INTEGER PRIMARY KEY CHECK(id=1), complete INTEGER NOT NULL CHECK(complete IN (0,1)))")
+        db.execSQL("INSERT INTO inventory_provenance VALUES(1,${if (complete) 1 else 0})")
+        db.execSQL("""CREATE TABLE inventory_expense_links(
+            uuid TEXT PRIMARY KEY NOT NULL, movement_id TEXT NOT NULL, expense_id TEXT NOT NULL,
+            jobsite_id TEXT NOT NULL, expense_cents INTEGER NOT NULL CHECK(expense_cents>0),
+            expense_date TEXT NOT NULL, cents INTEGER NOT NULL CHECK(cents>0),
+            created_at INTEGER NOT NULL, reason TEXT NOT NULL,
+            voided_at INTEGER NOT NULL DEFAULT 0, void_reason TEXT NOT NULL DEFAULT '')""")
+        db.execSQL("CREATE INDEX idx_inventory_expense ON inventory_expense_links(expense_id)")
+        db.execSQL("CREATE INDEX idx_inventory_link_movement ON inventory_expense_links(movement_id)")
+    }
+
+    fun expenseLinks(): List<InventoryExpenseReconciliation.Link> {
+        val out = mutableListOf<InventoryExpenseReconciliation.Link>()
+        readableDatabase.query("inventory_expense_links",null,null,null,null,null,"created_at, uuid").use { c ->
+            while(c.moveToNext()) out += InventoryExpenseReconciliation.Link(c.getString(0),c.getString(1),
+                InventoryExpenseReconciliation.Expense(c.getString(2),c.getString(3),c.getLong(4),c.getString(5)),
+                c.getLong(6),c.getLong(7),c.getString(8),c.getLong(9),c.getString(10))
+        }
+        return out
+    }
+
+    private fun insertExpenseLink(db: SQLiteDatabase, link: InventoryExpenseReconciliation.Link) {
+        db.insertOrThrow("inventory_expense_links",null,ContentValues().apply {
+            put("uuid",link.id); put("movement_id",link.movementId); put("expense_id",link.expense.id)
+            put("jobsite_id",link.expense.job); put("expense_cents",link.expense.cents); put("expense_date",link.expense.date)
+            put("cents",link.cents); put("created_at",link.createdAt); put("reason",link.reason)
+            put("voided_at",link.voidedAt); put("void_reason",link.voidReason)
+        })
+    }
+
+    private fun consumptionFact(movementId: String): InventoryExpenseReconciliation.Consumption {
+        val row = findMovementByGe360(movementId) ?: error("Consumo non disponibile")
+        require(row.type == MaterialStockMovement.TYPE_CONSUME && row.quantity < 0 && row.valueCents > 0 &&
+            findMovementByGe360(InventoryMovementPolicy.reversalMovementId(movementId)) == null) {
+            "Consumo non valorizzato o stornato"
+        }
+        return InventoryExpenseReconciliation.Consumption(row.ge360Id,row.jobsiteId,row.valueCents)
+    }
+
+    fun reconcileExpense(link: InventoryExpenseReconciliation.Link) = writableDatabase.atomicWrite {
+        InventoryExpenseReconciliation.validate(link,consumptionFact(link.movementId),expenseLinks())
+        insertExpenseLink(writableDatabase,link)
+    }
+
+    fun voidExpenseLink(id: String, reason: String) = writableDatabase.atomicWrite {
+        require(reason.trim().length >= 8)
+        val old = expenseLinks().single { it.id == id && it.active }
+        requireSingleUpdate(writableDatabase.update("inventory_expense_links",ContentValues().apply {
+            put("voided_at",maxOf(System.currentTimeMillis(),old.createdAt)); put("void_reason",reason.trim())
+        },"uuid=? AND voided_at=0",arrayOf(id)))
+    }
+
+    private fun linkJson(x: InventoryExpenseReconciliation.Link) = JSONObject()
+        .put("uuid",x.id).put("movementId",x.movementId).put("expenseId",x.expense.id)
+        .put("jobsiteId",x.expense.job).put("expenseCents",x.expense.cents).put("expenseDate",x.expense.date)
+        .put("cents",x.cents).put("createdAt",x.createdAt).put("reason",x.reason)
+        .put("voidedAt",x.voidedAt).put("voidReason",x.voidReason)
+
+    private fun linkFromJson(x: JSONObject) = InventoryExpenseReconciliation.Link(
+        x.getString("uuid"),x.getString("movementId"),
+        InventoryExpenseReconciliation.Expense(x.getString("expenseId"),x.getString("jobsiteId"),
+            x.getLong("expenseCents"),x.getString("expenseDate")),
+        x.getLong("cents"),x.getLong("createdAt"),x.getString("reason"),
+        x.optLong("voidedAt",0),x.optString("voidReason"))
+
+    private fun setCompleteness(db: SQLiteDatabase, complete: Boolean) {
+        requireSingleUpdate(db.update("inventory_provenance",ContentValues().apply {
+            put("complete",if(complete) 1 else 0)
+        },"id=1",null))
+    }
+
+    private fun balancesAgree(db: SQLiteDatabase): Boolean {
+        val totals = mutableMapOf<String,java.math.BigDecimal>()
+        db.rawQuery("SELECT material_ge360_id,quantity FROM material_movements",null).use { c ->
+            while(c.moveToNext()) {
+                val id=c.getString(0)
+                val value=InventoryMovementPolicy.quantity(c.getDouble(1))
+                totals[id]=(totals[id] ?: java.math.BigDecimal.ZERO).add(value)
+            }
+        }
+        db.rawQuery("SELECT ge360_id,stock_qty FROM materials",null).use { c ->
+            while(c.moveToNext()) {
+                val quantity=totals.remove(c.getString(0)) ?: java.math.BigDecimal.ZERO
+                if(quantity.subtract(InventoryMovementPolicy.quantity(c.getDouble(1))).abs() >
+                    java.math.BigDecimal("0.0000001")) return false
+            }
+        }
+        return totals.isEmpty()
     }
 
 
-    fun ensureCatalogMirror(catalog: List<CatalogResource>): Int {
+    fun ensureCatalogMirror(catalog: List<CatalogResource>): Int = writableDatabase.atomicWrite {
         var created = 0
         catalog.asSequence()
             .filter { it.kind == ResourceKind.MATERIAL && it.active }
@@ -160,7 +271,7 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
                     created++
                 }
             }
-        return created
+        created
     }
 
     fun list(query: String = "", lowOnly: Boolean = false): List<MaterialStockItem> {
@@ -185,9 +296,28 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
         return out
     }
 
-    fun save(item: MaterialStockItem): Long {
+    fun save(item: MaterialStockItem): Long = writableDatabase.atomicWrite {
+        require(item.name.isNotBlank() && item.unit.isNotBlank())
+        require(listOf(item.stockQty,item.avgUnitCost,item.packageSize,item.minQty,item.targetQty).all { it.isFinite() && it >= 0.0 })
+        val previous = if (item.id > 0) findOne("id=?",arrayOf(item.id.toString())) ?: error("Materiale non disponibile") else null
+        require(previous == null || (previous.ge360Id == item.ge360Id && previous.updatedAt == item.updatedAt)) {
+            "Materiale cambiato: riapri la scheda"
+        }
+        if (previous != null) {
+            require(previous.stockQty == item.stockQty) { "Usa un movimento di rettifica per cambiare la giacenza" }
+            require(previous.unit == item.unit || (previous.stockQty == 0.0 && allMovementHistory(previous.ge360Id).isEmpty())) {
+                "Unità storica non modificabile"
+            }
+            require(previous.avgUnitCost == item.avgUnitCost || previous.stockQty == 0.0) {
+                "Costo medio con giacenza: usa carichi valorizzati, non la scheda"
+            }
+        } else require(item.stockQty == 0.0) { "Registra una giacenza iniziale tramite carico" }
+        persistMaterial(item)
+    }
+
+    private fun persistMaterial(item: MaterialStockItem, imported: Boolean = false): Long {
         if (item.ge360Id.isBlank()) item.ge360Id = UUID.randomUUID().toString()
-        item.updatedAt = System.currentTimeMillis()
+        if (!imported) item.updatedAt = maxOf(System.currentTimeMillis(),item.updatedAt+1)
         val values = ContentValues().apply {
             put("ge360_id", item.ge360Id)
             put("catalog_ge360_id", item.catalogGe360Id)
@@ -209,15 +339,17 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
             put("updated_at", item.updatedAt)
         }
         return if (item.id > 0) {
-            writableDatabase.update("materials", values, "id=?", arrayOf(item.id.toString()))
+            requireSingleUpdate(writableDatabase.update("materials", values, "id=?", arrayOf(item.id.toString())))
             item.id
         } else {
             writableDatabase.insertOrThrow("materials", null, values).also { item.id = it }
         }
     }
 
-    fun deactivate(id: Long) {
-        writableDatabase.update(
+    fun deactivate(id: Long) = writableDatabase.atomicWrite {
+        val current = findOne("id=?",arrayOf(id.toString())) ?: error("Materiale non disponibile")
+        require(current.stockQty == 0.0) { "Materiale con giacenza: verifica prima di disattivare" }
+        requireSingleUpdate(writableDatabase.update(
             "materials",
             ContentValues().apply {
                 put("active", 0)
@@ -225,7 +357,7 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
             },
             "id=?",
             arrayOf(id.toString())
-        )
+        ))
     }
 
     fun findByGe360(id: String): MaterialStockItem? = findOne("ge360_id=?", arrayOf(id))
@@ -254,68 +386,80 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
         jobsiteId: String = "",
         jobsiteCode: String = "",
         jobsiteTitle: String = "",
-        note: String = ""
+        note: String = "",
+        requestId: String = ""
+    ): MaterialStockMovement = writableDatabase.atomicWrite {
+        recordMovementLocked(item,type,quantity,unitCost,jobsiteId,jobsiteCode,jobsiteTitle,note,requestId,null)
+    }
+
+    private fun recordMovementLocked(
+        item: MaterialStockItem, type: String, quantity: Double, unitCost: Double,
+        jobsiteId: String, jobsiteCode: String, jobsiteTitle: String, note: String,
+        requestId: String, reversal: MaterialStockMovement?
     ): MaterialStockMovement {
-        require(item.ge360Id.isNotBlank()) { "Materiale non salvato" }
-        val absQty = quantity.coerceAtLeast(0.0)
-        require(absQty > 0.0) { "Quantità non valida" }
-        require(type in MaterialStockMovement.TYPES) { "Tipo movimento non valido" }
-
-        val signedQty = when (type) {
-            MaterialStockMovement.TYPE_CONSUME,
-            MaterialStockMovement.TYPE_ADJUST_MINUS -> -absQty
-            else -> absQty
-        }
-
+        require(item.ge360Id.isNotBlank() && quantity.isFinite() && quantity > 0 &&
+            unitCost.isFinite() && unitCost >= 0 && type in MaterialStockMovement.TYPES)
         val current = findByGe360(item.ge360Id) ?: error("Materiale non trovato")
-        val newStock = current.stockQty + signedQty
-        require(newStock >= -0.000001) { "Giacenza insufficiente: disponibili ${clean(current.stockQty)} ${current.unit}" }
-
-        val now = System.currentTimeMillis()
-        val movement = MaterialStockMovement(
-            ge360Id = UUID.randomUUID().toString(),
-            materialGe360Id = current.ge360Id,
-            materialName = current.name,
-            type = type,
-            quantity = signedQty,
-            unit = current.unit,
-            unitCost = unitCost.coerceAtLeast(0.0),
-            jobsiteId = jobsiteId,
-            jobsiteCode = jobsiteCode,
-            jobsiteTitle = jobsiteTitle,
-            note = note.trim(),
-            createdAt = now
-        )
-
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            var avgCost = current.avgUnitCost
-            if (signedQty > 0.0 && unitCost > 0.0) {
-                val oldStock = current.stockQty.coerceAtLeast(0.0)
-                val denominator = oldStock + signedQty
-                avgCost = if (denominator > 0.0) {
-                    ((oldStock * current.avgUnitCost) + (signedQty * unitCost)) / denominator
-                } else unitCost
-            }
-
-            db.update(
-                "materials",
-                ContentValues().apply {
-                    put("stock_qty", newStock.coerceAtLeast(0.0))
-                    put("avg_unit_cost", avgCost.coerceAtLeast(0.0))
-                    put("updated_at", now)
-                },
-                "ge360_id=?",
-                arrayOf(current.ge360Id)
-            )
-            db.insertOrThrow("material_movements", null, movementValues(movement)).also { movement.id = it }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
+        require(current.active && current.unit == item.unit) { "Materiale disattivato o unità cambiata" }
+        require(type != MaterialStockMovement.TYPE_CONSUME || jobsiteId.isNotBlank()) { "Seleziona il cantiere del consumo" }
+        require(type !in listOf(MaterialStockMovement.TYPE_ADJUST_PLUS,MaterialStockMovement.TYPE_ADJUST_MINUS,
+            MaterialStockMovement.TYPE_RETURN) || note.trim().length >= 8) { "Indica il motivo della rettifica o del reso" }
+        require(requestId.isBlank() || (type == MaterialStockMovement.TYPE_CONSUME && reversal == null))
+        val signed = if (type in listOf(MaterialStockMovement.TYPE_CONSUME,MaterialStockMovement.TYPE_ADJUST_MINUS)) -quantity else quantity
+        val id = when {
+            reversal != null -> InventoryMovementPolicy.reversalMovementId(reversal.ge360Id)
+            requestId.isNotBlank() -> InventoryMovementPolicy.requestMovementId(requestId)
+            else -> UUID.randomUUID().toString()
         }
+        findMovementByGe360(id)?.let { previous ->
+            require(previous.materialGe360Id == current.ge360Id && previous.type == type &&
+                previous.quantity == signed && previous.unit == current.unit && previous.jobsiteId == jobsiteId &&
+                previous.requestId == requestId && previous.reversesId == reversal?.ge360Id.orEmpty()) {
+                "Operazione già registrata con dati differenti"
+            }
+            require(requestId.isBlank() || findMovementByGe360(InventoryMovementPolicy.reversalMovementId(previous.ge360Id)) == null) {
+                "Prelievo già stornato: occorre una nuova richiesta"
+            }
+            return previous
+        }
+        val newStock = InventoryMovementPolicy.stockAfter(current.stockQty,signed)
+        // Outgoing cost is the current weighted average, not an edited dialog price.
+        // Incoming corrections without an explicit rate use the current rate.
+        val rate = reversal?.unitCost ?: if (signed < 0) current.avgUnitCost
+            else if (unitCost > 0) unitCost else current.avgUnitCost
+        val value = reversal?.valueCents ?: if (rate > 0) InventoryMovementPolicy.valueCents(signed,rate) else -1L
+        val now = maxOf(System.currentTimeMillis(),current.updatedAt+1)
+        val movement = MaterialStockMovement(ge360Id=id,materialGe360Id=current.ge360Id,
+            materialName=current.name,type=type,quantity=signed,unit=current.unit,unitCost=rate,
+            jobsiteId=jobsiteId,jobsiteCode=jobsiteCode,jobsiteTitle=jobsiteTitle,note=note.trim(),
+            createdAt=now,valueCents=value,requestId=requestId,reversesId=reversal?.ge360Id.orEmpty())
+        val avgCost = if (signed > 0) InventoryMovementPolicy.average(current.stockQty,current.avgUnitCost,signed,rate)
+            else current.avgUnitCost
+        val db=writableDatabase
+        requireSingleUpdate(db.update("materials",ContentValues().apply {
+            put("stock_qty",newStock); put("avg_unit_cost",avgCost); put("updated_at",now)
+        },"ge360_id=? AND updated_at=?",arrayOf(current.ge360Id,current.updatedAt.toString())))
+        movement.id=db.insertOrThrow("material_movements",null,movementValues(movement))
         return movement
     }
+
+    /** Full return of a recorded consumption, linked and never deleting the original.
+     * Legacy unknown costs cannot be silently revalued. */
+    fun reverseConsumption(id: String, reason: String): MaterialStockMovement = writableDatabase.atomicWrite {
+        require(reason.trim().length >= 8)
+        val original = findMovementByGe360(id) ?: error("Consumo non disponibile")
+        require(original.type == MaterialStockMovement.TYPE_CONSUME && original.quantity < 0 &&
+            original.valueCents >= 0 && original.reversesId.isBlank()) { "Consumo storico non valorizzato o non stornabile" }
+        require(expenseLinks().none { it.active && it.movementId == id }) {
+            "Annulla prima la riconciliazione con Spese"
+        }
+        val material = findByGe360(original.materialGe360Id) ?: error("Materiale assente")
+        recordMovementLocked(material,MaterialStockMovement.TYPE_RETURN,-original.quantity,original.unitCost,
+            original.jobsiteId,original.jobsiteCode,original.jobsiteTitle,reason,"",original)
+    }
+
+    fun requestMovement(requestId: String): MaterialStockMovement? =
+        findMovementByGe360(InventoryMovementPolicy.requestMovementId(requestId))
 
     fun movements(materialGe360Id: String = "", limit: Int = 200): List<MaterialStockMovement> {
         val where = if (materialGe360Id.isBlank()) null else "material_ge360_id=?"
@@ -379,14 +523,15 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
     }
 
     /** Full history is required for backup, never silently truncate this export. */
-    fun exportJson(): String {
+    fun exportJson(): String = writableDatabase.atomicWrite {
         val root = JSONObject()
             .put("schema", SCHEMA)
             .put("exportedAt", System.currentTimeMillis())
             .put("completeMovementHistory", hasCompleteMovementHistory())
             .put("materials", JSONArray().apply { allMaterials().forEach { put(materialToJson(it)) } })
             .put("movements", JSONArray().apply { allMovementHistory().forEach { put(movementToJson(it)) } })
-        return root.toString(2)
+            .put("expenseLinks",JSONArray().apply { expenseLinks().forEach { put(linkJson(it)) } })
+        root.toString(2)
     }
 
     /**
@@ -394,15 +539,16 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
      * If more events exist than are included, no client may treat the snapshot
      * as a complete accounting history or calculate a confirmed variance.
      */
-    fun exportSyncJson(limit: Int = 500): String {
+    fun exportSyncJson(limit: Int = 500): String = writableDatabase.atomicWrite {
         val bounded = limit.coerceIn(1, 1000)
         val total = readableDatabase.rawQuery(
             "SELECT COUNT(*) FROM material_movements", null
         ).use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
-        return JSONObject()
+        JSONObject()
             .put("schema", SCHEMA)
             .put("exportedAt", System.currentTimeMillis())
             .put("completeMovementHistory", hasCompleteMovementHistory() && total <= bounded)
+            .put("expenseLinksIncluded", false)
             .put("totalMovementCount", total)
             .put("syncedMovementCount", minOf(total, bounded.toLong()))
             .put("materials", JSONArray().apply {
@@ -418,16 +564,22 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
         val root = JSONObject(json)
         require(root.optString("schema") == SCHEMA) { "Formato Materiali 2.0 non riconosciuto" }
         val sourceHistoryComplete = root.optBoolean("completeMovementHistory", false)
-        val hadCompleteHistory = hasCompleteMovementHistory()
+        val materialRows = root.getJSONArray("materials")
+        val movementRows = root.getJSONArray("movements")
+        require((0 until materialRows.length()).map { materialRows.getJSONObject(it).getString("ge360Id") }.distinct().size == materialRows.length())
+        require((0 until movementRows.length()).map { movementRows.getJSONObject(it).getString("ge360Id") }.distinct().size == movementRows.length())
         var count = 0
         val db = writableDatabase
         db.beginTransaction()
         try {
+            val hadCompleteHistory = hasCompleteMovementHistory()
+            val existingMaterials = allMaterials().map { it.ge360Id }.toSet()
             if (replaceAll) {
+                db.delete("inventory_expense_links",null,null)
                 db.delete("material_movements", null, null)
                 db.delete("materials", null, null)
             }
-            root.optJSONArray("materials")?.let { rows ->
+            materialRows.let { rows ->
                 for (i in 0 until rows.length()) {
                     val item = materialFromJson(rows.getJSONObject(i))
                     require(item.ge360Id.isNotBlank() && item.name.isNotBlank() &&
@@ -437,7 +589,7 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
                     }
                     val existing = findByGe360(item.ge360Id)
                     if (existing == null) {
-                        save(item)
+                        persistMaterial(item, imported=true)
                         count++
                     } else {
                         // In merge mode, never overwrite real stock or a more recent catalog.
@@ -449,7 +601,7 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
                     }
                 }
             }
-            root.optJSONArray("movements")?.let { rows ->
+            movementRows.let { rows ->
                 for (i in 0 until rows.length()) {
                     val movement = movementFromJson(rows.getJSONObject(i))
                     require(movement.ge360Id.isNotBlank() && movement.materialGe360Id.isNotBlank() &&
@@ -461,6 +613,9 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
                     }
                     val existing = findMovementByGe360(movement.ge360Id)
                     if (existing == null) {
+                        require(replaceAll || movement.materialGe360Id !in existingMaterials) {
+                            "Nuovi movimenti per materiale già presente: merge non sicuro"
+                        }
                         db.insertOrThrow("material_movements", null, movementValues(movement))
                         count++
                     } else {
@@ -470,13 +625,50 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
                     }
                 }
             }
+            val rows = allMovementHistory()
+            val byId = rows.associateBy { it.ge360Id }
+            rows.forEach { row ->
+                require(row.valueCents >= -1L)
+                if (row.valueCents >= 0) {
+                    require(row.valueCents == InventoryMovementPolicy.valueCents(row.quantity,row.unitCost) &&
+                        ((row.quantity < 0) == (row.type in listOf(MaterialStockMovement.TYPE_CONSUME,MaterialStockMovement.TYPE_ADJUST_MINUS)))) {
+                        "Valore o segno movimento non coerente"
+                    }
+                }
+                if (row.requestId.isNotBlank()) require(row.type == MaterialStockMovement.TYPE_CONSUME &&
+                    row.ge360Id == InventoryMovementPolicy.requestMovementId(row.requestId))
+                if (row.reversesId.isNotBlank()) {
+                    val original = byId[row.reversesId] ?: error("Consumo originale assente")
+                    require(original.type == MaterialStockMovement.TYPE_CONSUME && row.type == MaterialStockMovement.TYPE_RETURN &&
+                        row.materialGe360Id == original.materialGe360Id && row.unit == original.unit &&
+                        row.jobsiteId == original.jobsiteId && row.quantity == -original.quantity &&
+                        row.valueCents == original.valueCents && original.valueCents >= 0 &&
+                        row.unitCost == original.unitCost && row.ge360Id == InventoryMovementPolicy.reversalMovementId(original.ge360Id))
+                }
+            }
+            val incomingLinks = root.optJSONArray("expenseLinks")
+            if (incomingLinks != null) {
+                for (i in 0 until incomingLinks.length()) {
+                    val link = linkFromJson(incomingLinks.getJSONObject(i))
+                    val old = expenseLinks().singleOrNull { it.id == link.id }
+                    require(byId[link.movementId]?.let { it.type == MaterialStockMovement.TYPE_CONSUME &&
+                        it.jobsiteId == link.expense.job && it.valueCents >= link.cents } == true)
+                    if (old != null) require(old == link) { "Riconciliazione Spese divergente" }
+                    else insertExpenseLink(db,link)
+                }
+            }
+            val acceptedLinks = mutableListOf<InventoryExpenseReconciliation.Link>()
+            expenseLinks().filter { it.active }.forEach { link ->
+                InventoryExpenseReconciliation.validate(link,consumptionFact(link.movementId),acceptedLinks)
+                acceptedLinks += link
+            }
+            val complete = (if(replaceAll) sourceHistoryComplete else hadCompleteHistory && sourceHistoryComplete) &&
+                runCatching { balancesAgree(db) }.getOrDefault(false)
+            setCompleteness(db,complete)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
-        provenance.edit().putBoolean("complete_history_v1",
-            if (replaceAll) sourceHistoryComplete else hadCompleteHistory && sourceHistoryComplete
-        ).apply()
         return count
     }
 
@@ -545,7 +737,10 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
         jobsiteCode = c.getString(c.getColumnIndexOrThrow("jobsite_code")),
         jobsiteTitle = c.getString(c.getColumnIndexOrThrow("jobsite_title")),
         note = c.getString(c.getColumnIndexOrThrow("note")),
-        createdAt = c.getLong(c.getColumnIndexOrThrow("created_at"))
+        createdAt = c.getLong(c.getColumnIndexOrThrow("created_at")),
+        valueCents = c.getLong(c.getColumnIndexOrThrow("value_cents")),
+        requestId = c.getString(c.getColumnIndexOrThrow("request_id")),
+        reversesId = c.getString(c.getColumnIndexOrThrow("reverses_id"))
     )
 
     private fun movementValues(x: MaterialStockMovement) = ContentValues().apply {
@@ -561,6 +756,7 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
         put("jobsite_title", x.jobsiteTitle)
         put("note", x.note)
         put("created_at", x.createdAt)
+        put("value_cents",x.valueCents); put("request_id",x.requestId); put("reverses_id",x.reversesId)
     }
 
     private fun materialToJson(x: MaterialStockItem) = JSONObject()
@@ -596,6 +792,7 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
         .put("jobsiteTitle", x.jobsiteTitle)
         .put("note", x.note)
         .put("createdAt", x.createdAt)
+        .put("valueCents",x.valueCents).put("requestId",x.requestId).put("reversesId",x.reversesId)
 
     private fun materialFromJson(o: JSONObject) = MaterialStockItem(
         ge360Id = o.optString("ge360Id", UUID.randomUUID().toString()),
@@ -630,7 +827,9 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
         jobsiteCode = o.optString("jobsiteCode"),
         jobsiteTitle = o.optString("jobsiteTitle"),
         note = o.optString("note"),
-        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+        createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+        valueCents = if (o.has("valueCents")) o.getLong("valueCents") else -1L,
+        requestId = o.optString("requestId"), reversesId = o.optString("reversesId")
     )
 
     private fun clean(value: Double): String = if (value % 1.0 == 0.0) value.toLong().toString() else "%.2f".format(value)
@@ -638,6 +837,6 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
     companion object {
         const val SCHEMA = "ge360.materials.v2"
         private const val DB_NAME = "ge360_materials_v2.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
     }
 }

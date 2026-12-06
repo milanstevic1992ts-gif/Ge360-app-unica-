@@ -467,6 +467,25 @@ class MaterialsActivity : AppCompatActivity() {
                 setTextColor(if (movement.quantity >= 0) Ge360Brand.Success else Ge360Brand.Danger)
                 setPadding(0, dp(4), 0, 0)
             })
+            if (movement.valueCents >= 0) addView(TextView(this@MaterialsActivity).apply {
+                text = "Valore storico: " + NumberFormat.getCurrencyInstance(Locale.ITALY)
+                    .format(java.math.BigDecimal.valueOf(movement.valueCents,2))
+                textSize = 12f
+            })
+            if (movement.type == MaterialStockMovement.TYPE_CONSUME && movement.valueCents >= 0) {
+                addView(MaterialButton(this@MaterialsActivity).apply {
+                    text = "Storna consumo"
+                    setOnClickListener {
+                        val why = EditText(this@MaterialsActivity).apply { hint = "Motivo del reso" }
+                        AlertDialog.Builder(this@MaterialsActivity).setTitle("Reso integrale del consumo")
+                            .setMessage("Il consumo originale rimane nello storico; viene registrato un reso collegato.")
+                            .setView(why).setNegativeButton("Annulla",null).setPositiveButton("Storna") { _,_ ->
+                                runCatching { inventory.reverseConsumption(movement.ge360Id,why.text.toString()) }
+                                    .onSuccess { render(); toast("Reso registrato") }.onFailure { toast(it.message ?: "Reso non riuscito") }
+                            }.show()
+                    }
+                })
+            }
             if (movement.note.isNotBlank()) addView(TextView(this@MaterialsActivity).apply {
                 text = movement.note
                 textSize = 11f
@@ -563,9 +582,9 @@ class MaterialsActivity : AppCompatActivity() {
                     tools.saveCatalog(catalog)
                     item.catalogGe360Id = catalog.ge360Id
                 }
-                inventory.save(item)
-                dialog.dismiss()
-                render()
+                runCatching { inventory.save(item) }.onSuccess {
+                    dialog.dismiss(); render()
+                }.onFailure { toast(it.message ?: "Scheda non salvata") }
             }
         }
         dialog.show()
@@ -588,7 +607,7 @@ class MaterialsActivity : AppCompatActivity() {
 
         addLabeled(box, "Tipo", type)
         addLabeled(box, "Quantità (${item.unit})", quantity)
-        addLabeled(box, "Costo per ${item.unit} € (facoltativo)", unitCost)
+        addLabeled(box, "Costo entrata per ${item.unit} € (uscite al costo medio)", unitCost)
         addLabeled(box, "Cantiere (facoltativo)", job)
         addLabeled(box, "Nota", note, 82)
 
@@ -631,7 +650,9 @@ class MaterialsActivity : AppCompatActivity() {
 
     private fun openRequest(request: ResourceRequest) {
         val stock = inventory.findByName(request.name, request.unit)
-        val canUseStock = stock != null && stock.stockQty + 0.000001 >= request.quantity
+        val prior = request.ge360Id.takeIf { it.isNotBlank() }?.let { inventory.requestMovement(it) }
+        val canUseStock = stock != null && (prior != null || stock.stockQty >= request.quantity) &&
+            (request.status != "Consegnato" || prior != null)
         val actions = mutableListOf<String>()
         if (canUseStock) actions += "Usa ${clean(request.quantity)} ${request.unit} dal magazzino"
         actions += "Cambia stato"
@@ -656,18 +677,29 @@ class MaterialsActivity : AppCompatActivity() {
 
     private fun fulfillFromStock(request: ResourceRequest, stock: MaterialStockItem) {
         runCatching {
+            val live = tools.findRequestByGe360(request.ge360Id) ?: error("Richiesta non disponibile")
+            require(live.kind == ResourceKind.MATERIAL && live.unit == stock.unit &&
+                live.name.equals(stock.name,ignoreCase=true) && live.quantity == request.quantity &&
+                live.jobsiteId == request.jobsiteId &&
+                (live.status != "Consegnato" || inventory.requestMovement(live.ge360Id) != null)) {
+                "Richiesta cambiata: riapri il dettaglio"
+            }
             inventory.recordMovement(
                 item = stock,
                 type = MaterialStockMovement.TYPE_CONSUME,
-                quantity = request.quantity,
+                quantity = live.quantity,
                 unitCost = stock.avgUnitCost,
                 jobsiteId = request.jobsiteId,
                 jobsiteCode = request.jobsiteCode,
                 jobsiteTitle = request.jobsiteTitle,
-                note = "Richiesta ${request.requestedBy.ifBlank { "cantiere" }} · ${request.note}".trim()
+                note = "Richiesta ${live.requestedBy.ifBlank { "cantiere" }} · ${live.note}".trim(),
+                requestId = live.ge360Id
             )
-            request.status = "Consegnato"
-            tools.saveRequest(request)
+            val latest = tools.findRequestByGe360(live.ge360Id) ?: error("Prelievo registrato: richiesta assente")
+            require(latest.quantity == live.quantity && latest.unit == live.unit && latest.jobsiteId == live.jobsiteId &&
+                latest.name == live.name) { "Prelievo registrato; richiesta cambiata, verifica manualmente" }
+            latest.status = "Consegnato"
+            tools.saveRequest(latest)
         }.onSuccess {
             toast("Prelevato dal magazzino e richiesta chiusa")
             render()
@@ -708,8 +740,8 @@ class MaterialsActivity : AppCompatActivity() {
             .setTitle("Disattivare ${item.name}?")
             .setMessage("La scheda sparirà dal magazzino attivo. Lo storico dei movimenti resta salvato.")
             .setPositiveButton("Disattiva") { _, _ ->
-                inventory.deactivate(item.id)
-                render()
+                runCatching { inventory.deactivate(item.id) }
+                    .onSuccess { render() }.onFailure { toast(it.message ?: "Disattivazione non riuscita") }
             }
             .setNegativeButton("Annulla", null)
             .show()

@@ -16,6 +16,9 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import it.edilmilan.ge360.attrezzi.MaterialInventoryStore
 import it.edilmilan.ge360.attrezzi.MaterialStockMovement
+import it.edilmilan.ge360.attrezzi.InventoryExpenseReconciliation
+import it.edilmilan.ge360.attrezzi.InventoryMovementPolicy
+import it.edilmilan.ge360.spese.FinanceScope
 import it.edilmilan.ge360.attrezzi.MaterialsActivity
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
@@ -122,6 +125,14 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
 
         body.addView(sectionTitle("MATERIALI CONSUMATI", "Valore dei prelievi Materiali 2.0 collegati a questo cantiere."))
         body.addView(chartCard(data.materialSlices, data.stockMaterialCost, "MAGAZZINO", emptyMessage = "Nessun consumo di magazzino valorizzato."))
+        body.addView(metricLine("Sovrapposizione verificata",money(data.materialOverlap)))
+        body.addView(metricLine("Massimo stimato delle voci riconciliabili",money(data.materialUpperEstimate)))
+        body.addView(methodText("Il margine usa una stima minima dei costi materiali (massimo tra acquisti e consumi noti), quindi può sovrastimare l'utile. Il massimo esposto riguarda solo le voci riconciliabili. Collegamenti da verificare: ${data.materialInvalidLinks}. Spese materiali escluse dal confronto: ${data.materialExcludedExpenses}."))
+        body.addView(MaterialButton(this).apply {
+            text = "RICONCILIA MATERIALI E SPESE"
+            applyGe360Secondary()
+            setOnClickListener { showMaterialReconciliation() }
+        },full(dp(50)))
 
         body.addView(sectionTitle("COMPENSI E RICONCILIAZIONE", "Competenza e cassa: valori separati, non sommati al margine stimato."))
         val compensation = runCatching {
@@ -161,6 +172,89 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
 
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         return root
+    }
+
+    private fun materialExpenseFact(row: FinanceRecord): InventoryExpenseReconciliation.Expense? =
+        if (row.type == FinanceType.EXPENSE && row.scope == FinanceScope.BUSINESS &&
+            row.jobsiteId == jobsite.ge360Id && category(row) == "materiali" && row.amount.isFinite() &&
+            row.amount > 0.0 && row.ge360Id.isNotBlank()) {
+            val cents = EconomicEngine.cents(row.amount)
+            if (cents > 0 && EconomicEngine.euroDouble(cents) == row.amount)
+                InventoryExpenseReconciliation.Expense(row.ge360Id,row.jobsiteId,cents,row.date)
+            else null
+        } else null
+
+    private fun showMaterialReconciliation() {
+        val links = materialStore.expenseLinks().filter { it.expense.job == jobsite.ge360Id }
+        val choices = listOf("Nuovo collegamento") + links.map {
+            "${if(it.active) "Attivo" else "Annullato"} · ${money(EconomicEngine.euroDouble(it.cents))} · ${it.reason}"
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Riconciliazione acquisti / consumi")
+            .setItems(choices.toTypedArray()) { _, index ->
+                if(index == 0) chooseMaterialConsumption()
+                else {
+                    val link = links[index-1]
+                    if(!link.active) {
+                        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Collegamento annullato")
+                            .setMessage(link.voidReason).setPositiveButton("Chiudi",null).show()
+                    } else {
+                        val why = android.widget.EditText(this).apply { hint = "Motivo dell'annullamento" }
+                        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Annulla collegamento")
+                            .setView(why).setNegativeButton("Annulla",null).setPositiveButton("Conferma") { _,_ ->
+                                runCatching { materialStore.voidExpenseLink(link.id,why.text.toString()) }
+                                    .onSuccess { setContentView(buildScreen()) }
+                                    .onFailure { Toast.makeText(this,it.message ?: "Operazione non riuscita",Toast.LENGTH_LONG).show() }
+                            }.show()
+                    }
+                }
+            }.setNegativeButton("Chiudi",null).show()
+    }
+
+    private fun chooseMaterialConsumption() {
+        val rows = materialStore.allMovementHistory(jobsiteGe360Id=jobsite.ge360Id)
+        val reversed = rows.map { it.reversesId }.toSet()
+        val candidates = rows.filter { it.type == MaterialStockMovement.TYPE_CONSUME && it.valueCents > 0 &&
+            it.ge360Id !in reversed }
+        if(candidates.isEmpty()) {
+            Toast.makeText(this,"Nessun consumo con valore storico verificabile",Toast.LENGTH_LONG).show()
+            return
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Seleziona consumo")
+            .setItems(candidates.map { "${it.materialName} · ${money(EconomicEngine.euroDouble(it.valueCents))} · ${it.ge360Id.takeLast(8)}" }.toTypedArray()) { _,i ->
+                chooseMaterialExpense(candidates[i])
+            }.setNegativeButton("Annulla",null).show()
+    }
+
+    private fun chooseMaterialExpense(movement: MaterialStockMovement) {
+        val candidates = financeStore.forJobsite(jobsite.ge360Id).mapNotNull { row ->
+            materialExpenseFact(row)?.let { row to it }
+        }
+        if(candidates.isEmpty()) {
+            Toast.makeText(this,"Nessuna spesa materiali riconciliabile",Toast.LENGTH_LONG).show()
+            return
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Seleziona spesa corrispondente")
+            .setItems(candidates.map { (row,fact) -> "${fact.date} · ${money(EconomicEngine.euroDouble(fact.cents))} · ${row.note}" }.toTypedArray()) { _,i ->
+                val expected = candidates[i].second
+                val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16),dp(8),dp(16),0) }
+                val amount = android.widget.EditText(this).apply { hint="Quota sovrapposta in euro"; inputType=8194 }
+                val reason = android.widget.EditText(this).apply { hint="Motivo / riferimento del documento" }
+                form.addView(amount); form.addView(reason)
+                androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Conferma sovrapposizione")
+                    .setMessage("Inserisci solo la quota che rappresenta lo stesso costo in entrambi gli archivi. Non viene creata o modificata una spesa.")
+                    .setView(form).setNegativeButton("Annulla",null).setPositiveButton("Conferma") { _,_ ->
+                        runCatching {
+                            val current = financeStore.getByGe360Id(expected.id)?.let(::materialExpenseFact)
+                            require(current == expected) { "Spesa cambiata: ripeti il confronto" }
+                            val cents = java.math.BigDecimal(amount.text.toString().trim().replace(',','.'))
+                                .movePointRight(2).longValueExact()
+                            materialStore.reconcileExpense(InventoryExpenseReconciliation.Link(
+                                java.util.UUID.randomUUID().toString(),movement.ge360Id,expected,cents,
+                                System.currentTimeMillis(),reason.text.toString().trim()))
+                        }.onSuccess { setContentView(buildScreen()) }
+                            .onFailure { Toast.makeText(this,it.message ?: "Riconciliazione non riuscita",Toast.LENGTH_LONG).show() }
+                    }.show()
+            }.setNegativeButton("Annulla",null).show()
     }
 
     private fun calculate(): Analytics {
@@ -213,24 +307,28 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
         val tools = money(toolsCents)
         val other = money(otherCents)
 
-        val materialMovements = materialStore.movements(limit = 1000)
-            .filter { it.jobsiteId == jobsite.ge360Id && it.type == MaterialStockMovement.TYPE_CONSUME }
+        val allMaterialMovements = materialStore.allMovementHistory(jobsiteGe360Id=jobsite.ge360Id)
+        val reversed = allMaterialMovements.mapNotNull { it.reversesId.takeIf(String::isNotBlank) }.toSet()
+        val materialMovements = allMaterialMovements.filter { it.type == MaterialStockMovement.TYPE_CONSUME &&
+            it.quantity < 0 && it.ge360Id !in reversed }
         var estimatedMaterialRows = 0
         val materialValueRows = materialMovements.map { row ->
-            var unitCost = row.unitCost.coerceAtLeast(0.0)
-            if (unitCost <= 0.0) {
-                unitCost = materialStore.findByGe360(row.materialGe360Id)?.avgUnitCost?.coerceAtLeast(0.0) ?: 0.0
-                if (unitCost > 0.0) estimatedMaterialRows++
+            val cents = when {
+                row.valueCents >= 0 -> row.valueCents
+                row.unitCost > 0 && row.unitCost.isFinite() -> InventoryMovementPolicy.valueCents(row.quantity,row.unitCost)
+                else -> { estimatedMaterialRows++; 0L }
             }
-            val value = EconomicEngine.line(EconomicEngine.decimal(abs(row.quantity)),
-                EconomicEngine.decimal(unitCost))
-            row to value
+            row to cents
         }
         val stockMaterialCents = EconomicEngine.sum(materialValueRows.map { it.second })
         val stockMaterialCost = money(stockMaterialCents)
-
-        // Regola prudente: se lo stesso materiale compare sia come spesa sia come consumo di magazzino,
-        // usare il valore maggiore evita di sommarlo due volte. Il dettaglio mostra entrambe le fonti.
+        val purchaseFacts = expenses.mapNotNull(::materialExpenseFact)
+        val materialExcludedExpenses = expenses.count { category(it) == "materiali" } - purchaseFacts.size
+        val links = materialStore.expenseLinks().filter { it.expense.job == jobsite.ge360Id }
+        val materialReconciliation = InventoryExpenseReconciliation.summarize(purchaseFacts,
+            materialValueRows.map { InventoryExpenseReconciliation.Consumption(it.first.ge360Id,jobsite.ge360Id,it.second) },links)
+        // Keep the conservative previous estimate. Known overlap reduces the
+        // upper estimate, not the conservative lower estimate.
         val attributedMaterialCents = max(materialFinanceCents, stockMaterialCents)
         val attributedMaterialCost = money(attributedMaterialCents)
         // Per gli esterni prevale il pagamento registrato; altrimenti stima ore.
@@ -301,6 +399,10 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
             financeMovements = financeRows.size,
             materialMovements = materialMovements.size,
             estimatedMaterialRows = estimatedMaterialRows,
+            materialOverlap = money(materialReconciliation.verifiedOverlap),
+            materialUpperEstimate = money(materialReconciliation.upperEstimate),
+            materialInvalidLinks = materialReconciliation.invalidLinks,
+            materialExcludedExpenses = materialExcludedExpenses,
             costSlices = costSlices,
             laborSlices = laborSlices,
             materialSlices = materialSlices
@@ -452,7 +554,8 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
             if (data.externalFinanceCost <= 0.0 && data.externalLaborEstimate > 0.0) addView(methodHighlight("Esterni stimati da ore/giornate: ${money(data.externalLaborEstimate)}"))
             addView(methodText("• Materiali: confronta acquisti Materiali in Spese e consumi Materiali 2.0; usa il valore maggiore per evitare il doppio conteggio dello stesso materiale."))
             addView(methodHighlight("Materiali da Spese ${money(data.materialFinanceCost)} · da magazzino ${money(data.stockMaterialCost)} · attribuiti ${money(data.attributedMaterialCost)}"))
-            if (data.estimatedMaterialRows > 0) addView(methodHighlight("${data.estimatedMaterialRows} consumi storici senza costo fotografato: valorizzati con il costo medio attuale e quindi indicativi."))
+            if (data.estimatedMaterialRows > 0) addView(methodHighlight("${data.estimatedMaterialRows} consumi senza costo storico noto: esclusi dalla valorizzazione, non ricalcolati al prezzo attuale."))
+            if (!materialStore.hasCompleteMovementHistory()) addView(methodHighlight("Storico magazzino non completo o non riconciliato: importi indicativi."))
             addView(methodText("• Smaltimenti, trasporti, carburante, attrezzi e altre spese vengono presi direttamente dai movimenti collegati al cantiere."))
         })
     }
@@ -559,6 +662,10 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
         val financeMovements: Int,
         val materialMovements: Int,
         val estimatedMaterialRows: Int,
+        val materialOverlap: Double,
+        val materialUpperEstimate: Double,
+        val materialInvalidLinks: Int,
+        val materialExcludedExpenses: Int,
         val costSlices: List<DonutSlice>,
         val laborSlices: List<DonutSlice>,
         val materialSlices: List<DonutSlice>
