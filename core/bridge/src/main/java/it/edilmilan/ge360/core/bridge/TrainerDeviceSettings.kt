@@ -91,13 +91,13 @@ class SecureTrainerDeviceSettings(context: Context) {
 
     fun hasTrainerToken(): Boolean = get().trainerToken.isNotBlank()
 
-    fun saveTrainerToken(value: String) {
+    fun saveTrainerToken(value: String, verifiedServer: BridgeServiceConfig) {
         val clean = value.trim()
         require(TrainerDeviceIdentity.validTrainerToken(clean)) {
             "Credenziale Trainer non valida"
         }
         val server = SecureBridgeSettings(appContext).get(BridgeService.JARVIS)
-        require(server.baseUrl.startsWith("https://",true) && server.token.isNotBlank()) { "Configura prima Jarvis HTTPS con token" }
+        require(server == verifiedServer && server.configured && server.baseUrl.startsWith("https://",true) && server.token.isNotBlank()) { "Configura prima Jarvis HTTPS con token" }
         check(prefs.edit().putString(KEY_TOKEN, encrypt(clean,server.baseUrl))
             .putString("bound_endpoint",server.baseUrl).commit()) { "Credenziale Trainer non salvata" }
     }
