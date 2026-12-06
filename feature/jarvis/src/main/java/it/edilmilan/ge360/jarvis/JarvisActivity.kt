@@ -56,6 +56,7 @@ class JarvisActivity : AppCompatActivity() {
     private var lastResponse: JSONObject? = null
     private val consent = JarvisExecutionConsent()
     private var inFlight = false
+    private var lastMemory: JarvisProtocol.Memory? = null
     private var uncertainExecution: Boolean
         get() = prefs.getBoolean("execution_unconfirmed_v1",false)
         set(value) {
@@ -134,7 +135,7 @@ class JarvisActivity : AppCompatActivity() {
         status = TextView(this).apply { textSize = 13f; setPadding(dp(2), dp(8), dp(2), dp(6)) }
         root.addView(status)
         includeContext = CheckBox(this).apply {
-            text = "Includi contesto GE360 sintetico (solo aggregati, nessun nome cliente)"
+            text = "Mostra aggregati GE360 locali accanto alla risposta (non inviati)"
             isChecked = false
         }
         root.addView(includeContext)
@@ -241,6 +242,8 @@ class JarvisActivity : AppCompatActivity() {
         if (settings.get(BridgeService.JARVIS) != previous) {
             consent.invalidate()
             execute.isEnabled = false
+            lastResponse=null; lastMemory=null; lastUserText=""; lastAssistantText=""; lastModelName=""
+            correctTraining.isEnabled=false
         }
         settings.get(BridgeService.JARVIS)
     }.onSuccess { toast("Configurazione Jarvis salvata") }.onFailure { toast(it.message ?: "Configurazione non valida") }.getOrNull()
@@ -296,64 +299,71 @@ class JarvisActivity : AppCompatActivity() {
     }
 
     private fun analyze() {
-        if (inFlight) return toast("Richiesta già in corso")
+        if (inFlight || JarvisSessionScope.busy()) return toast("Richiesta già in corso")
         if (uncertainExecution) return toast("Esito esecuzione incerto: verifica la memoria sul server prima di una nuova sessione")
         val text = prompt.text.toString().trim()
-        if (text.isBlank()) return toast("Scrivi prima una richiesta")
+        if (!JarvisReliabilityPolicy.validText(text)) return toast("Richiesta vuota o superiore a 12.000 caratteri")
         val c = saveConfig() ?: return
         if (!c.configured) return toast("Configura prima Jarvis")
-        lastUserText = text
+        lastUserText = ""
+        lastResponse=null; lastMemory=null
         lastAssistantText = ""
         lastModelName = ""
         correctTraining.isEnabled = false
         execute.isEnabled = false
         status.text = "Jarvis sta analizzando senza eseguire…"
-        val outgoing = if (includeContext.isChecked) "$text\n\n[CONTESTO GE360 SINTETICO]\n${aggregateContext()}" else text
         val generation = consent.invalidate()
-        send(c, outgoing, sessionId(), generation, dryRun = true)
+        val session = runCatching { sessionId() }.getOrElse { toast("Sessione non disponibile"); return }
+        send(c,text,session,generation,dryRun=true,showContext=includeContext.isChecked)
     }
 
-    private fun send(c: BridgeServiceConfig, outgoing: String, session: String, generation: Long, dryRun: Boolean) {
-        if (inFlight) return
-        // Persist uncertainty BEFORE transmitting a confirmed write. A kill or
-        // timeout must not make it silently retryable after recreation.
-        if (!dryRun) {
-            try { uncertainExecution = true } catch (_: Exception) {
-                toast("Impossibile registrare lo stato di sicurezza: invio bloccato")
-                return
-            }
+    private fun send(c:BridgeServiceConfig,outgoing:String,session:String,generation:Long,
+                     dryRun:Boolean,showContext:Boolean=false,expected:JarvisProtocol.Memory?=null) {
+        if(inFlight || !JarvisSessionScope.acquire()) return toast("Richiesta già in corso")
+        if(!dryRun) {
+            try { require(expected!=null && !uncertainExecution); uncertainExecution=true }
+            catch(_:Exception) { JarvisSessionScope.release(); toast("Invio bloccato: stato non salvabile"); return }
         }
-        inFlight = true
-        execute.isEnabled = false
-        val body = JSONObject().put("text",outgoing).put("sessionId",session).put("dryRun",dryRun)
-        thread(name = if (dryRun) "ge360-jarvis-dryrun" else "ge360-jarvis-execute") {
-            val response = runCatching { http.request(c, "/api/jarvis/text", "POST", body).jsonObject() }
+        inFlight=true
+        execute.isEnabled=false
+        val body=JSONObject().put("text",outgoing).put("sessionId",session).put("dryRun",dryRun)
+            .put("clientDate",LocalDate.now().toString())
+        thread(name="ge360-jarvis-request") {
+            val response=runCatching {
+                val root=http.request(c,"/api/jarvis/text","POST",body,
+                    timeoutMs=JarvisReliabilityPolicy.TIMEOUT_MS).jsonObject()
+                root to JarvisProtocol.parse(root,session,outgoing,dryRun,expected)
+            }
+            val local=if(showContext) runCatching { aggregateContext() }.getOrElse { "Aggregati non disponibili" } else ""
             runOnUiThread {
-                inFlight = false
-                if (isFinishing || isDestroyed || !consent.current(generation)) return@runOnUiThread
-                response.onSuccess { root ->
-                    lastResponse = root
-                    lastAssistantText = root.optString("reply", root.optString("message", "")).trim()
-                    lastModelName = root.optString("modelName", root.optString("model", "")).trim()
-                    result.text = render(root, dryRun)
-                    val action = root.optJSONObject("proposedAction")
-                    if (dryRun && action != null && JarvisExecutionConsent.executable(
-                        root.optString("actionStatus"),root.optBoolean("needsApproval",false),
-                        action.optBoolean("executionAvailable",false),action.optString("type"),action.optString("proposalId"))) {
-                        execute.isEnabled = consent.offer(JarvisExecutionConsent.Proposal(generation,session,outgoing,c.baseUrl,
-                            JarvisExecutionConsent.fingerprint(c.token),android.os.SystemClock.elapsedRealtime(),action.getString("proposalId")))
+                inFlight=false
+                JarvisSessionScope.release()
+                if(isFinishing || isDestroyed || !consent.current(generation) || config()!=c ||
+                    runCatching { sessionId() }.getOrNull()!=session) return@runOnUiThread
+                response.onSuccess { (root,parsed) ->
+                    lastResponse=root; lastMemory=parsed.memory; lastUserText=outgoing
+                    lastAssistantText=parsed.reply
+                    lastModelName=root.optString("modelName",root.optString("model","")).trim()
+                    result.text=render(root,dryRun)+"\n\nTesto del server: verifica i dati negli archivi; la confidenza non è una prova."+
+                        (if(local.isNotBlank()) "\n\n[AGGREGATI LOCALI · non inviati · letture non atomiche]\n$local" else "")
+                    if(dryRun && parsed.memory!=null) {
+                        execute.isEnabled=consent.offer(JarvisExecutionConsent.Proposal(generation,session,outgoing,c.baseUrl,
+                            JarvisExecutionConsent.fingerprint(c.token),android.os.SystemClock.elapsedRealtime(),parsed.memory.id))
                     }
-                    correctTraining.isEnabled = lastUserText.isNotBlank() && lastAssistantText.isNotBlank()
-                    status.text = if (dryRun) "Analisi completata · nessuna esecuzione richiesta"
-                        else "Risposta esecutiva: ${root.optString("actionStatus","non confermata")}"
-                    if (!dryRun && root.optString("actionStatus") in setOf("executed","blocked")) {
-                        runCatching { uncertainExecution = false }.onFailure {
-                            status.text = "Esito ricevuto, ma verifica di sicurezza ancora necessaria"
-                        }
+                    correctTraining.isEnabled=dryRun && parsed.status=="read_only"
+                    status.text=when {
+                        parsed.executed -> "Ricevuta memoria verificata"
+                        !dryRun -> "Esito non correlato: verifica sul server, non ripetere"
+                        parsed.reminder!=null -> "Promemoria proposto: apri la chat Home per confermarlo"
+                        else -> "Risposta ricevuta · nessuna esecuzione confermata"
+                    }
+                    if(!dryRun && parsed.executed) runCatching { uncertainExecution=false }.onFailure {
+                        status.text="Ricevuta verificata, ma stato di sicurezza da riconciliare"
                     }
                 }.onFailure {
-                    status.text = if (dryRun) "Analisi non disponibile" else "Esito esecuzione incerto: verifica sul server, non ripetere"
-                    result.text = status.text
+                    status.text=if(dryRun) "Analisi non disponibile o risposta non valida. Riprova manualmente."
+                        else "Esito esecuzione incerto: verifica sul server, non ripetere"
+                    result.text=status.text
                 }
             }
         }
@@ -370,8 +380,9 @@ class JarvisActivity : AppCompatActivity() {
     }
 
     private fun confirmExecute() {
-        if (inFlight || uncertainExecution || !execute.isEnabled) return
+        if (inFlight || JarvisSessionScope.busy() || uncertainExecution || !execute.isEnabled) return
         val pending = consent.peek() ?: return
+        val expected = lastMemory?.takeIf { it.id==pending.proposalId && it.session==pending.session } ?: return
         val detail = lastResponse?.optJSONObject("proposedAction")?.toString(2) ?: return
         AlertDialog.Builder(this)
             .setTitle("Conferma esecuzione Jarvis")
@@ -381,11 +392,11 @@ class JarvisActivity : AppCompatActivity() {
                 val approved = current?.let { consent.consume(pending,sessionId(),it.baseUrl,
                     JarvisExecutionConsent.fingerprint(it.token),android.os.SystemClock.elapsedRealtime()) }
                 execute.isEnabled = false
-                if (approved == null || current == null || inFlight) {
+                if (approved == null || current == null || inFlight || JarvisSessionScope.busy() || uncertainExecution) {
                     toast("Conferma scaduta o configurazione cambiata: ripeti l'analisi")
                 } else {
                     status.text = "Invio comando confermato…"
-                    send(current,approved.outgoing,approved.session,approved.generation,dryRun=false)
+                    send(current,approved.outgoing,approved.session,approved.generation,dryRun=false,expected=expected)
                 }
             }
             .setNegativeButton("Annulla", null).show()
@@ -401,11 +412,9 @@ class JarvisActivity : AppCompatActivity() {
     )
 
     private fun aggregateContext(): String {
-        val clients = ClientStore(this)
-        val jobs = JobsiteStore(this)
-        val finances = FinanceStore(this)
-        val estimates = EstimateStore(this)
-        return try {
+        val app=applicationContext
+        return ClientStore(app).use { clients -> JobsiteStore(app).use { jobs ->
+            FinanceStore(app).use { finances -> EstimateStore(app).use { estimates ->
             val year = LocalDate.now().year.toString()
             val business = finances.all().filter { it.scope == FinanceScope.BUSINESS && it.date.startsWith(year) }
             val income = business.filter { it.type == FinanceType.INCOME }.sumOf { it.amount }
@@ -422,22 +431,13 @@ class JarvisActivity : AppCompatActivity() {
                 appendLine("Saldo azienda registrato anno: ${money(income - expenses)}")
                 append("Nessun nome, telefono, email, indirizzo o testo documento incluso automaticamente.")
             }
-        } finally {
-            clients.close(); jobs.close(); finances.close(); estimates.close()
-        }
+        } } } }
     }
 
-    private fun sessionId(): String {
-        var value = prefs.getString("session_id", "").orEmpty()
-        if (value.isBlank()) {
-            value = UUID.randomUUID().toString()
-            prefs.edit().putString("session_id", value).apply()
-        }
-        return value
-    }
+    private fun sessionId(): String = JarvisSessionScope.session(applicationContext,config())
 
     private fun newSession() {
-        if (inFlight) return toast("Richiesta già in corso")
+        if (inFlight || JarvisSessionScope.busy()) return toast("Richiesta già in corso")
         if (uncertainExecution) {
             AlertDialog.Builder(this).setTitle("Verifica esecuzione precedente")
                 .setMessage("Apri il server e verifica se la memoria è stata salvata. Non ripetere il comando senza controllo.")
@@ -448,8 +448,8 @@ class JarvisActivity : AppCompatActivity() {
             return
         }
         consent.invalidate()
-        prefs.edit().putString("session_id", UUID.randomUUID().toString()).apply()
-        lastUserText = ""; lastAssistantText = ""; lastModelName = ""; lastResponse = null
+        if (runCatching { JarvisSessionScope.reset(applicationContext,config()) }.isFailure) { toast("Sessione non salvata"); return }
+        lastUserText = ""; lastAssistantText = ""; lastModelName = ""; lastResponse = null; lastMemory=null
         execute.isEnabled = false; correctTraining.isEnabled = false
         result.text = "Nuova sessione Jarvis creata."; status.text = "Sessione ${sessionId().take(8)}"
     }
