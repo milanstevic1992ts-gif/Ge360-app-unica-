@@ -1,6 +1,8 @@
 package it.edilmilan.ge360.home
 
 import android.content.Intent
+import android.content.Context
+import it.edilmilan.ge360.core.common.ui.GeReadLoader
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -57,10 +59,12 @@ import kotlin.math.roundToInt
 
 class HomeFragment : Fragment(R.layout.fragment_home) {
 
-    private lateinit var jobsiteStore: JobsiteStore
-    private lateinit var financeStore: FinanceStore
-    private lateinit var estimateStore: EstimateStore
-    private lateinit var dailyStore: DailyStore
+    private val dashboardLoader = GeReadLoader<DashboardData>()
+    private data class DashboardData(
+        val jobsites: List<JobsiteRecord>, val counts: Map<String,Int>,
+        val businessRows: List<FinanceRecord>, val monthRows: List<FinanceRecord>,
+        val snapshots: List<JobSnapshot>, val agenda: Result<List<AgendaEntry>>
+    )
 
     private val currency = NumberFormat.getCurrencyInstance(Locale.ITALY)
 
@@ -111,13 +115,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        val appContext = requireContext().applicationContext
-        jobsiteStore = JobsiteStore(appContext)
-        financeStore = FinanceStore(appContext)
-        estimateStore = EstimateStore(appContext)
-        dailyStore = DailyStore(appContext)
-
-        view.findViewById<TextView>(R.id.homeDate).text =
+         view.findViewById<TextView>(R.id.homeDate).text =
             SimpleDateFormat("EEEE d MMMM", Locale.ITALY).format(Date())
                 .replaceFirstChar { it.uppercase() }
 
@@ -126,53 +124,62 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         view.findViewById<TextView>(R.id.openOperationalDay).setOnClickListener { openModule("piano-giornata") }
 
         renderModules(view)
-        refreshDashboard()
     }
 
     override fun onResume() {
         super.onResume()
-        if (
-            view != null &&
-            ::jobsiteStore.isInitialized &&
-            ::financeStore.isInitialized &&
-            ::estimateStore.isInitialized &&
-            ::dailyStore.isInitialized
-        ) {
-            refreshDashboard()
-        }
+        refreshDashboard()
     }
 
     override fun onDestroyView() {
-        if (::jobsiteStore.isInitialized) jobsiteStore.close()
-        if (::financeStore.isInitialized) financeStore.close()
-        if (::estimateStore.isInitialized) estimateStore.close()
-        if (::dailyStore.isInitialized) dailyStore.close()
+        dashboardLoader.cancel()
         super.onDestroyView()
     }
 
     private fun refreshDashboard() {
         val root = view ?: return
-        val jobsites = jobsiteStore.list()
-        val counts = jobsiteStore.counts()
-        val businessRows = financeStore.all()
+        val context = requireContext().applicationContext
+        val status = root.findViewById<TextView>(R.id.homeStatus)
+        status.text = "Aggiornamento dati…"
+        status.setOnClickListener(null)
+        dashboardLoader.submit(work = { loadDashboard(context) }) { outcome ->
+            if (view === root) outcome.onSuccess { renderDashboard(root,it) }.onFailure {
+                status.text = "Dati non aggiornati · tocca per riprovare"
+                status.setOnClickListener { refreshDashboard() }
+            }
+        }
+    }
+
+    private fun loadDashboard(context: Context): DashboardData {
+        val (jobsites,counts) = JobsiteStore(context).use { it.list() to it.counts() }
+        val businessRows = FinanceStore(context).use { it.all() }
             .filter { it.scope == FinanceScope.BUSINESS }
             .sortedWith(compareByDescending<FinanceRecord> { it.date }.thenByDescending { it.updatedAt })
 
         val monthKey = YearMonth.now().toString()
         val monthRows = businessRows.filter { it.date.startsWith(monthKey) }
-        val estimatesByJob = estimateStore.list().filter { it.jobsiteId.isNotBlank() }.groupBy { it.jobsiteId }
+        val estimatesByJob = EstimateStore(context).use { it.dashboardHeaders() }.groupBy { it.jobsiteId }
         val financeByJob = businessRows.filter { it.jobsiteId.isNotBlank() }.groupBy { it.jobsiteId }
-        val reportsByJob = dailyStore.reports(1000).groupBy { it.jobsiteId }
+        val (reportsByJob,labor) = DailyStore(context).use {
+            it.reports(1000).groupBy { row -> row.jobsiteId } to
+                it.dashboardLabor(jobsites.map { row -> row.ge360Id }.toSet(),System.currentTimeMillis())
+        }
 
         val snapshots = jobsites.map { job ->
             buildSnapshot(
                 job = job,
                 estimates = estimatesByJob[job.ge360Id].orEmpty(),
                 finance = financeByJob[job.ge360Id].orEmpty(),
-                reports = reportsByJob[job.ge360Id].orEmpty()
+                reports = reportsByJob[job.ge360Id].orEmpty(),
+                labor = labor[job.ge360Id] ?: DailyStore.DashboardLabor()
             )
         }
+        return DashboardData(jobsites,counts,businessRows,monthRows,snapshots,
+            runCatching { AgendaStore(context).list() })
+    }
 
+    private fun renderDashboard(root: View, data: DashboardData) {
+        val (jobsites,counts,businessRows,monthRows,snapshots,agenda) = data
         val active = counts[JobsiteStore.STATUS_ACTIVE] ?: 0
         val scheduled = counts[JobsiteStore.STATUS_SCHEDULED] ?: 0
         val totalIncome = businessRows.filter { it.type == FinanceType.INCOME }.sumOf { it.amount }
@@ -191,7 +198,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             else append(" · situazione regolare")
         }
 
-        renderAgendaSummary(root)
+        renderAgendaSummary(root,agenda)
         renderKpis(root, active, totalIncome, monthExpense, projectMargin, activeSnapshots)
         renderPriorityJobs(root, snapshots)
         renderAlerts(root, snapshots, businessRows)
@@ -205,13 +212,14 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         job: JobsiteRecord,
         estimates: List<EstimateRecord>,
         finance: List<FinanceRecord>,
-        reports: List<DailyReport>
+        reports: List<DailyReport>,
+        labor: DailyStore.DashboardLabor
     ): JobSnapshot {
         val estimate = preferredEstimate(estimates)
         val income = finance.filter { it.type == FinanceType.INCOME }.sumOf { it.amount }
         val directExpense = finance.filter { it.type == FinanceType.EXPENSE }.sumOf { it.amount }
-        val laborCost = dailyStore.laborCostForJobsite(job.ge360Id)
-        val laborMinutes = dailyStore.totalMinutesForJobsite(job.ge360Id)
+        val laborCost = labor.cost
+        val laborMinutes = labor.minutes
         val lastReport = reports.maxByOrNull { it.workDate }
         val dateProgress = timeProgress(job)
         val daysLeft = targetDaysLeft(job)
@@ -288,10 +296,10 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
     }
 
     /** Optional summary in the full dashboard, never in the protected bootstrap Home. */
-    private fun renderAgendaSummary(root: View) {
+    private fun renderAgendaSummary(root: View, agenda: Result<List<AgendaEntry>>) {
         val container = root.findViewById<LinearLayout>(R.id.agendaTodayContainer)
         container.removeAllViews()
-        val rows = runCatching { AgendaStore(requireContext()).list() }.getOrElse {
+        val rows = agenda.getOrElse {
             container.addView(createAlertCard(
                 "Agenda da verificare", "I dati locali non sono stati modificati. Apri Note e Agenda per maggiori dettagli.",
                 "agenda", "#FFF4E8"))

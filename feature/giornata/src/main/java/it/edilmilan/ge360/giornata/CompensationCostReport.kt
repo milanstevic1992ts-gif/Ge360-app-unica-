@@ -23,10 +23,12 @@ object CompensationCostReport {
         val financeIds = payments.filter { it.kind == CompensationPaymentKind.PAYMENT }
             .mapNotNull { it.financeRecordGe360Id?.takeIf(String::isNotBlank) }
         require(financeIds.distinct().size == financeIds.size) { "Movimento Spese collegato più volte" }
-        require(allocations.all { row -> accruals.any { it.ge360Id == row.accrualId &&
-            it.status == CompensationAccrualStatus.CONFIRMED } })
-        require(payments.all { row -> accruals.any { it.ge360Id == row.accrualGe360Id &&
-            it.status == CompensationAccrualStatus.CONFIRMED } })
+        val confirmed=accruals.filter { it.status == CompensationAccrualStatus.CONFIRMED }
+        val confirmedIds=confirmed.map { it.ge360Id }.toSet()
+        require(allocations.all { it.accrualId in confirmedIds })
+        require(payments.all { it.accrualGe360Id in confirmedIds })
+        val allocationsByAccrual=allocations.groupBy { it.accrualId }
+        val paymentsByAccrual=payments.groupBy { it.accrualGe360Id }
         val byAgreement = agreements.associateBy { it.ge360Id }
         val byFinance = finances.associateBy { it.ge360Id }
         val reversed = payments.mapNotNull { it.reversesPaymentGe360Id }.toSet()
@@ -34,9 +36,9 @@ object CompensationCostReport {
         var unallocated = 0L
         var verified = 0L
         var pending = 0
-        accruals.filter { it.status == CompensationAccrualStatus.CONFIRMED }.forEach { accrual ->
+        confirmed.forEach { accrual ->
             val agreement = byAgreement.getValue(accrual.agreementGe360Id)
-            val rows = allocations.filter { it.accrualId == accrual.ge360Id }
+            val rows = allocationsByAccrual[accrual.ge360Id].orEmpty()
             val remainder = ExpenseControlPolicy.remainingAllocation(accrual.amountCents, rows.map { it.cents })
             val fixed = agreement.jobsiteGe360Id.orEmpty()
             require(fixed.isBlank() || rows.all { it.jobsiteId == fixed })
@@ -45,7 +47,7 @@ object CompensationCostReport {
                 else 0L
             attributed = Math.addExact(attributed, share)
             if (fixed.isBlank()) unallocated = Math.addExact(unallocated, remainder)
-            val events = payments.filter { it.accrualGe360Id == accrual.ge360Id }
+            val events = paymentsByAccrual[accrual.ge360Id].orEmpty()
             CompensationLedgerRulesV1.balance(accrual, events)
             events.filter { it.kind == CompensationPaymentKind.PAYMENT && it.ge360Id !in reversed }.forEach { payment ->
                 val finance = byFinance[payment.financeRecordGe360Id]
