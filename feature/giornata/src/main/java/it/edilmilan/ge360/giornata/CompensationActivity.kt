@@ -170,7 +170,10 @@ class CompensationActivity : AppCompatActivity() {
         val allocationRows = ledger.allocations().groupBy { it.accrualId }
         val sitesById = jobs.list().associateBy { it.ge360Id }
         val movements = finance.all().associateBy { it.ge360Id }
+        val guards = finance.compensationGuards()
         val usedFinance = payEvents.mapNotNull { it.financeRecordGe360Id?.takeIf(String::isNotBlank) }.toSet()
+        val linkedPayments = payEvents.associateBy { it.ge360Id }
+        val unresolvedGuards = guards.count { linkedPayments[it.paymentUuid]?.financeRecordGe360Id != it.financeUuid }
         val confirmed = rows.filter { it.status == CompensationAccrualStatus.CONFIRMED }
         val remaining = confirmed.sumOf { ledger.balance(it).remainingCents }
         body.addView(text("REGISTRO COMPENSI", 21f, true))
@@ -183,6 +186,7 @@ class CompensationActivity : AppCompatActivity() {
                 "Le registrazioni in questa schermata non eseguono bonifici e non creano Spese.",
             12f, false
         ))
+        if (unresolvedGuards > 0) body.addView(text("$unresolvedGuards collegamenti Spese riservati ma non completati: riprova il collegamento allo stesso pagamento.",13f,true))
         body.addView(action("+ NUOVO COMPENSO") { newCompensation() })
         if (rows.isEmpty()) {
             body.addView(text("Nessun compenso nel nuovo registro. Premi Nuovo compenso.", 13f, false))
@@ -259,6 +263,14 @@ class CompensationActivity : AppCompatActivity() {
                             else "ATTENZIONE: movimento Spese assente o difforme; riconciliazione da verificare",
                             12f, verified
                         ))
+                        if (verified && guards.none { it.financeUuid == linkedId && it.paymentUuid == payment.ge360Id }) {
+                            card.addView(action("VERIFICA E PROTEGGI COLLEGAMENTO") {
+                                runCatching {
+                                    val current = finance.getByGe360Id(linkedId) ?: error("Spesa non disponibile")
+                                    ledger.linkFinanceRecord(payment.ge360Id,current)
+                                }.onSuccess { refresh() }.onFailure { toast(it.message ?: "Protezione non salvata") }
+                            })
+                        }
                     } else {
                         card.addView(text("Non collegato a Spese", 12f, false))
                         val candidates = CompensationFinanceReconciliation.matching(

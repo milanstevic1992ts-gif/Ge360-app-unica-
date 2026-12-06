@@ -125,6 +125,39 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
             event_type TEXT NOT NULL, reason TEXT NOT NULL, created_at INTEGER NOT NULL,
             before_json TEXT NOT NULL, after_json TEXT NOT NULL)""")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_finance_audit_record ON finance_audit(finance_uuid, created_at)")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS finance_compensation_guard(
+            finance_uuid TEXT PRIMARY KEY NOT NULL, payment_uuid TEXT NOT NULL UNIQUE,
+            created_at INTEGER NOT NULL)""")
+    }
+
+    data class CompensationGuard(val financeUuid: String, val paymentUuid: String, val createdAt: Long)
+    fun compensationGuards(): List<CompensationGuard> {
+        val out = mutableListOf<CompensationGuard>()
+        readableDatabase.query("finance_compensation_guard",null,null,null,null,null,"finance_uuid").use { c ->
+            while(c.moveToNext()) out += CompensationGuard(c.getString(0),c.getString(1),c.getLong(2))
+        }
+        return out
+    }
+
+    private fun guarded(uuid: String): Boolean = readableDatabase.rawQuery(
+        "SELECT 1 FROM finance_compensation_guard WHERE finance_uuid=?",arrayOf(uuid)).use { it.moveToFirst() }
+
+    /** Freeze current expense before the independent ledger commits its link.
+     * Failure after this commit is conservative: guard remains for the same
+     * payment, and retry is idempotent. No auto-unlock or new expense. */
+    fun protectCompensationLink(expected: FinanceRecord, paymentUuid: String) = writableDatabase.atomicWrite {
+        require(paymentUuid.isNotBlank())
+        val actual = getByGe360Id(expected.ge360Id) ?: error("Movimento Spese non disponibile")
+        require(actual.type == expected.type && actual.scope == expected.scope &&
+            actual.amount == expected.amount && actual.date == expected.date &&
+            actual.jobsiteId == expected.jobsiteId && actual.updatedAt == expected.updatedAt) {
+            "Movimento cambiato durante il collegamento"
+        }
+        val current = compensationGuards().singleOrNull { it.financeUuid == actual.ge360Id }
+        if (current != null) require(current.paymentUuid == paymentUuid) { "Uscita già riservata a un altro pagamento" }
+        else writableDatabase.insertOrThrow("finance_compensation_guard",null,ContentValues().apply {
+            put("finance_uuid",actual.ge360Id); put("payment_uuid",paymentUuid); put("created_at",System.currentTimeMillis())
+        })
     }
 
     private fun audit(db: SQLiteDatabase, before: FinanceRecord?, after: FinanceRecord?,
@@ -221,7 +254,7 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
             record.jobsiteId = ""; record.jobsiteCode = ""; record.jobsiteTitle = ""
         }
         if (previous != null) {
-            require(!ExpenseControlPolicy.generatedCompensation(previous.ge360Id)) {
+            require(!ExpenseControlPolicy.generatedCompensation(previous.ge360Id) && !guarded(previous.ge360Id)) {
                 "Movimento generato da Compensi: rettifica dal registro dedicato"
             }
         }
@@ -258,7 +291,7 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
 
     fun delete(id: Long) = writableDatabase.atomicWrite {
         val current = get(id) ?: return@atomicWrite
-        require(!ExpenseControlPolicy.generatedCompensation(current.ge360Id) &&
+        require(!ExpenseControlPolicy.generatedCompensation(current.ge360Id) && !guarded(current.ge360Id) &&
             current.fireflyStatus != FireflySyncStatus.UNCERTAIN) {
             "Movimento protetto: riconcilia prima della cancellazione"
         }
@@ -362,6 +395,10 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         val rows = JSONArray()
         all().forEach { rows.put(toJson(it)) }
         root.put("transactions", rows)
+        root.put("compensationGuards", JSONArray().apply {
+            compensationGuards().forEach { row -> put(JSONObject().put("financeUuid",row.financeUuid)
+                .put("paymentUuid",row.paymentUuid).put("createdAt",row.createdAt)) }
+        })
         root.put("auditHistory", JSONArray().apply {
             auditHistory().forEach { row -> put(JSONObject().apply {
                 put("uuid", row.uuid); put("financeUuid", row.financeUuid); put("type", row.type)
@@ -396,6 +433,7 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
             if (replaceAll) {
                 db.delete(TABLE, null, null)
                 db.delete("finance_audit", null, null)
+                db.delete("finance_compensation_guard", null, null)
             }
             for (i in 0 until rows.length()) {
                 val source = rows.getJSONObject(i)
@@ -409,6 +447,18 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
                     }
                 } else db.insertOrThrow(TABLE, null, toValues(incoming))
                 imported++
+            }
+            val guards = if (root.has("compensationGuards")) root.getJSONArray("compensationGuards") else JSONArray()
+            for (i in 0 until guards.length()) {
+                val row = guards.getJSONObject(i)
+                val guard = CompensationGuard(row.getString("financeUuid"),row.getString("paymentUuid"),row.getLong("createdAt"))
+                require(guard.paymentUuid.isNotBlank() && guard.createdAt >= 0 &&
+                    getByGe360Id(guard.financeUuid)?.let { it.type == FinanceType.EXPENSE && it.scope == FinanceScope.BUSINESS } == true)
+                val old = compensationGuards().singleOrNull { it.financeUuid == guard.financeUuid }
+                if (old != null) require(old == guard) { "Protezione Compensi divergente" }
+                else db.insertOrThrow("finance_compensation_guard",null,ContentValues().apply {
+                    put("finance_uuid",guard.financeUuid); put("payment_uuid",guard.paymentUuid); put("created_at",guard.createdAt)
+                })
             }
             val history = if (root.has("auditHistory")) root.getJSONArray("auditHistory") else JSONArray()
             for (i in 0 until history.length()) {

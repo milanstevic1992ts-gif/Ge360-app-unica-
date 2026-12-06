@@ -32,6 +32,7 @@ data class CompensationInvoiceLinkV1(
 
 class CompensationStore(context: Context) :
     PreservingSQLiteOpenHelper(context, DATABASE, VERSION) {
+    private val appContext = context.applicationContext
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE agreements(
@@ -280,6 +281,11 @@ class CompensationStore(context: Context) :
                 it.kind == CompensationPaymentKind.PAYMENT &&
                 it.financeRecordGe360Id == finance.ge360Id }) {
                 "La stessa uscita è già associata a un altro pagamento"
+            }
+            // Protect the live finance record before committing this DB link.
+            // Independent DBs: a failed second commit leaves a conservative guard.
+            it.edilmilan.ge360.spese.FinanceStore(appContext).use {
+                it.protectCompensationLink(finance,paymentId)
             }
             if (payment.financeRecordGe360Id == finance.ge360Id) {
                 db.setTransactionSuccessful()
