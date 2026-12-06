@@ -5,6 +5,7 @@ on:
     branches:
       - 'fix/core-stability-20-release-candidate'
       - 'audit/ge360-final-audit'
+      - 'feat/step-21-quick-estimates'
   pull_request:
     branches:
       - 'fix/core-stability-19-automated-testing'

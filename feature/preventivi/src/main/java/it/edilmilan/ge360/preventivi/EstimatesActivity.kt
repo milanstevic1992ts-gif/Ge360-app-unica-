@@ -190,7 +190,7 @@ class EstimatesActivity : AppCompatActivity() {
     private fun actions(r: EstimateRecord) {
         AlertDialog.Builder(this)
             .setTitle("${r.number} · ${r.clientName.ifBlank { "Senza cliente" }}")
-            .setItems(arrayOf("Apri / modifica", "Lavorazioni guidate, capitolato e prezzi", "Economia cantiere", "Condividi preventivo", "Prompt IA", "Duplica", "Varianti di metratura", "Calcola acconto e saldo", "Versioni e documenti collegati", "Avanza stato protetto")) { _, i ->
+            .setItems(arrayOf("Apri / modifica", "Lavorazioni rapide", "Economia cantiere", "Condividi preventivo", "Prompt IA", "Duplica", "Varianti di metratura", "Calcola acconto e saldo", "Versioni e documenti collegati", "Avanza stato protetto")) { _, i ->
                 when (i) {
                     0 -> editHeader(r)
                     1 -> editItems(r)
@@ -809,14 +809,24 @@ class EstimatesActivity : AppCompatActivity() {
         val clientMaterials = input(r.materialsClient, "Materiali a carico cliente", 2)
         val exclusions = input(r.exclusions, "Esclusioni", 2)
         val notes = input(r.finalNotes, "Note finali", 2)
+        box.addView(label("Titolo"))
+        box.addView(title, lp52())
+        val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        box.addView(MaterialButton(this).apply {
+            text = "Dati e opzioni avanzate"
+            setOnClickListener {
+                details.visibility = if (details.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            }
+        }, lp52())
         listOf(
-            "Titolo" to title, "Tipo lavoro" to workSpin, "Stato" to statusSpin, "Tipo documento" to docSpin,
+            "Tipo lavoro" to workSpin, "Stato" to statusSpin, "Tipo documento" to docSpin,
             "Validità" to validity, "Descrizione generale" to description, "Materiali inclusi" to materials,
             "Materiali cliente" to clientMaterials, "Esclusioni" to exclusions, "Note" to notes
         ).forEach { (l, v) ->
-            box.addView(label(l))
-            box.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, if (v is EditText && v.minLines > 1) dp(88) else dp(52)))
+            details.addView(label(l))
+            details.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, if (v is EditText && v.minLines > 1) dp(88) else dp(52)))
         }
+        box.addView(details)
 
         fun collect() {
             val c = clientRows.getOrNull(clientSpin.selectedItemPosition - 1)
@@ -829,7 +839,7 @@ class EstimatesActivity : AppCompatActivity() {
             r.jobsiteTitle = j?.displayTitle().orEmpty()
             if (c == null && j != null) r.clientName = j.clientName
             r.title = title.text.toString().trim()
-            r.workType = workSpin.selectedItem.toString()
+            if (details.visibility == View.VISIBLE || r.id == 0L) r.workType = workSpin.selectedItem.toString()
             r.status = statusSpin.selectedItem.toString()
             r.documentType = docSpin.selectedItem.toString()
             r.validityDays = validity.text.toString().toIntOrNull()?.coerceIn(1, 365) ?: 30
@@ -844,7 +854,7 @@ class EstimatesActivity : AppCompatActivity() {
             .setTitle(if (r.id > 0) "Modifica ${r.number}" else "Nuovo preventivo")
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("Salva", null)
-            .setNeutralButton("Lavorazioni", null)
+            .setNeutralButton("Lavorazioni rapide", null)
             .setNegativeButton("Annulla", null)
             .create()
         dialog.setOnShowListener {
@@ -861,8 +871,16 @@ class EstimatesActivity : AppCompatActivity() {
     }
 
     private fun editItems(source: EstimateRecord, afterSave: (() -> Unit)? = null) {
-        val r = if (source.id > 0) store.get(source.id) ?: source else source
-        if (r.id > 0 && store.isProtected(r)) { showIntegrity(r); return }
+        val fresh = if (source.id > 0) store.get(source.id) else null
+        if (source.id > 0 && fresh == null) { toast("Preventivo non disponibile"); return }
+        if (fresh != null && store.isProtected(fresh)) { showIntegrity(fresh); return }
+        if (fresh != null && (fresh.updatedAt != source.updatedAt || fresh.ge360Id != source.ge360Id)) {
+            toast("Preventivo aggiornato: riaprilo prima di modificare")
+            refresh()
+            return
+        }
+        // Keep unsaved header edits, but isolate the working copy from cancellation.
+        val r = source.copy(items = source.items.map { it.copy() }.toMutableList())
         val metricConfirmations = mutableMapOf<String, String>()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -889,7 +907,7 @@ class EstimatesActivity : AppCompatActivity() {
             }
         })
         root.addView(TextView(this).apply {
-            text = "Tocca una voce per modificarla · pressione lunga per rimuoverla"
+            text = "Tocca per quantità e prezzo · tieni premuto per rimuovere"
             textSize = 11f
             setPadding(0, 0, 0, dp(6))
         })
@@ -897,78 +915,66 @@ class EstimatesActivity : AppCompatActivity() {
         root.addView(ListView(this).apply {
             adapter = itemAdapter
             dividerHeight = 0
-            setOnItemClickListener { _, _, p, _ -> editItem(r.items[p], metricConfirmations) {
+            setOnItemClickListener { _, _, p, _ -> editQuickItem(r.items[p], r, metricConfirmations) {
                 itemAdapter.notifyDataSetChanged(); updateTotal(r, total)
             } }
             setOnItemLongClickListener { _, _, p, _ ->
-                if (store.metricProvenance(r.items[p].ge360Id) != null) {
+                val item = r.items[p]
+                if (isMeasuredItem(item)) {
                     toast("La metratura collegata non si elimina qui: gestire una variante dal rilievo")
                 } else {
-                    r.items.removeAt(p); itemAdapter.notifyDataSetChanged(); updateTotal(r, total)
+                    AlertDialog.Builder(this@EstimatesActivity)
+                        .setTitle("Rimuovere la lavorazione?")
+                        .setMessage(item.name)
+                        .setNegativeButton("Annulla", null)
+                        .setPositiveButton("Rimuovi") { _, _ ->
+                            r.items.remove(item); itemAdapter.notifyDataSetChanged(); updateTotal(r, total)
+                        }.show()
                 }
                 true
             }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(310)))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            dp((resources.displayMetrics.heightPixels / resources.displayMetrics.density * 0.32f).toInt().coerceIn(120, 310))))
 
+        val changed: () -> Unit = { itemAdapter.notifyDataSetChanged(); updateTotal(r, total) }
+        root.addView(MaterialButton(this).apply {
+            text = "+ Aggiungi lavorazione"
+            setOnClickListener { pickQuickWork(r, metricConfirmations, changed) }
+        }, lp52())
         root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(MaterialButton(this@EstimatesActivity).apply {
-                text = "+ Configura"
-                textSize = 11f
-                setOnClickListener {
-                    GuidedWorkConfigurator.openForEstimate(this@EstimatesActivity, r) {
-                        itemAdapter.notifyDataSetChanged()
-                        updateTotal(r, total)
-                    }
-                }
-            }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(4) })
-            addView(MaterialButton(this@EstimatesActivity).apply {
-                text = "+ Capitolato"
-                textSize = 11f
-                setOnClickListener { pickStandardWorks(r) { itemAdapter.notifyDataSetChanged(); updateTotal(r, total) } }
-            }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(4) })
-        })
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(MaterialButton(this@EstimatesActivity).apply {
-                text = "+ Prezzario"
-                textSize = 11f
-                setOnClickListener { pickPrice(r) { itemAdapter.notifyDataSetChanged(); updateTotal(r, total) } }
-            }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(4); topMargin = dp(4) })
             addView(MaterialButton(this@EstimatesActivity).apply {
                 text = "+ Libera"
-                textSize = 11f
                 setOnClickListener {
-                    val x = EstimateItem(ge360Id = UUID.randomUUID().toString())
-                    r.items += x
-                    editItem(x, metricConfirmations) {
-                        itemAdapter.notifyDataSetChanged(); updateTotal(r, total)
-                    }
+                    val item = EstimateItem(ge360Id = UUID.randomUUID().toString(), name = "")
+                    editQuickItem(item, r, metricConfirmations, isNew = true) { r.items += item; changed() }
                 }
-            }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(4); topMargin = dp(4) })
+            }, LinearLayout.LayoutParams(0, dp(48), 1f))
+            addView(MaterialButton(this@EstimatesActivity).apply {
+                text = "Avanzate"
+                setOnClickListener {
+                    AlertDialog.Builder(this@EstimatesActivity)
+                        .setTitle("Strumenti avanzati")
+                        .setItems(arrayOf("Configuratori guidati", "Capitolato multiplo", "Sconto, maggiorazione, arrotondamento")) { _, index ->
+                            when (index) {
+                                0 -> GuidedWorkConfigurator.openForEstimate(this@EstimatesActivity, r, changed)
+                                1 -> pickStandardWorks(r, changed)
+                                2 -> editQuickAdjustments(r, changed)
+                            }
+                        }.setNegativeButton("Chiudi", null).show()
+                }
+            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(4) })
         })
-
-        val discount = amountField(if (r.discountType == "percent" && r.discountValue > 0) r.discountValue else null, "Sconto %")
-        val surcharge = amountField(if (r.surchargeType == "percent" && r.surchargeValue > 0) r.surchargeValue else null, "Maggiorazione %")
-        val rounding = amountField(if (r.rounding != 0.0) r.rounding else null, "Arrotondamento € (+/-)", true)
-        root.addView(discount)
-        root.addView(surcharge)
-        root.addView(rounding)
         updateTotal(r, total)
 
         val dialog = AlertDialog.Builder(this)
-            .setTitle(if (r.calculationVersion == 1) "Lavorazioni e prezzi · Calcolo storico" else "Lavorazioni e prezzi · Calcolo in centesimi")
+            .setTitle("Lavorazioni rapide")
             .setView(root)
             .setPositiveButton("Salva", null)
             .setNegativeButton("Annulla", null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                r.discountValue = parseAmount(discount.text.toString()).coerceAtLeast(0.0)
-                r.discountType = if (r.discountValue > 0) "percent" else "none"
-                r.surchargeValue = parseAmount(surcharge.text.toString()).coerceAtLeast(0.0)
-                r.surchargeType = if (r.surchargeValue > 0) "percent" else "none"
-                r.rounding = parseAmount(rounding.text.toString())
                 runCatching { store.save(r, metricConfirmations) }
                     .onSuccess {
                         dialog.dismiss()
@@ -978,6 +984,226 @@ class EstimatesActivity : AppCompatActivity() {
                     .onFailure { error ->
                         toast(error.message ?: "Salvataggio non consentito: verificare le quantità")
                     }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun isMeasuredItem(item: EstimateItem): Boolean =
+        item.internalNote.contains(MeasuredEstimateDraftV1.SOURCE_MARKER) ||
+            store.metricProvenance(item.ge360Id) != null
+
+    private fun pickQuickWork(r: EstimateRecord, confirmations: MutableMap<String, String>, done: () -> Unit) {
+        val prices = store.priceList()
+        val pricedCodes = prices.map { it.code }.toSet()
+        val entries = prices.map { QuickWorkChoice(it.code, it.name, it.category, it.unit, it.suggestedPrice) } +
+            StandardWorkCatalog.entries.filter { it.code !in pricedCodes }.map {
+                QuickWorkChoice(it.code, it.title, it.group, it.unit, null)
+            }
+        val preferences = getSharedPreferences("quick_estimate_ui", MODE_PRIVATE)
+        val recent = preferences.getString("recent_codes", "").orEmpty().split("|")
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(6), dp(16), dp(6))
+        }
+        val query = EditText(this).apply { hint = "Cerca: pittura, stucco, piastrelle…"; isSingleLine = true }
+        val categories = listOf("Tutte") + entries.map { it.category }.distinct().sorted()
+        val category = Spinner(this).apply {
+            adapter = ArrayAdapter(this@EstimatesActivity, android.R.layout.simple_spinner_dropdown_item, categories)
+        }
+        val list = ListView(this)
+        val labels = ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, mutableListOf())
+        list.adapter = labels
+        root.addView(query, lp52())
+        root.addView(category, lp52())
+        root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            dp((resources.displayMetrics.heightPixels / resources.displayMetrics.density * 0.40f).toInt().coerceIn(150, 360))))
+        var visible = emptyList<QuickWorkChoice>()
+        fun redraw() {
+            visible = QuickEstimateInput.search(entries, query.text.toString(),
+                categories.getOrElse(category.selectedItemPosition) { "Tutte" }, recent)
+            labels.clear()
+            labels.addAll(visible.map { "${it.name}\n${it.category} · ${it.price?.let(::euro) ?: "Prezzo da inserire"}/${it.unit}" })
+            labels.notifyDataSetChanged()
+        }
+        query.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = redraw()
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        category.onItemSelectedListener = Selected { redraw() }
+        val dialog = AlertDialog.Builder(this).setTitle("Scegli una lavorazione")
+            .setView(root).setNegativeButton("Chiudi", null).create()
+        list.setOnItemClickListener { _, _, position, _ ->
+            val choice = visible.getOrNull(position) ?: return@setOnItemClickListener
+            val standard = StandardWorkCatalog.entries.firstOrNull { it.code == choice.code }
+            if (standard != null && r.items.any { it.priceListCode == choice.code }) {
+                toast("Voce di capitolato già presente: modifica quella esistente")
+                return@setOnItemClickListener
+            }
+            val price = prices.firstOrNull { it.code == choice.code }
+            val item = standard?.toEstimateItem() ?: EstimateItem(
+                ge360Id = UUID.randomUUID().toString(), priceListCode = choice.code,
+                category = choice.category, name = choice.name, unit = choice.unit,
+                priceMode = price?.priceMode ?: "unit")
+            if (price != null) {
+                item.unit = price.unit
+                item.priceMode = price.priceMode
+                item.unitPrice = price.suggestedPrice ?: 0.0
+            }
+            editQuickItem(item, r, confirmations, isNew = true, priceMissing = choice.price == null) {
+                r.items += item
+                preferences.edit().putString("recent_codes",
+                    (listOf(choice.code) + recent).filter { it.isNotBlank() }.distinct().take(20).joinToString("|")).apply()
+                dialog.dismiss()
+                done()
+            }
+        }
+        redraw()
+        dialog.show()
+    }
+
+    private fun editQuickItem(
+        item: EstimateItem, record: EstimateRecord, confirmations: MutableMap<String, String>,
+        isNew: Boolean = false, priceMissing: Boolean = false, done: () -> Unit
+    ) {
+        if (isMeasuredItem(item)) {
+            editItem(item, confirmations, done)
+            return
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(6), dp(18), dp(8))
+        }
+        val name = EditText(this).apply {
+            hint = "Nome lavorazione"; isSingleLine = true; setText(item.name)
+        }
+        if (item.priceListCode.isBlank()) root.addView(name, lp52())
+        else root.addView(TextView(this).apply { text = item.name; setTypeface(typeface, Typeface.BOLD) })
+        val quantity = amountField(item.quantity, "Quantità")
+        val price = amountField(if (priceMissing) null else item.unitPrice, "Prezzo €")
+        val units = (EstimateStore.UNITS + item.unit).distinct()
+        val unit = Spinner(this).apply {
+            adapter = ArrayAdapter(this@EstimatesActivity, android.R.layout.simple_spinner_dropdown_item, units)
+            setSelection(units.indexOf(item.unit).coerceAtLeast(0))
+            isEnabled = item.priceListCode.isBlank()
+        }
+        val preview = TextView(this).apply { textSize = 17f; setPadding(0, dp(8), 0, dp(8)) }
+        val quantityLabel = TextView(this).apply { text = "Quantità" }
+        val priceLabel = TextView(this)
+        root.addView(unit, lp52())
+        root.addView(quantityLabel)
+        root.addView(quantity, lp52())
+        root.addView(priceLabel)
+        root.addView(price, lp52())
+        root.addView(preview)
+        if (!item.included || item.optional) root.addView(TextView(this).apply {
+            text = "Voce fuori totale · modifica nelle opzioni dettagliate"
+        })
+        fun candidate(): EstimateItem? {
+            val selected = units.getOrElse(unit.selectedItemPosition) { item.unit }
+            val body = selected in listOf("corpo", "forfait") ||
+                (selected == item.unit && item.priceMode == "body")
+            val q = if (body) item.quantity else QuickEstimateInput.number(quantity.text.toString()) ?: return null
+            val value = QuickEstimateInput.number(price.text.toString()) ?: return null
+            return item.copy(name = name.text.toString().trim(), unit = selected, quantity = q, unitPrice = value,
+                priceMode = if (selected == item.unit) item.priceMode else if (body) "body" else "unit")
+        }
+        fun redraw() {
+            val selected = units.getOrElse(unit.selectedItemPosition) { item.unit }
+            val body = selected in listOf("corpo", "forfait") || (selected == item.unit && item.priceMode == "body")
+            quantity.visibility = if (body) View.GONE else View.VISIBLE
+            quantityLabel.visibility = quantity.visibility
+            priceLabel.text = if (body) "Importo a corpo (€)" else "Prezzo per $selected (€)"
+            val line = candidate()?.let { runCatching { calculateItemTotal(it, record.calculationVersion) }.getOrNull() }
+            preview.text = if (line == null) "Inserisci quantità e prezzo validi" else "Totale voce: ${euro(line)}"
+        }
+        val watcher = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = redraw()
+            override fun afterTextChanged(s: Editable?) = Unit
+        }
+        quantity.addTextChangedListener(watcher); price.addTextChangedListener(watcher)
+        unit.onItemSelectedListener = Selected { redraw() }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (isNew) "Aggiungi voce" else "Modifica rapida")
+            .setView(ScrollView(this).apply { addView(root) })
+            .setPositiveButton(if (isNew) "Aggiungi" else "Applica", null)
+            .setNeutralButton("Dettagli", null).setNegativeButton("Annulla", null).create()
+        fun applyCandidate(value: EstimateItem) {
+            item.name = value.name; item.unit = value.unit; item.quantity = value.quantity
+            item.unitPrice = value.unitPrice; item.priceMode = value.priceMode
+        }
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val value = candidate()
+                if (value == null || value.name.isBlank()) {
+                    toast("Inserisci nome, quantità e prezzo validi (anche zero esplicito)"); return@setOnClickListener
+                }
+                val trial = record.copy(items = record.items.map {
+                    if (it.ge360Id == item.ge360Id) value.copy() else it.copy()
+                }.toMutableList().apply { if (isNew) add(value.copy()) })
+                if (runCatching { recalculateEstimate(trial) }.isFailure) {
+                    toast("Importi non validi: controlla quantità e prezzo"); return@setOnClickListener
+                }
+                applyCandidate(value)
+                dialog.dismiss()
+                done()
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val draft = candidate() ?: item.copy()
+                // Detailed editor works on a copy: cancel never changes the estimate.
+                editItem(draft, confirmations) {
+                    applyCandidate(draft)
+                    item.category = draft.category; item.room = draft.room; item.section = draft.section
+                    item.description = draft.description; item.internalNote = draft.internalNote
+                    item.included = draft.included; item.optional = draft.optional
+                    dialog.dismiss(); done()
+                }
+            }
+        }
+        redraw()
+        dialog.show()
+    }
+
+    private fun editQuickAdjustments(record: EstimateRecord, done: () -> Unit) {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val types = listOf("none", "percent", "fixed")
+        fun typeField(value: String) = Spinner(this).apply {
+            adapter = ArrayAdapter(this@EstimatesActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Nessuno", "Percentuale (%)", "Importo fisso (€)"))
+            setSelection(types.indexOf(value).coerceAtLeast(0))
+        }
+        fun label(value: String) = TextView(this).apply { text = value }
+        val dt = typeField(record.discountType)
+        val st = typeField(record.surchargeType)
+        val discount = amountField(record.discountValue, "Sconto")
+        val surcharge = amountField(record.surchargeValue, "Maggiorazione")
+        val rounding = amountField(record.rounding, "Arrotondamento €", true)
+        root.addView(label("Sconto")); root.addView(dt, lp52()); root.addView(discount, lp52())
+        root.addView(label("Maggiorazione")); root.addView(st, lp52()); root.addView(surcharge, lp52())
+        root.addView(label("Arrotondamento (+/- €)")); root.addView(rounding, lp52())
+        val dialog = AlertDialog.Builder(this).setTitle("Correzioni del totale")
+            .setView(ScrollView(this).apply { addView(root) }).setPositiveButton("Applica", null)
+            .setNegativeButton("Annulla", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val d = QuickEstimateInput.number(discount.text.toString())
+                val s = QuickEstimateInput.number(surcharge.text.toString())
+                val a = QuickEstimateInput.number(rounding.text.toString(), signed = true)
+                if (d == null || s == null || a == null) { toast("Importi non validi"); return@setOnClickListener }
+                val trial = record.copy(items = record.items.map { it.copy() }.toMutableList(),
+                    discountType = types[dt.selectedItemPosition], discountValue = d,
+                    surchargeType = types[st.selectedItemPosition], surchargeValue = s, rounding = a)
+                if (runCatching { recalculateEstimate(trial) }.isFailure) {
+                    toast("Correzioni non valide"); return@setOnClickListener
+                }
+                record.discountType = trial.discountType; record.discountValue = d
+                record.surchargeType = trial.surchargeType; record.surchargeValue = s; record.rounding = a
+                dialog.dismiss(); done()
             }
         }
         dialog.show()
