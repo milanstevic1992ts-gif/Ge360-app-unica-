@@ -10,162 +10,17 @@ import it.edilmilan.ge360.core.common.db.requireSingleUpdate
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import org.json.JSONArray
 import org.json.JSONObject
+import it.edilmilan.ge360.giornata.DailyJsonCodec.sessionToJson
+import it.edilmilan.ge360.giornata.DailyJsonCodec.reportToJson
+import it.edilmilan.ge360.giornata.DailyJsonCodec.personnelToJson
+import it.edilmilan.ge360.giornata.DailyJsonCodec.assignmentToJson
+import it.edilmilan.ge360.giornata.DailyJsonCodec.sessionFromJson
+import it.edilmilan.ge360.giornata.DailyJsonCodec.reportFromJson
+import it.edilmilan.ge360.giornata.DailyJsonCodec.personnelFromJson
+import it.edilmilan.ge360.giornata.DailyJsonCodec.assignmentFromJson
 import java.time.LocalDate
 import java.util.Locale
 import java.util.UUID
-import it.edilmilan.ge360.core.common.economy.EconomicEngine
-
-
-data class WorkSession(
-    var id: Long = 0,
-    var ge360Id: String = "",
-    var personnelId: String = "",
-    var jobsiteId: String = "",
-    var jobsiteCode: String = "",
-    var jobsiteTitle: String = "",
-    var workDate: String = LocalDate.now().toString(),
-    var collaborator: String = "Milan",
-    var hourlyRate: Double = 0.0,
-    var startedAt: Long = System.currentTimeMillis(),
-    var endedAt: Long = 0,
-    var note: String = "",
-    var createdAt: Long = System.currentTimeMillis(),
-    var updatedAt: Long = System.currentTimeMillis()
-) {
-    fun isRunning(): Boolean = endedAt <= 0
-    fun durationMinutes(now: Long = System.currentTimeMillis()): Long =
-        ((if (endedAt > 0) endedAt else now) - startedAt).coerceAtLeast(0L) / 60_000L
-
-    fun laborCost(now: Long = System.currentTimeMillis()): Double =
-        (durationMinutes(now) / 60.0) * hourlyRate.coerceAtLeast(0.0)
-
-    /** Explicit cent-based read model. Existing historical duration/rate and
-     * legacy reports are unchanged. */
-    fun laborCostCents(now: Long = System.currentTimeMillis()): Long =
-        EconomicEngine.labor(durationMinutes(now), EconomicEngine.decimal(hourlyRate.coerceAtLeast(0.0)))
-}
-
-
-data class DailyReport(
-    var id: Long = 0,
-    var ge360Id: String = "",
-    var jobsiteId: String = "",
-    var jobsiteCode: String = "",
-    var jobsiteTitle: String = "",
-    var workDate: String = LocalDate.now().toString(),
-    var doneToday: String = "",
-    var nextSteps: String = "",
-    var issues: String = "",
-    var materialsNeeded: String = "",
-    var notes: String = "",
-    var closed: Boolean = false,
-    var createdAt: Long = System.currentTimeMillis(),
-    var updatedAt: Long = System.currentTimeMillis()
-)
-
-
-data class LaborBreakdown(
-    val collaborator: String,
-    val minutes: Long,
-    val ratedMinutes: Long,
-    val unratedMinutes: Long,
-    val cost: Double,
-    val currentRate: Double,
-    val sessionRates: List<Double>
-) {
-    val hasMissingRate: Boolean get() = unratedMinutes > 0
-}
-
-
-data class PersonnelRecord(
-    var id: Long = 0,
-    var ge360Id: String = "",
-    var name: String = "",
-    var role: String = "Collaboratore",
-    var hourlyRate: Double = 0.0,
-    var phone: String = "",
-    var note: String = "",
-    var active: Boolean = true,
-    var createdAt: Long = System.currentTimeMillis(),
-    var updatedAt: Long = System.currentTimeMillis()
-)
-
-
-data class PersonnelStats(
-    val personnel: PersonnelRecord,
-    val minutes: Long,
-    val cost: Double,
-    val sessions: Int,
-    val daysWorked: Int,
-    val jobsites: Int,
-    val unratedMinutes: Long,
-    val currentJobsiteTitle: String?,
-    val currentSessionMinutes: Long,
-    val jobsiteBreakdown: List<PersonnelJobsiteStats>
-) {
-    val averageMinutesPerDay: Long get() = if (daysWorked <= 0) 0 else minutes / daysWorked
-}
-
-
-data class PersonnelJobsiteStats(
-    val jobsiteId: String,
-    val jobsiteCode: String,
-    val jobsiteTitle: String,
-    val minutes: Long,
-    val cost: Double,
-    val sessions: Int
-)
-
-
-data class PersonnelAssignment(
-    var id: Long = 0,
-    var ge360Id: String = "",
-    var personnelId: String = "",
-    var personnelName: String = "",
-    var jobsiteId: String = "",
-    var jobsiteCode: String = "",
-    var jobsiteTitle: String = "",
-    var workDate: String = LocalDate.now().toString(),
-    var plannedMinutes: Int = 480,
-    var hourlyRate: Double = 0.0,
-    var note: String = "",
-    var status: String = STATUS_PLANNED,
-    var createdAt: Long = System.currentTimeMillis(),
-    var updatedAt: Long = System.currentTimeMillis()
-) {
-    fun plannedCost(): Double = plannedMinutes.coerceAtLeast(0) / 60.0 * hourlyRate.coerceAtLeast(0.0)
-
-    companion object {
-        const val STATUS_PLANNED = "Pianificato"
-        const val STATUS_CANCELLED = "Annullato"
-    }
-}
-
-
-data class PersonnelAssignmentActual(
-    val assignment: PersonnelAssignment,
-    val actualMinutes: Long,
-    val actualCost: Double
-) {
-    val varianceMinutes: Long get() = actualMinutes - assignment.plannedMinutes
-}
-
-
-data class PersonnelPlanStats(
-    val personnel: PersonnelRecord,
-    val plannedMinutes: Long,
-    val actualMinutes: Long,
-    val plannedCost: Double,
-    val actualCost: Double,
-    val plannedDays: Int,
-    val plannedJobsites: Int,
-    val overbookedDays: Int,
-    val unplannedActualMinutes: Long
-) {
-    val varianceMinutes: Long get() = actualMinutes - plannedMinutes
-    val adherencePct: Int?
-        get() = if (plannedMinutes > 0) ((actualMinutes.toDouble() / plannedMinutes.toDouble()) * 100.0).toInt() else null
-}
 
 
 class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
@@ -879,61 +734,6 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
         plannedMinutes = c.getInt(c.getColumnIndexOrThrow("planned_minutes")), hourlyRate = c.getDouble(c.getColumnIndexOrThrow("hourly_rate")),
         note = c.getString(c.getColumnIndexOrThrow("note")), status = c.getString(c.getColumnIndexOrThrow("status")),
         createdAt = c.getLong(c.getColumnIndexOrThrow("created_at")), updatedAt = c.getLong(c.getColumnIndexOrThrow("updated_at"))
-    )
-
-    private fun sessionToJson(r: WorkSession) = JSONObject()
-        .put("ge360Id", r.ge360Id).put("personnelId", r.personnelId).put("jobsiteId", r.jobsiteId)
-        .put("jobsiteCode", r.jobsiteCode).put("jobsiteTitle", r.jobsiteTitle).put("workDate", r.workDate)
-        .put("collaborator", r.collaborator).put("hourlyRate", r.hourlyRate).put("startedAt", r.startedAt)
-        .put("endedAt", r.endedAt).put("note", r.note).put("createdAt", r.createdAt).put("updatedAt", r.updatedAt)
-
-    private fun reportToJson(r: DailyReport) = JSONObject()
-        .put("ge360Id", r.ge360Id).put("jobsiteId", r.jobsiteId).put("jobsiteCode", r.jobsiteCode).put("jobsiteTitle", r.jobsiteTitle)
-        .put("workDate", r.workDate).put("doneToday", r.doneToday).put("nextSteps", r.nextSteps).put("issues", r.issues)
-        .put("materialsNeeded", r.materialsNeeded).put("notes", r.notes).put("closed", r.closed).put("createdAt", r.createdAt).put("updatedAt", r.updatedAt)
-
-    private fun personnelToJson(r: PersonnelRecord) = JSONObject()
-        .put("ge360Id", r.ge360Id).put("name", r.name).put("role", r.role).put("hourlyRate", r.hourlyRate)
-        .put("phone", r.phone).put("note", r.note).put("active", r.active).put("createdAt", r.createdAt).put("updatedAt", r.updatedAt)
-
-    private fun assignmentToJson(r: PersonnelAssignment) = JSONObject()
-        .put("ge360Id", r.ge360Id).put("personnelId", r.personnelId).put("personnelName", r.personnelName)
-        .put("jobsiteId", r.jobsiteId).put("jobsiteCode", r.jobsiteCode).put("jobsiteTitle", r.jobsiteTitle).put("workDate", r.workDate)
-        .put("plannedMinutes", r.plannedMinutes).put("hourlyRate", r.hourlyRate).put("note", r.note).put("status", r.status)
-        .put("createdAt", r.createdAt).put("updatedAt", r.updatedAt)
-
-    private fun sessionFromJson(o: JSONObject, legacyRate: Double) = WorkSession(
-        ge360Id = o.optString("ge360Id", UUID.randomUUID().toString()), personnelId = o.optString("personnelId", ""),
-        jobsiteId = o.optString("jobsiteId", ""), jobsiteCode = o.optString("jobsiteCode", ""), jobsiteTitle = o.optString("jobsiteTitle", ""),
-        workDate = o.optString("workDate", LocalDate.now().toString()), collaborator = o.optString("collaborator", "Milan"),
-        hourlyRate = if (o.has("hourlyRate")) o.optDouble("hourlyRate", 0.0).coerceAtLeast(0.0) else legacyRate,
-        startedAt = o.optLong("startedAt", System.currentTimeMillis()), endedAt = o.optLong("endedAt", 0), note = o.optString("note", ""),
-        createdAt = o.optLong("createdAt", System.currentTimeMillis()), updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
-    )
-
-    private fun reportFromJson(o: JSONObject) = DailyReport(
-        ge360Id = o.optString("ge360Id", UUID.randomUUID().toString()), jobsiteId = o.optString("jobsiteId", ""),
-        jobsiteCode = o.optString("jobsiteCode", ""), jobsiteTitle = o.optString("jobsiteTitle", ""), workDate = o.optString("workDate", LocalDate.now().toString()),
-        doneToday = o.optString("doneToday", ""), nextSteps = o.optString("nextSteps", ""), issues = o.optString("issues", ""),
-        materialsNeeded = o.optString("materialsNeeded", ""), notes = o.optString("notes", ""), closed = o.optBoolean("closed", false),
-        createdAt = o.optLong("createdAt", System.currentTimeMillis()), updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
-    )
-
-    private fun personnelFromJson(o: JSONObject) = PersonnelRecord(
-        ge360Id = o.optString("ge360Id", UUID.randomUUID().toString()), name = o.optString("name", ""),
-        role = o.optString("role", "Collaboratore"), hourlyRate = o.optDouble("hourlyRate", 0.0).coerceAtLeast(0.0),
-        phone = o.optString("phone", ""), note = o.optString("note", ""), active = o.optBoolean("active", true),
-        createdAt = o.optLong("createdAt", System.currentTimeMillis()), updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
-    )
-
-    private fun assignmentFromJson(o: JSONObject) = PersonnelAssignment(
-        ge360Id = o.optString("ge360Id", UUID.randomUUID().toString()), personnelId = o.optString("personnelId", ""),
-        personnelName = o.optString("personnelName", ""), jobsiteId = o.optString("jobsiteId", ""),
-        jobsiteCode = o.optString("jobsiteCode", ""), jobsiteTitle = o.optString("jobsiteTitle", ""),
-        workDate = o.optString("workDate", LocalDate.now().toString()), plannedMinutes = o.optInt("plannedMinutes", 480).coerceIn(15, 24 * 60),
-        hourlyRate = o.optDouble("hourlyRate", 0.0).coerceAtLeast(0.0), note = o.optString("note", ""),
-        status = o.optString("status", PersonnelAssignment.STATUS_PLANNED),
-        createdAt = o.optLong("createdAt", System.currentTimeMillis()), updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
     )
 
     private fun ratesObject(): JSONObject = runCatching { JSONObject(prefs.getString(KEY_LABOR_RATES, "{}") ?: "{}") }.getOrElse { JSONObject() }

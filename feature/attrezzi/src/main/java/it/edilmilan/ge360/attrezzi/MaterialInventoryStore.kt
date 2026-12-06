@@ -9,6 +9,12 @@ import it.edilmilan.ge360.core.common.db.atomicWrite
 import it.edilmilan.ge360.core.common.db.requireSingleUpdate
 import org.json.JSONArray
 import org.json.JSONObject
+import it.edilmilan.ge360.attrezzi.InventoryJsonCodec.materialToJson
+import it.edilmilan.ge360.attrezzi.InventoryJsonCodec.movementToJson
+import it.edilmilan.ge360.attrezzi.InventoryJsonCodec.materialFromJson
+import it.edilmilan.ge360.attrezzi.InventoryJsonCodec.movementFromJson
+import it.edilmilan.ge360.attrezzi.InventoryJsonCodec.linkJson
+import it.edilmilan.ge360.attrezzi.InventoryJsonCodec.linkFromJson
 import java.util.UUID
 
 /**
@@ -18,73 +24,6 @@ import java.util.UUID
  * Le richieste di acquisto restano nel ToolsStore per evitare duplicazioni; qui vivono
  * invece anagrafica avanzata, giacenze e movimenti di magazzino.
  */
-data class MaterialStockItem(
-    var id: Long = 0,
-    var ge360Id: String = "",
-    var catalogGe360Id: String = "",
-    var name: String = "",
-    var category: String = "Altro",
-    var unit: String = "pz",
-    var brand: String = "",
-    var supplier: String = "",
-    var packageSize: Double = 1.0,
-    var packageUnit: String = "",
-    var stockQty: Double = 0.0,
-    var minQty: Double = 0.0,
-    var targetQty: Double = 0.0,
-    var avgUnitCost: Double = 0.0,
-    var location: String = "",
-    var barcode: String = "",
-    var note: String = "",
-    var active: Boolean = true,
-    var updatedAt: Long = System.currentTimeMillis()
-) {
-    val isLow: Boolean get() = minQty > 0.0 && stockQty <= minQty
-    val targetShortage: Double
-        get() {
-            val target = if (targetQty > 0.0) targetQty else minQty
-            return (target - stockQty).coerceAtLeast(0.0)
-        }
-    val inventoryValue: Double get() = stockQty.coerceAtLeast(0.0) * avgUnitCost.coerceAtLeast(0.0)
-}
-
-data class MaterialStockMovement(
-    var id: Long = 0,
-    var ge360Id: String = "",
-    var materialGe360Id: String = "",
-    var materialName: String = "",
-    var type: String = TYPE_LOAD,
-    /** Quantità firmata: positiva = entrata, negativa = uscita. */
-    var quantity: Double = 0.0,
-    var unit: String = "pz",
-    var unitCost: Double = 0.0,
-    var jobsiteId: String = "",
-    var jobsiteCode: String = "",
-    var jobsiteTitle: String = "",
-    var note: String = "",
-    var createdAt: Long = System.currentTimeMillis(),
-    var valueCents: Long = -1L,
-    var requestId: String = "",
-    var reversesId: String = ""
-) {
-    companion object {
-        const val TYPE_LOAD = "Carico"
-        const val TYPE_CONSUME = "Consumo"
-        const val TYPE_RETURN = "Reso"
-        const val TYPE_ADJUST_PLUS = "Rettifica +"
-        const val TYPE_ADJUST_MINUS = "Rettifica -"
-        val TYPES = listOf(TYPE_LOAD, TYPE_CONSUME, TYPE_RETURN, TYPE_ADJUST_PLUS, TYPE_ADJUST_MINUS)
-    }
-}
-
-data class MaterialInventorySummary(
-    val activeMaterials: Int,
-    val lowStock: Int,
-    val unitsInStock: Double,
-    val inventoryValue: Double,
-    val movements: Int
-)
-
 class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
     private val provenance = context.applicationContext.getSharedPreferences(
         "ge360_material_movement_provenance", Context.MODE_PRIVATE
@@ -212,19 +151,6 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
             put("voided_at",maxOf(System.currentTimeMillis(),old.createdAt)); put("void_reason",reason.trim())
         },"uuid=? AND voided_at=0",arrayOf(id)))
     }
-
-    private fun linkJson(x: InventoryExpenseReconciliation.Link) = JSONObject()
-        .put("uuid",x.id).put("movementId",x.movementId).put("expenseId",x.expense.id)
-        .put("jobsiteId",x.expense.job).put("expenseCents",x.expense.cents).put("expenseDate",x.expense.date)
-        .put("cents",x.cents).put("createdAt",x.createdAt).put("reason",x.reason)
-        .put("voidedAt",x.voidedAt).put("voidReason",x.voidReason)
-
-    private fun linkFromJson(x: JSONObject) = InventoryExpenseReconciliation.Link(
-        x.getString("uuid"),x.getString("movementId"),
-        InventoryExpenseReconciliation.Expense(x.getString("expenseId"),x.getString("jobsiteId"),
-            x.getLong("expenseCents"),x.getString("expenseDate")),
-        x.getLong("cents"),x.getLong("createdAt"),x.getString("reason"),
-        x.optLong("voidedAt",0),x.optString("voidReason"))
 
     private fun setCompleteness(db: SQLiteDatabase, complete: Boolean) {
         requireSingleUpdate(db.update("inventory_provenance",ContentValues().apply {
@@ -758,79 +684,6 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
         put("created_at", x.createdAt)
         put("value_cents",x.valueCents); put("request_id",x.requestId); put("reverses_id",x.reversesId)
     }
-
-    private fun materialToJson(x: MaterialStockItem) = JSONObject()
-        .put("ge360Id", x.ge360Id)
-        .put("catalogGe360Id", x.catalogGe360Id)
-        .put("name", x.name)
-        .put("category", x.category)
-        .put("unit", x.unit)
-        .put("brand", x.brand)
-        .put("supplier", x.supplier)
-        .put("packageSize", x.packageSize)
-        .put("packageUnit", x.packageUnit)
-        .put("stockQty", x.stockQty)
-        .put("minQty", x.minQty)
-        .put("targetQty", x.targetQty)
-        .put("avgUnitCost", x.avgUnitCost)
-        .put("location", x.location)
-        .put("barcode", x.barcode)
-        .put("note", x.note)
-        .put("active", x.active)
-        .put("updatedAt", x.updatedAt)
-
-    private fun movementToJson(x: MaterialStockMovement) = JSONObject()
-        .put("ge360Id", x.ge360Id)
-        .put("materialGe360Id", x.materialGe360Id)
-        .put("materialName", x.materialName)
-        .put("type", x.type)
-        .put("quantity", x.quantity)
-        .put("unit", x.unit)
-        .put("unitCost", x.unitCost)
-        .put("jobsiteId", x.jobsiteId)
-        .put("jobsiteCode", x.jobsiteCode)
-        .put("jobsiteTitle", x.jobsiteTitle)
-        .put("note", x.note)
-        .put("createdAt", x.createdAt)
-        .put("valueCents",x.valueCents).put("requestId",x.requestId).put("reversesId",x.reversesId)
-
-    private fun materialFromJson(o: JSONObject) = MaterialStockItem(
-        ge360Id = o.optString("ge360Id", UUID.randomUUID().toString()),
-        catalogGe360Id = o.optString("catalogGe360Id"),
-        name = o.optString("name"),
-        category = o.optString("category", "Altro"),
-        unit = o.optString("unit", "pz"),
-        brand = o.optString("brand"),
-        supplier = o.optString("supplier"),
-        packageSize = o.optDouble("packageSize", 1.0),
-        packageUnit = o.optString("packageUnit"),
-        stockQty = o.optDouble("stockQty", 0.0),
-        minQty = o.optDouble("minQty", 0.0),
-        targetQty = o.optDouble("targetQty", 0.0),
-        avgUnitCost = o.optDouble("avgUnitCost", 0.0),
-        location = o.optString("location"),
-        barcode = o.optString("barcode"),
-        note = o.optString("note"),
-        active = o.optBoolean("active", true),
-        updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
-    )
-
-    private fun movementFromJson(o: JSONObject) = MaterialStockMovement(
-        ge360Id = o.optString("ge360Id", UUID.randomUUID().toString()),
-        materialGe360Id = o.optString("materialGe360Id"),
-        materialName = o.optString("materialName"),
-        type = o.optString("type", MaterialStockMovement.TYPE_LOAD),
-        quantity = o.optDouble("quantity", 0.0),
-        unit = o.optString("unit", "pz"),
-        unitCost = o.optDouble("unitCost", 0.0),
-        jobsiteId = o.optString("jobsiteId"),
-        jobsiteCode = o.optString("jobsiteCode"),
-        jobsiteTitle = o.optString("jobsiteTitle"),
-        note = o.optString("note"),
-        createdAt = o.optLong("createdAt", System.currentTimeMillis()),
-        valueCents = if (o.has("valueCents")) o.getLong("valueCents") else -1L,
-        requestId = o.optString("requestId"), reversesId = o.optString("reversesId")
-    )
 
     private fun clean(value: Double): String = if (value % 1.0 == 0.0) value.toLong().toString() else "%.2f".format(value)
 
