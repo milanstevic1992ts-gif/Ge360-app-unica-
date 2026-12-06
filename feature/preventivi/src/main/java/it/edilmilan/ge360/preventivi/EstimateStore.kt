@@ -10,214 +10,42 @@ import it.edilmilan.ge360.core.common.db.atomicWrite
 import it.edilmilan.ge360.core.common.db.requireSingleUpdate
 import org.json.JSONArray
 import org.json.JSONObject
+import it.edilmilan.ge360.preventivi.EstimateJsonCodec.recordToJson
+import it.edilmilan.ge360.preventivi.EstimateJsonCodec.recordFromJson
+import it.edilmilan.ge360.preventivi.EstimateJsonCodec.itemToJson
+import it.edilmilan.ge360.preventivi.EstimateJsonCodec.itemFromJson
+import it.edilmilan.ge360.preventivi.EstimateJsonCodec.priceToJson
+import it.edilmilan.ge360.preventivi.EstimateJsonCodec.priceFromJson
 import java.time.LocalDate
 import java.util.Locale
 import java.util.UUID
-import kotlin.math.round
-import it.edilmilan.ge360.core.common.economy.EconomicEngine
-
-object EstimateStatuses {
-    const val DRAFT = "Bozza"
-    const val REVIEW = "Da controllare"
-    const val READY = "Pronto"
-    const val SENT = "Inviato"
-    const val ACCEPTED = "Accettato"
-    const val REJECTED = "Rifiutato"
-    const val EXPIRED = "Scaduto"
-    const val IN_PROGRESS = "Lavoro iniziato"
-    const val COMPLETED = "Completato"
-    val ALL = listOf(DRAFT, REVIEW, READY, SENT, ACCEPTED, REJECTED, EXPIRED, IN_PROGRESS, COMPLETED)
-
-    fun fromLegacy(value: String): String = when (value.lowercase(Locale.ROOT)) {
-        "draft" -> DRAFT; "review" -> REVIEW; "ready" -> READY; "sent" -> SENT
-        "accepted" -> ACCEPTED; "rejected" -> REJECTED; "expired" -> EXPIRED
-        "in_progress" -> IN_PROGRESS; "completed" -> COMPLETED
-        else -> value.ifBlank { DRAFT }
-    }
-}
-
-data class PriceEntry(
-    var id: Long = 0,
-    var code: String = "",
-    var name: String = "",
-    var category: String = "Personalizzate",
-    var unit: String = "corpo",
-    var suggestedPrice: Double? = null,
-    var priceMode: String = "unit",
-    var active: Boolean = true,
-    var updatedAt: Long = System.currentTimeMillis()
-)
-
-data class EstimateItem(
-    var id: Long = 0,
-    var ge360Id: String = "",
-    var estimateId: Long = 0,
-    var priceListCode: String = "",
-    var section: String = "Resto della casa",
-    var room: String = "",
-    var category: String = "Personalizzate",
-    var name: String = "Lavorazione",
-    var description: String = "",
-    var quantity: Double = 1.0,
-    var unit: String = "corpo",
-    var unitPrice: Double = 0.0,
-    var priceMode: String = "unit",
-    var included: Boolean = true,
-    var optional: Boolean = false,
-    var internalNote: String = "",
-    var total: Double = 0.0
-)
-
-data class EstimateRecord(
-    var id: Long = 0,
-    var ge360Id: String = "",
-    var legacyId: String = "",
-    var number: String = "",
-    var clientId: Long = 0,
-    var clientGe360Id: String = "",
-    var clientName: String = "",
-    var jobsiteId: String = "",
-    var jobsiteCode: String = "",
-    var jobsiteTitle: String = "",
-    var title: String = "",
-    var workType: String = "",
-    var status: String = EstimateStatuses.DRAFT,
-    var documentType: String = "Provvisorio",
-    var validityDays: Int = 30,
-    var generalDescription: String = "",
-    var materialsIncluded: String = "",
-    var materialsClient: String = "",
-    var exclusions: String = "",
-    var finalNotes: String = "",
-    var discountType: String = "none",
-    var discountValue: Double = 0.0,
-    var surchargeType: String = "none",
-    var surchargeValue: Double = 0.0,
-    var rounding: Double = 0.0,
-    var subtotal: Double = 0.0,
-    var finalTotal: Double = 0.0,
-    var createdAt: Long = System.currentTimeMillis(),
-    var updatedAt: Long = System.currentTimeMillis(),
-    var items: MutableList<EstimateItem> = mutableListOf(),
-    var calculationVersion: Int = 2
-)
-
-data class EstimateTotals(val subtotal: Double, val discount: Double, val surcharge: Double, val rounding: Double, val finalTotal: Double)
-
-fun calculateItemTotal(item: EstimateItem, calculationVersion: Int = 2): Double {
-    if (!item.included || item.optional) return 0.0
-    val lump = item.priceMode == "body" || item.unit in listOf("corpo", "forfait")
-    if (calculationVersion == 1) {
-        val total = if (lump) item.unitPrice else item.quantity * item.unitPrice
-        return round2(total.coerceAtLeast(0.0))
-    }
-    require(calculationVersion == 2) { "Versione calcolo preventivo sconosciuta" }
-    return EconomicEngine.euroDouble(calculateItemCents(item))
-}
-
-private fun calculateItemCents(item: EstimateItem): Long {
-    if (!item.included || item.optional) return 0L
-    return EconomicEngine.line(
-        EconomicEngine.decimal(item.quantity.coerceAtLeast(0.0)),
-        EconomicEngine.decimal(item.unitPrice.coerceAtLeast(0.0)),
-        item.priceMode == "body" || item.unit in listOf("corpo", "forfait"))
-}
-
-private fun adjustmentType(type: String) = when (type) {
-    "percent" -> EconomicEngine.Adjustment.PERCENT
-    "fixed" -> EconomicEngine.Adjustment.FIXED
-    else -> EconomicEngine.Adjustment.NONE
-}
-
-fun recalculateEstimate(record: EstimateRecord): EstimateTotals {
-    require(record.calculationVersion in 1..2) { "Versione calcolo preventivo sconosciuta" }
-    if (record.calculationVersion == 2) {
-        val amounts = record.items.map(::calculateItemCents)
-        val result = EconomicEngine.quote(amounts, adjustmentType(record.discountType),
-            EconomicEngine.decimal(record.discountValue), adjustmentType(record.surchargeType),
-            EconomicEngine.decimal(record.surchargeValue), EconomicEngine.decimal(record.rounding))
-        record.items.zip(amounts).forEach { (item, amount) -> item.total = EconomicEngine.euroDouble(amount) }
-        record.subtotal = EconomicEngine.euroDouble(result.subtotal)
-        record.finalTotal = EconomicEngine.euroDouble(result.total)
-        return EstimateTotals(record.subtotal, EconomicEngine.euroDouble(result.discount),
-            EconomicEngine.euroDouble(result.surcharge), EconomicEngine.euroDouble(result.rounding), record.finalTotal)
-    }
-    record.items.forEach { it.total = calculateItemTotal(it, 1) }
-    val subtotal = round2(record.items.sumOf { it.total })
-    val discount = adjust(subtotal, record.discountType, record.discountValue)
-    val afterDiscount = round2(subtotal - discount)
-    val surcharge = adjust(afterDiscount, record.surchargeType, record.surchargeValue)
-    val final = round2(afterDiscount + surcharge + record.rounding)
-    record.subtotal = subtotal
-    record.finalTotal = final
-    return EstimateTotals(subtotal, discount, surcharge, record.rounding, final)
-}
-
-private fun adjust(base: Double, type: String, value: Double): Double = when (type) {
-    "percent" -> round2(base * value.coerceAtLeast(0.0) / 100.0)
-    "fixed" -> round2(value.coerceAtLeast(0.0))
-    else -> 0.0
-}
-private fun round2(value: Double) = round(value * 100.0) / 100.0
 
 class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
     private val appContext = context.applicationContext
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("""CREATE TABLE estimates(
-            id INTEGER PRIMARY KEY AUTOINCREMENT, ge360_id TEXT NOT NULL UNIQUE, legacy_id TEXT NOT NULL DEFAULT '', number TEXT NOT NULL DEFAULT '',
-            client_id INTEGER NOT NULL DEFAULT 0, client_ge360_id TEXT NOT NULL DEFAULT '', client_name TEXT NOT NULL DEFAULT '',
-            jobsite_id TEXT NOT NULL DEFAULT '', jobsite_code TEXT NOT NULL DEFAULT '', jobsite_title TEXT NOT NULL DEFAULT '',
-            title TEXT NOT NULL DEFAULT '', work_type TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'Bozza', document_type TEXT NOT NULL DEFAULT 'Provvisorio', validity_days INTEGER NOT NULL DEFAULT 30,
-            general_description TEXT NOT NULL DEFAULT '', materials_included TEXT NOT NULL DEFAULT '', materials_client TEXT NOT NULL DEFAULT '', exclusions TEXT NOT NULL DEFAULT '', final_notes TEXT NOT NULL DEFAULT '',
-            discount_type TEXT NOT NULL DEFAULT 'none', discount_value REAL NOT NULL DEFAULT 0, surcharge_type TEXT NOT NULL DEFAULT 'none', surcharge_value REAL NOT NULL DEFAULT 0,
-            rounding REAL NOT NULL DEFAULT 0, subtotal REAL NOT NULL DEFAULT 0, final_total REAL NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-            calculation_version INTEGER NOT NULL DEFAULT 1 CHECK(calculation_version IN (1,2)))""")
-        db.execSQL("""CREATE TABLE estimate_items(
-            id INTEGER PRIMARY KEY AUTOINCREMENT, ge360_id TEXT NOT NULL UNIQUE, estimate_id INTEGER NOT NULL, price_list_code TEXT NOT NULL DEFAULT '',
-            section_name TEXT NOT NULL DEFAULT '', room_name TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',
-            quantity REAL NOT NULL DEFAULT 1, unit TEXT NOT NULL DEFAULT 'corpo', unit_price REAL NOT NULL DEFAULT 0, price_mode TEXT NOT NULL DEFAULT 'unit', included INTEGER NOT NULL DEFAULT 1,
-            optional INTEGER NOT NULL DEFAULT 0, internal_note TEXT NOT NULL DEFAULT '', total REAL NOT NULL DEFAULT 0,
-            FOREIGN KEY(estimate_id) REFERENCES estimates(id) ON DELETE CASCADE)""")
-        db.execSQL("""CREATE TABLE price_list(
-            id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'Personalizzate', unit TEXT NOT NULL DEFAULT 'corpo',
-            suggested_price REAL, price_mode TEXT NOT NULL DEFAULT 'unit', active INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL)""")
-        db.execSQL("CREATE INDEX idx_est_status ON estimates(status, updated_at DESC)")
-        db.execSQL("CREATE INDEX idx_est_job ON estimates(jobsite_id, updated_at DESC)")
-        db.execSQL("CREATE INDEX idx_est_client ON estimates(client_id, updated_at DESC)")
-        db.execSQL("CREATE INDEX idx_est_items ON estimate_items(estimate_id, id)")
-        createMetricTables(db)
-        createMetricVariantTables(db)
-        createMetricEconomicsTables(db)
-        createAgreementTables(db)
-        createIntegrityTables(db)
-        seedPriceList(db)
+        EstimateSqlSchema.createBaseTables(db)
+        EstimateSqlSchema.createMetricTables(db)
+        EstimateSqlSchema.createMetricVariantTables(db)
+        EstimateSqlSchema.createMetricEconomicsTables(db)
+        EstimateSqlSchema.createAgreementTables(db)
+        EstimateSqlSchema.createIntegrityTables(db)
+        EstimateSqlSchema.seedPriceList(db)
     }
 
     override fun onConfigure(db: SQLiteDatabase) { super.onConfigure(db); db.setForeignKeyConstraintsEnabled(true) }
     override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
-            createMetricTables(db)
+            EstimateSqlSchema.createMetricTables(db)
             backfillLegacyMetricNotes(db)
         }
-        if (oldVersion < 3) createMetricVariantTables(db)
-        if (oldVersion < 4) createMetricEconomicsTables(db)
-        if (oldVersion < 5) createAgreementTables(db)
-        else if (oldVersion < 6) migrateAgreementCorrectionsV6(db)
+        if (oldVersion < 3) EstimateSqlSchema.createMetricVariantTables(db)
+        if (oldVersion < 4) EstimateSqlSchema.createMetricEconomicsTables(db)
+        if (oldVersion < 5) EstimateSqlSchema.createAgreementTables(db)
+        else if (oldVersion < 6) EstimateSqlSchema.migrateAgreementCorrectionsV6(db)
         if (oldVersion < 7) db.execSQL("ALTER TABLE estimates ADD COLUMN calculation_version INTEGER NOT NULL DEFAULT 1 CHECK(calculation_version IN (1,2))")
-        if (oldVersion < 8) createIntegrityTables(db)
+        if (oldVersion < 8) EstimateSqlSchema.createIntegrityTables(db)
     }
 
-    private fun createIntegrityTables(db: SQLiteDatabase) {
-        db.execSQL("""CREATE TABLE IF NOT EXISTS estimate_integrity_history(
-            event_uuid TEXT PRIMARY KEY NOT NULL, estimate_uuid TEXT NOT NULL,
-            event_type TEXT NOT NULL, created_at INTEGER NOT NULL,
-            snapshot_json TEXT NOT NULL, snapshot_hash TEXT NOT NULL)""")
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_est_integrity_history ON estimate_integrity_history(estimate_uuid, created_at)")
-        db.execSQL("""CREATE TABLE IF NOT EXISTS estimate_integrity_relations(
-            child_uuid TEXT PRIMARY KEY NOT NULL, parent_uuid TEXT NOT NULL,
-            relation_type TEXT NOT NULL CHECK(relation_type IN ('Revisione','Extra','Variante')),
-            created_at INTEGER NOT NULL, CHECK(child_uuid <> parent_uuid))""")
-    }
 
     data class IntegrityEvent(val uuid: String, val estimateUuid: String, val type: String,
                               val createdAt: Long, val snapshot: String, val hash: String)
@@ -358,53 +186,6 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         child
     }
 
-    private fun createMetricTables(db: SQLiteDatabase) {
-        db.execSQL("""CREATE TABLE IF NOT EXISTS estimate_metric_sources (
-            item_ge360_id TEXT PRIMARY KEY NOT NULL,
-            estimate_id INTEGER NOT NULL,
-            binding_ge360_id TEXT NOT NULL,
-            snapshot_json TEXT NOT NULL,
-            trust TEXT NOT NULL,
-            created_at INTEGER NOT NULL,
-            UNIQUE(estimate_id, binding_ge360_id),
-            FOREIGN KEY(estimate_id) REFERENCES estimates(id) ON DELETE CASCADE
-        )""")
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_metric_est ON estimate_metric_sources(estimate_id)")
-        db.execSQL("""CREATE TABLE IF NOT EXISTS estimate_metric_events (
-            ge360_id TEXT PRIMARY KEY NOT NULL,
-            estimate_id INTEGER NOT NULL,
-            item_ge360_id TEXT NOT NULL,
-            event_json TEXT NOT NULL,
-            occurred_at INTEGER NOT NULL,
-            FOREIGN KEY(estimate_id) REFERENCES estimates(id) ON DELETE CASCADE
-        )""")
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_metric_events_est ON estimate_metric_events(estimate_id, occurred_at)")
-    }
-
-    private fun createMetricVariantTables(db: SQLiteDatabase) {
-        db.execSQL("""CREATE TABLE IF NOT EXISTS estimate_metric_variants (
-            ge360_id TEXT PRIMARY KEY NOT NULL,
-            estimate_id INTEGER NOT NULL,
-            previous_item_ge360_id TEXT NOT NULL,
-            candidate_binding_ge360_id TEXT NOT NULL,
-            snapshot_json TEXT NOT NULL,
-            status TEXT NOT NULL,
-            created_at INTEGER NOT NULL,
-            UNIQUE(estimate_id, candidate_binding_ge360_id),
-            UNIQUE(estimate_id, previous_item_ge360_id),
-            FOREIGN KEY(estimate_id) REFERENCES estimates(id) ON DELETE CASCADE
-        )""")
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_variants_est ON estimate_metric_variants(estimate_id,created_at)")
-        db.execSQL("""CREATE TABLE IF NOT EXISTS estimate_metric_variant_events (
-            ge360_id TEXT PRIMARY KEY NOT NULL,
-            estimate_id INTEGER NOT NULL,
-            variant_ge360_id TEXT NOT NULL,
-            event_json TEXT NOT NULL,
-            occurred_at INTEGER NOT NULL,
-            FOREIGN KEY(estimate_id) REFERENCES estimates(id) ON DELETE CASCADE
-        )""")
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_variant_events_est ON estimate_metric_variant_events(estimate_id,occurred_at)")
-    }
 
     private fun variantValues(id: Long, value: MetricVariantV3) = ContentValues().apply {
         put("ge360_id", value.ge360Id)
@@ -424,28 +205,6 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             put("occurred_at", event.occurredAt)
         }
 
-    private fun createMetricEconomicsTables(db: SQLiteDatabase) {
-        db.execSQL("""CREATE TABLE IF NOT EXISTS estimate_metric_economics(
-            ge360_id TEXT PRIMARY KEY NOT NULL,
-            estimate_id INTEGER NOT NULL,
-            variant_ge360_id TEXT NOT NULL,
-            data_json TEXT NOT NULL,
-            status TEXT NOT NULL,
-            proposed_at INTEGER NOT NULL,
-            UNIQUE(estimate_id, variant_ge360_id),
-            FOREIGN KEY(estimate_id) REFERENCES estimates(id) ON DELETE CASCADE
-        )""")
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_metric_economics_est ON estimate_metric_economics(estimate_id,proposed_at)")
-        db.execSQL("""CREATE TABLE IF NOT EXISTS estimate_metric_economics_events(
-            ge360_id TEXT PRIMARY KEY NOT NULL,
-            estimate_id INTEGER NOT NULL,
-            economics_ge360_id TEXT NOT NULL,
-            event_json TEXT NOT NULL,
-            occurred_at INTEGER NOT NULL,
-            FOREIGN KEY(estimate_id) REFERENCES estimates(id) ON DELETE CASCADE
-        )""")
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_metric_economics_events_est ON estimate_metric_economics_events(estimate_id,occurred_at)")
-    }
 
     private fun economicValues(id: Long, value: MetricVariantEconomicsV4) =
         ContentValues().apply {
@@ -465,39 +224,6 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             put("occurred_at", event.occurredAt)
         }
 
-    private fun createAgreementTables(db: SQLiteDatabase) {
-        db.execSQL("""CREATE TABLE IF NOT EXISTS estimate_agreement_attachments(
-            ge360_id TEXT PRIMARY KEY NOT NULL,
-            estimate_id INTEGER NOT NULL,
-            economics_ge360_id TEXT NOT NULL,
-            correction_ge360_id TEXT NOT NULL DEFAULT '',
-            data_json TEXT NOT NULL,
-            created_at INTEGER NOT NULL,
-            FOREIGN KEY(estimate_id) REFERENCES estimates(id) ON DELETE CASCADE
-        )""")
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_agreement_files ON estimate_agreement_attachments(estimate_id,economics_ge360_id)")
-        db.execSQL("""CREATE TABLE IF NOT EXISTS estimate_agreement_corrections(
-            ge360_id TEXT PRIMARY KEY NOT NULL,
-            estimate_id INTEGER NOT NULL,
-            economics_ge360_id TEXT NOT NULL,
-            data_json TEXT NOT NULL,
-            status TEXT NOT NULL,
-            created_at INTEGER NOT NULL,
-            FOREIGN KEY(estimate_id) REFERENCES estimates(id) ON DELETE CASCADE
-        )""")
-        db.execSQL("""CREATE TABLE IF NOT EXISTS estimate_agreement_correction_events(
-            ge360_id TEXT PRIMARY KEY NOT NULL,
-            estimate_id INTEGER NOT NULL,
-            correction_ge360_id TEXT NOT NULL,
-            data_json TEXT NOT NULL,
-            occurred_at INTEGER NOT NULL,
-            FOREIGN KEY(estimate_id) REFERENCES estimates(id) ON DELETE CASCADE
-        )""")
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_agreement_corrections ON estimate_agreement_corrections(estimate_id,created_at)")
-        db.execSQL("""CREATE UNIQUE INDEX IF NOT EXISTS idx_agreement_one_pending_v6
-            ON estimate_agreement_corrections(estimate_id,economics_ge360_id)
-            WHERE status='RETTIFICA_PROPOSTA'""")
-    }
 
     /**
      * V5 had UNIQUE(estimate_id,economics_ge360_id), forbidding a second revision.
@@ -505,38 +231,6 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
      * transaction, preserving UUIDs, JSON snapshots, timestamps and attachments.
      * Nothing is migrated into quote totals or accounting tables.
      */
-    private fun migrateAgreementCorrectionsV6(db: SQLiteDatabase) {
-        db.execSQL("ALTER TABLE estimate_agreement_corrections RENAME TO estimate_agreement_corrections_v5")
-        db.execSQL("""CREATE TABLE estimate_agreement_corrections(
-            ge360_id TEXT PRIMARY KEY NOT NULL,
-            estimate_id INTEGER NOT NULL,
-            economics_ge360_id TEXT NOT NULL,
-            data_json TEXT NOT NULL,
-            status TEXT NOT NULL,
-            created_at INTEGER NOT NULL,
-            FOREIGN KEY(estimate_id) REFERENCES estimates(id) ON DELETE CASCADE
-        )""")
-        db.execSQL("""INSERT INTO estimate_agreement_corrections
-            (ge360_id,estimate_id,economics_ge360_id,data_json,status,created_at)
-            SELECT ge360_id,estimate_id,economics_ge360_id,data_json,status,created_at
-            FROM estimate_agreement_corrections_v5""")
-        // Compare both directions before dropping the old table. Any missing
-        // or altered record aborts SQLiteOpenHelper's upgrade transaction.
-        val columns = "ge360_id,estimate_id,economics_ge360_id,data_json,status,created_at"
-        val oldTable = "estimate_agreement_corrections_v5"
-        val newTable = "estimate_agreement_corrections"
-        fun hasDifference(left: String, right: String): Boolean =
-            db.rawQuery("SELECT $columns FROM $left EXCEPT SELECT $columns FROM $right LIMIT 1", null)
-                .use { it.moveToFirst() }
-        check(!hasDifference(oldTable, newTable) && !hasDifference(newTable, oldTable)) {
-            "Migrazione rettifiche non verificata: database originale conservato"
-        }
-        db.execSQL("DROP TABLE estimate_agreement_corrections_v5")
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_agreement_corrections ON estimate_agreement_corrections(estimate_id,created_at)")
-        db.execSQL("""CREATE UNIQUE INDEX IF NOT EXISTS idx_agreement_one_pending_v6
-            ON estimate_agreement_corrections(estimate_id,economics_ge360_id)
-            WHERE status='RETTIFICA_PROPOSTA'""")
-    }
 
     private fun attachmentValues(id: Long, a: MetricAgreementAttachmentV5) =
         ContentValues().apply {
@@ -2168,30 +1862,6 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
     }
     private fun itemValues(i:EstimateItem)=ContentValues().apply{put("ge360_id",i.ge360Id);put("estimate_id",i.estimateId);put("price_list_code",i.priceListCode);put("section_name",i.section);put("room_name",i.room);put("category",i.category);put("name",i.name);put("description",i.description);put("quantity",i.quantity);put("unit",i.unit);put("unit_price",i.unitPrice);put("price_mode",i.priceMode);put("included",if(i.included)1 else 0);put("optional",if(i.optional)1 else 0);put("internal_note",i.internalNote);put("total",i.total)}
 
-    private fun recordToJson(r:EstimateRecord)=JSONObject().apply{put("ge360Id",r.ge360Id);put("legacyId",r.legacyId);put("number",r.number);put("clientId",r.clientId);put("clientGe360Id",r.clientGe360Id);put("clientName",r.clientName);put("jobsiteId",r.jobsiteId);put("jobsiteCode",r.jobsiteCode);put("jobsiteTitle",r.jobsiteTitle);put("title",r.title);put("workType",r.workType);put("status",r.status);put("documentType",r.documentType);put("validityDays",r.validityDays);put("generalDescription",r.generalDescription);put("materialsIncluded",r.materialsIncluded);put("materialsClient",r.materialsClient);put("exclusions",r.exclusions);put("finalNotes",r.finalNotes);put("discountType",r.discountType);put("discountValue",r.discountValue);put("surchargeType",r.surchargeType);put("surchargeValue",r.surchargeValue);put("rounding",r.rounding);put("calculationVersion",r.calculationVersion);put("subtotal",r.subtotal);put("finalTotal",r.finalTotal);put("createdAt",r.createdAt);put("updatedAt",r.updatedAt);put("items",JSONArray().apply{r.items.forEach{put(itemToJson(it))}})}
-    private fun recordFromJson(o:JSONObject)=EstimateRecord(calculationVersion=readCalculationVersion(o),subtotal=o.optDouble("subtotal",0.0),finalTotal=o.optDouble("finalTotal",0.0),ge360Id=o.optString("ge360Id",UUID.randomUUID().toString()),legacyId=o.optString("legacyId",""),number=o.optString("number",""),clientId=o.optLong("clientId",0),clientGe360Id=o.optString("clientGe360Id",""),clientName=o.optString("clientName",""),jobsiteId=o.optString("jobsiteId",""),jobsiteCode=o.optString("jobsiteCode",""),jobsiteTitle=o.optString("jobsiteTitle",""),title=o.optString("title",""),workType=o.optString("workType",""),status=o.optString("status",EstimateStatuses.DRAFT),documentType=o.optString("documentType","Provvisorio"),validityDays=o.optInt("validityDays",30),generalDescription=o.optString("generalDescription",""),materialsIncluded=o.optString("materialsIncluded",""),materialsClient=o.optString("materialsClient",""),exclusions=o.optString("exclusions",""),finalNotes=o.optString("finalNotes",""),discountType=o.optString("discountType","none"),discountValue=o.optDouble("discountValue",0.0),surchargeType=o.optString("surchargeType","none"),surchargeValue=o.optDouble("surchargeValue",0.0),rounding=o.optDouble("rounding",0.0),createdAt=o.optLong("createdAt",System.currentTimeMillis()),updatedAt=o.optLong("updatedAt",System.currentTimeMillis()),items=mutableListOf<EstimateItem>().apply{val a=o.optJSONArray("items")?:JSONArray();for(i in 0 until a.length())add(itemFromJson(a.getJSONObject(i)))})
-    private fun readCalculationVersion(o: JSONObject): Int {
-        if (!o.has("calculationVersion")) return 1
-        val value = o.get("calculationVersion")
-        require(value is Number && value.toString() in setOf("1", "2")) { "Versione economica backup non supportata" }
-        return value.toString().toInt()
-    }
-    private fun itemToJson(i:EstimateItem)=JSONObject().apply{put("ge360Id",i.ge360Id);put("priceListCode",i.priceListCode);put("section",i.section);put("room",i.room);put("category",i.category);put("name",i.name);put("description",i.description);put("quantity",i.quantity);put("unit",i.unit);put("unitPrice",i.unitPrice);put("priceMode",i.priceMode);put("included",i.included);put("optional",i.optional);put("internalNote",i.internalNote);put("total",i.total)}
-    private fun itemFromJson(o:JSONObject)=EstimateItem(total=o.optDouble("total",0.0),ge360Id=o.optString("ge360Id",UUID.randomUUID().toString()),priceListCode=o.optString("priceListCode",""),section=o.optString("section","Resto della casa"),room=o.optString("room",""),category=o.optString("category","Personalizzate"),name=o.optString("name","Lavorazione"),description=o.optString("description",""),quantity=o.optDouble("quantity",1.0),unit=o.optString("unit","corpo"),unitPrice=o.optDouble("unitPrice",0.0),priceMode=o.optString("priceMode","unit"),included=o.optBoolean("included",true),optional=o.optBoolean("optional",false),internalNote=o.optString("internalNote",""))
-    private fun priceToJson(p:PriceEntry)=JSONObject().apply{put("code",p.code);put("name",p.name);put("category",p.category);put("unit",p.unit);if(p.suggestedPrice==null)put("suggestedPrice",JSONObject.NULL)else put("suggestedPrice",p.suggestedPrice);put("priceMode",p.priceMode);put("active",p.active)}
-    private fun priceFromJson(o:JSONObject)=PriceEntry(code=o.optString("code",""),name=o.optString("name","Lavorazione"),category=o.optString("category","Personalizzate"),unit=o.optString("unit","corpo"),suggestedPrice=if(o.has("suggestedPrice")&&!o.isNull("suggestedPrice"))o.optDouble("suggestedPrice")else null,priceMode=o.optString("priceMode","unit"),active=o.optBoolean("active",true))
-
-    private fun seedPriceList(db:SQLiteDatabase){
-        val now=System.currentTimeMillis()
-        val seeds=listOf(
-            arrayOf("RAS-RETE-001","Rasatura completa con rete","Rasature e pitturazioni","m²","20","unit"),arrayOf("PIT-LAV-001","Pitturazione lavabile","Rasature e pitturazioni","m²","10","unit"),arrayOf("PIT-BIA-001","Pitturazione bianca","Rasature e pitturazioni","m²","12","unit"),
-            arrayOf("PAV-SPC-001","Posa pavimento SPC","Pavimenti","m²","21","unit"),arrayOf("PAV-PIA-001","Posa piastrelle","Pavimenti","m²","40","unit"),arrayOf("PAV-AUT-001","Autolivellante","Pavimenti","m²","40","unit"),arrayOf("IMP-NAN-001","Impermeabilizzazione Nanoflex","Pavimenti","m²","40","unit"),
-            arrayOf("BAT-001","Posa battiscopa","Battiscopa e profili","ml","8","unit"),arrayOf("CAR-CON-001","Controsoffitto completo cartongesso","Cartongesso","m²","70","unit"),arrayOf("CAR-MUR-001","Muro cartongesso con pannelli OSB forniti","Cartongesso","m²","65","unit"),
-            arrayOf("BAG-PIC-001","Bagno piccolo completo","Bagni a corpo","corpo","3800","body"),arrayOf("BAG-GRA-001","Bagno grande completo","Bagni a corpo","corpo","4200","body"),arrayOf("BAG-STD-001","Bagno completo standard","Bagni a corpo","corpo","4300","body"),
-            arrayOf("TRAC-500","Chiusura tracce — intervento limitato","Chiusura tracce","corpo","500","body"),arrayOf("TRAC-900","Chiusura tracce — intervento medio-esteso","Chiusura tracce","corpo","900","body"),arrayOf("TRAC-1500","Chiusura tracce — intervento esteso","Chiusura tracce","corpo","1500","body")
-        )
-        seeds.forEach{s->db.insert("price_list",null,ContentValues().apply{put("code",s[0]);put("name",s[1]);put("category",s[2]);put("unit",s[3]);put("suggested_price",s[4].toDouble());put("price_mode",s[5]);put("active",1);put("updated_at",now)})}
-    }
 
     private fun Cursor.str(name:String)=getString(getColumnIndexOrThrow(name))
     private fun Cursor.long(name:String)=getLong(getColumnIndexOrThrow(name))
