@@ -20,6 +20,7 @@ data class BridgeServiceConfig(
     val allowInsecureHttp: Boolean = false
 ) {
     val configured: Boolean get() = baseUrl.isNotBlank()
+    override fun toString(): String = "BridgeServiceConfig(configured=$configured, tokenPresent=${token.isNotBlank()})"
 }
 
 class SecureBridgeSettings(private val context: Context) {
@@ -29,11 +30,11 @@ class SecureBridgeSettings(private val context: Context) {
         val storedUrl = prefs.getString("${service.key}_url", "").orEmpty()
         val baseUrl = if (service == BridgeService.JARVIS) {
             if (storedUrl.isBlank()) DEFAULT_GE360_SERVER_URL
-            else runCatching { normalizeServerUrl(storedUrl) }.getOrDefault(DEFAULT_GE360_SERVER_URL)
+            else runCatching { normalizeServerUrl(storedUrl) }.getOrDefault("")
         } else storedUrl
         return BridgeServiceConfig(
             baseUrl = baseUrl,
-            token = decrypt(prefs.getString("${service.key}_token", "").orEmpty()),
+            token = if (baseUrl.isBlank()) "" else decrypt(prefs.getString("${service.key}_token", "").orEmpty()),
             allowInsecureHttp = prefs.getBoolean("${service.key}_allow_http", false) &&
                 baseUrl.startsWith("http://", ignoreCase = true)
         )
@@ -41,19 +42,21 @@ class SecureBridgeSettings(private val context: Context) {
 
     fun save(service: BridgeService, baseUrl: String, token: String, allowInsecureHttp: Boolean) {
         val normalized = if (service == BridgeService.JARVIS) normalizeServerUrl(baseUrl) else normalizeBaseUrl(baseUrl)
-        prefs.edit()
+        require(BridgeRequestPolicy.validSecret(token.trim())) { "Credenziale Bridge non valida" }
+        require(token.isBlank() || normalized.startsWith("https://",true)) { "Il token richiede HTTPS" }
+        check(prefs.edit()
             .putString("${service.key}_url", normalized)
             .putString("${service.key}_token", encrypt(token.trim()))
             .putBoolean("${service.key}_allow_http", allowInsecureHttp && normalized.startsWith("http://", true))
-            .apply()
+            .commit()) { "Configurazione Bridge non salvata" }
     }
 
     fun clear(service: BridgeService) {
-        prefs.edit()
+        check(prefs.edit()
             .remove("${service.key}_url")
             .remove("${service.key}_token")
             .remove("${service.key}_allow_http")
-            .apply()
+            .commit()) { "Configurazione Bridge non rimossa" }
     }
 
     fun exportPublicJson(): String = JSONObject().apply {
@@ -73,21 +76,19 @@ class SecureBridgeSettings(private val context: Context) {
         BridgeService.entries.forEach { service ->
             val source = root.optJSONObject(service.key) ?: return@forEach
             val current = get(service)
-            save(
-                service,
-                source.optString("baseUrl", current.baseUrl),
-                current.token,
-                source.optBoolean("allowInsecureHttp", current.allowInsecureHttp)
-            )
+            // Untrusted backup metadata must never redirect a stored credential.
+            // Retain the live endpoint and consent when any local token exists.
+            if (current.token.isNotBlank() ||
+                prefs.getString("${service.key}_token", "").orEmpty().isNotBlank() ||
+                service == BridgeService.JARVIS) return@forEach
+            save(service, source.optString("baseUrl", current.baseUrl), "", false)
         }
     }
 
     private fun normalizeBaseUrl(value: String): String {
         val trimmed = value.trim().trimEnd('/')
         if (trimmed.isBlank()) return ""
-        val uri = URI(trimmed)
-        require(uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) { "Usa un URL http:// o https://" }
-        require(!uri.host.isNullOrBlank()) { "URL del servizio non valido" }
+        BridgeRequestPolicy.endpoint(trimmed)
         return trimmed
     }
 
@@ -110,7 +111,8 @@ class SecureBridgeSettings(private val context: Context) {
 
     private fun decrypt(value: String): String {
         if (value.isBlank()) return ""
-        return runCatching {
+        require(value.length <= 8192) { "Credenziale Bridge non leggibile" }
+        return try {
             val payload = Base64.decode(value, Base64.NO_WRAP)
             require(payload.size > IV_BYTES)
             val iv = payload.copyOfRange(0, IV_BYTES)
@@ -118,7 +120,9 @@ class SecureBridgeSettings(private val context: Context) {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
             String(cipher.doFinal(encrypted), Charsets.UTF_8)
-        }.getOrDefault("")
+        } catch (_: Exception) {
+            error("Credenziale Bridge non leggibile: riconfigura il servizio")
+        }
     }
 
     private fun secretKey(): SecretKey {

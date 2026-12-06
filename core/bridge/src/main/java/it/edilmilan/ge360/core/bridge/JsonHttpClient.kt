@@ -31,7 +31,7 @@ data class BridgeHttpResponse(val code: Int, val text: String) {
 class BridgeHttpException(
     val code: Int,
     val bodySnippet: String
-) : IOException("HTTP $code" + if (bodySnippet.isBlank()) "" else ": $bodySnippet") {
+) : IOException("HTTP $code") {
 
     /** True quando il server ha rifiutato la richiesta senza elaborarla. */
     val isClientError: Boolean get() = code in 400..499
@@ -51,13 +51,17 @@ class JsonHttpClient {
         followRedirects: Boolean = true
     ): BridgeHttpResponse {
         require(config.configured) { "Servizio non configurato" }
-        if (config.baseUrl.startsWith("http://", true) && !config.allowInsecureHttp) {
-            error("HTTP non sicuro bloccato: abilitalo esplicitamente oppure usa HTTPS")
-        }
         val cleanPath = if (path.startsWith('/')) path else "/$path"
+        val verb = method.uppercase(java.util.Locale.ROOT)
+        BridgeRequestPolicy.validate(config.baseUrl,config.token,config.allowInsecureHttp,cleanPath,verb,extraHeaders)
+        require(timeoutMs in 1..120_000)
+        require(body == null || verb !in setOf("GET","HEAD"))
+        val encoded = body?.toString()?.toByteArray(Charsets.UTF_8)
+        require(encoded == null || encoded.size <= 32 * 1024 * 1024) { "Richiesta Bridge troppo grande" }
         val connection = (URL(config.baseUrl.trimEnd('/') + cleanPath).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = followRedirects
-            requestMethod = method.uppercase()
+            // Retain the old parameter for source compatibility; never follow redirects.
+            instanceFollowRedirects = false
+            requestMethod = verb
             connectTimeout = timeoutMs
             readTimeout = timeoutMs
             setRequestProperty("Accept", "application/json")
@@ -72,14 +76,19 @@ class JsonHttpClient {
                 setRequestProperty(name, value)
             }
             doInput = true
-            if (body != null) doOutput = true
+            if (encoded != null) {
+                doOutput = true
+                setFixedLengthStreamingMode(encoded.size)
+            }
         }
         try {
-            if (body != null) connection.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(body.toString()) }
+            if (encoded != null) connection.outputStream.use { it.write(encoded) }
             val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.let { readCapped(it) }.orEmpty()
-            if (code !in 200..299) throw BridgeHttpException(code, text.take(ERROR_SNIPPET_CHARS))
+            if (code !in 200..299) {
+                connection.errorStream?.close()
+                throw BridgeHttpException(code, "")
+            }
+            val text = connection.inputStream?.let { readCapped(it) }.orEmpty()
             return BridgeHttpResponse(code, text)
         } finally {
             connection.disconnect()
