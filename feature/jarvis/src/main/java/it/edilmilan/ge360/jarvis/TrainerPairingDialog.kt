@@ -72,6 +72,9 @@ class TrainerPairingDialog(
             }
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             isSingleLine = true
+            isSaveEnabled = false
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         }
         root.addView(tokenInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))
 
@@ -108,7 +111,9 @@ class TrainerPairingDialog(
                 confirmClear(status, tokenInput)
             }
         }
+        dialog.setOnDismissListener { tokenInput.text?.clear() }
         dialog.show()
+        dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     private fun pairOrVerify(tokenInput: EditText, status: TextView) {

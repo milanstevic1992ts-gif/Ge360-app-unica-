@@ -12,28 +12,13 @@ data class BridgeHttpResponse(val code: Int, val text: String) {
     fun jsonArray(): JSONArray = JSONArray(text.ifBlank { "[]" })
 }
 
-/**
- * Il server ha risposto, ma con un codice fuori da 2xx.
- *
- * Serve a distinguere i tre esiti che prima erano indistinguibili, perche' per
- * chi scrive dati non sono affatto equivalenti:
- *
- * - **[BridgeHttpException] 4xx**: la richiesta e' arrivata ed e' stata
- *   rifiutata. Non ha prodotto nulla: ritentarla identica e' inutile.
- * - **[BridgeHttpException] 5xx**: la richiesta e' arrivata e il server e'
- *   andato in errore. Puo' avere comunque scritto qualcosa.
- * - **[IOException] semplice**: nessuna risposta (timeout, connessione caduta).
- *   La richiesta puo' essere arrivata o no: l'esito e' ignoto.
- *
- * Il messaggio mantiene il formato "HTTP <codice>: <corpo>" di prima, cosi' i
- * testi mostrati all'utente e quelli salvati non cambiano aspetto.
- */
+/** HTTP error code only. A non-2xx response does not prove that a mutation did not occur. */
 class BridgeHttpException(
     val code: Int,
     val bodySnippet: String
 ) : IOException("HTTP $code") {
 
-    /** True quando il server ha rifiutato la richiesta senza elaborarla. */
+    /** HTTP classification only; not a guarantee of no side effects. */
     val isClientError: Boolean get() = code in 400..499
 
     /** True quando il server ha ricevuto la richiesta ma e' andato in errore. */

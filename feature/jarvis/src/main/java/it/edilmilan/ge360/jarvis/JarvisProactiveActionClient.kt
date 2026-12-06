@@ -6,7 +6,7 @@ import it.edilmilan.ge360.core.bridge.JsonHttpClient
 import it.edilmilan.ge360.core.bridge.SecureBridgeSettings
 import it.edilmilan.ge360.core.bridge.SecureTrainerDeviceSettings
 import org.json.JSONObject
-import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 
 object JarvisProactiveActionPolicy {
     fun canPrepare(available: Boolean, requiresApproval: Boolean, autoExecute: Boolean): Boolean =
@@ -42,11 +42,16 @@ class JarvisProactiveActionClient(context: Context) {
         "/api/v1/jarvis/proactive/proposals/${segment(proposalId)}/reject"
     )
 
-    private fun post(path: String): JSONObject = request(path, method = "POST")
-
-    private fun request(path: String, method: String = "GET"): JSONObject {
+    private fun post(path: String): JSONObject {
         val server = bridge.get(BridgeService.JARVIS)
-        require(server.configured) { "Backend Jarvis non configurato" }
+        val key = "${server.baseUrl}|$path"
+        require(active.add(key)) { "Richiesta già in corso" }
+        return try { request(path,method="POST",expectedEndpoint=server.baseUrl) } finally { active.remove(key) }
+    }
+
+    private fun request(path: String, method: String = "GET", expectedEndpoint: String? = null): JSONObject {
+        val server = bridge.get(BridgeService.JARVIS)
+        require(server.configured && (expectedEndpoint == null || server.baseUrl == expectedEndpoint)) { "Backend Jarvis cambiato" }
         return http.request(
             config = server,
             path = path,
@@ -59,7 +64,10 @@ class JarvisProactiveActionClient(context: Context) {
 
     private fun segment(value: String): String {
         val clean = value.trim()
-        require(clean.isNotBlank()) { "ID mancante" }
-        return URLEncoder.encode(clean, Charsets.UTF_8.name()).replace("+", "%20")
+        require(clean.matches(Regex("^[A-Za-z0-9_-]{1,128}$"))) { "ID proposta non valido" }
+        return clean
+    }
+    companion object {
+        private val active = ConcurrentHashMap.newKeySet<String>()
     }
 }

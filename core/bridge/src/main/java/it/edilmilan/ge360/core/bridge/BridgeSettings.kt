@@ -34,7 +34,7 @@ class SecureBridgeSettings(private val context: Context) {
         } else if (storedUrl.isBlank()) "" else runCatching { normalizeBaseUrl(storedUrl) }.getOrDefault("")
         return BridgeServiceConfig(
             baseUrl = baseUrl,
-            token = if (baseUrl.isBlank()) "" else decrypt(prefs.getString("${service.key}_token", "").orEmpty(),service,baseUrl),
+            token = if (baseUrl.isBlank() || storedUrl.isBlank()) "" else decrypt(prefs.getString("${service.key}_token", "").orEmpty(),service,baseUrl),
             allowInsecureHttp = prefs.getBoolean("${service.key}_allow_http", false) &&
                 baseUrl.startsWith("http://", ignoreCase = true)
         )

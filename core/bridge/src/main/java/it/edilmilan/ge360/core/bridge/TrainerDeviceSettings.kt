@@ -66,7 +66,7 @@ class SecureTrainerDeviceSettings(context: Context) {
 
     fun get(): TrainerDeviceConfig = TrainerDeviceConfig(
         deviceId = deviceId(),
-        trainerToken = decrypt(prefs.getString(KEY_TOKEN, "").orEmpty()),
+        trainerToken = decrypt(prefs.getString(KEY_TOKEN, "").orEmpty(),prefs.getString("bound_endpoint","").orEmpty()),
         boundEndpoint = prefs.getString("bound_endpoint","").orEmpty()
     )
 
@@ -98,7 +98,7 @@ class SecureTrainerDeviceSettings(context: Context) {
         }
         val server = SecureBridgeSettings(appContext).get(BridgeService.JARVIS)
         require(server.baseUrl.startsWith("https://",true) && server.token.isNotBlank()) { "Configura prima Jarvis HTTPS con token" }
-        check(prefs.edit().putString(KEY_TOKEN, encrypt(clean))
+        check(prefs.edit().putString(KEY_TOKEN, encrypt(clean,server.baseUrl))
             .putString("bound_endpoint",server.baseUrl).commit()) { "Credenziale Trainer non salvata" }
     }
 
@@ -106,23 +106,29 @@ class SecureTrainerDeviceSettings(context: Context) {
         check(prefs.edit().remove(KEY_TOKEN).remove("bound_endpoint").commit()) { "Credenziale Trainer non rimossa" }
     }
 
-    private fun encrypt(value: String): String {
+    private fun encrypt(value: String, endpoint: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-        val payload = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-        return Base64.encodeToString(payload, Base64.NO_WRAP)
+        cipher.updateAAD(("ge360-trainer-v2|$endpoint").toByteArray(Charsets.UTF_8))
+        val plain = value.toByteArray(Charsets.UTF_8)
+        return try { "v2:" + Base64.encodeToString(cipher.iv + cipher.doFinal(plain),Base64.NO_WRAP) }
+        finally { plain.fill(0) }
     }
 
-    private fun decrypt(value: String): String {
+    private fun decrypt(value: String, endpoint: String): String {
         if (value.isBlank()) return ""
         return runCatching {
-            val payload = Base64.decode(value, Base64.NO_WRAP)
+            require(value.length <= 8192)
+            val modern = value.startsWith("v2:")
+            val payload = Base64.decode(if(modern) value.removePrefix("v2:") else value, Base64.NO_WRAP)
             require(payload.size > IV_BYTES)
             val iv = payload.copyOfRange(0, IV_BYTES)
             val encrypted = payload.copyOfRange(IV_BYTES, payload.size)
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
-            String(cipher.doFinal(encrypted), Charsets.UTF_8)
+            if (modern) cipher.updateAAD(("ge360-trainer-v2|$endpoint").toByteArray(Charsets.UTF_8))
+            val plain = cipher.doFinal(encrypted)
+            try { String(plain, Charsets.UTF_8) } finally { plain.fill(0) }
         }.getOrDefault("")
     }
 
