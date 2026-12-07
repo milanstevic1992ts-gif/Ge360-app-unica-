@@ -48,6 +48,8 @@ import it.edilmilan.ge360.core.common.ui.gePrimaryButton
 import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.core.common.ui.applyGe360Card
 import it.edilmilan.ge360.core.common.ui.geSearchInput
+import it.edilmilan.ge360.core.common.ui.geFilterRow
+import it.edilmilan.ge360.core.common.ui.GeReadLoader
 import it.edilmilan.ge360.core.common.economy.EconomicEngine
 import it.edilmilan.ge360.giornata.DailyStore
 import it.edilmilan.ge360.spese.FinanceStore
@@ -68,6 +70,10 @@ class EstimatesActivity : AppCompatActivity() {
     private lateinit var adapter: EstimateAdapter
     private lateinit var statusText: TextView
     private var filter = "Tutti"
+    private var archiveRows: List<EstimateArchiveRow> = emptyList()
+    private val archiveLoader = GeReadLoader<List<EstimateArchiveRow>>()
+    private lateinit var archiveEmpty: TextView
+    private var archiveReady = false
     private var replaceOnImport = false
     private var pendingEvidenceEstimate = ""
     private var pendingEvidenceEconomics = ""
@@ -83,12 +89,15 @@ class EstimatesActivity : AppCompatActivity() {
         pendingEvidenceEstimate = savedInstanceState?.getString("pending_evidence_estimate").orEmpty()
         pendingEvidenceEconomics = savedInstanceState?.getString("pending_evidence_economics").orEmpty()
         pendingEvidenceCorrection = savedInstanceState?.getString("pending_evidence_correction").orEmpty()
+        filter = savedInstanceState?.getString("archive_filter")?.takeIf { it == "Tutti" || it in EstimateStatuses.ALL } ?: "Tutti"
         setContentView(buildScreen())
-        refresh()
+        search.setText(savedInstanceState?.getString("archive_query").orEmpty())
         if (savedInstanceState == null) {
             val existingId = intent.getStringExtra(EXTRA_ESTIMATE_ID)?.takeIf { it.isNotBlank() }
             if (existingId != null) {
-                store.getByGe360Id(existingId)?.let(::actions)
+                store.getByGe360Id(existingId)?.let { current ->
+                    if (store.isProtected(current)) actions(current) else editItems(current)
+                }
             } else if (intent.getBooleanExtra(EXTRA_CREATE_NEW, false)) {
                 editHeader(EstimateRecord())
             }
@@ -96,6 +105,8 @@ class EstimatesActivity : AppCompatActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("archive_filter", filter)
+        outState.putString("archive_query", if (::search.isInitialized) search.text.toString() else "")
         outState.putString("pending_evidence_estimate", pendingEvidenceEstimate)
         outState.putString("pending_evidence_economics", pendingEvidenceEconomics)
         outState.putString("pending_evidence_correction", pendingEvidenceCorrection)
@@ -107,7 +118,13 @@ class EstimatesActivity : AppCompatActivity() {
         if (::adapter.isInitialized) refresh()
     }
 
+    override fun onStop() {
+        archiveLoader.cancel()
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        archiveLoader.cancel()
         runCatching { store.close() }
         runCatching { clients.close() }
         runCatching { jobsites.close() }
@@ -117,101 +134,107 @@ class EstimatesActivity : AppCompatActivity() {
     }
 
     private fun buildScreen(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(10))
-        }
-        root.addView(
-            buildScreenHeaderWithSubtitle(
-                context = this,
-                title = "Preventivi",
-                subtitle = "Configuratori · Capitolato · Cliente · Cantiere · Costi · Margine",
-                onBack = { finish() },
-                trailingLabel = "Dati",
-                onTrailingClick = { dataMenu() }
-            )
-        )
-
-        statusText = TextView(this).apply {
-            textSize = 14f
-            setPadding(dp(4), dp(8), dp(4), dp(8))
-        }
+        val root = geScreen()
+        root.addView(buildScreenHeaderWithSubtitle(
+            context = this, title = "Preventivi", subtitle = "Cerca, apri, prepara.",
+            onBack = { finish() }, trailingLabel = "Dati", onTrailingClick = { dataMenu() }
+        ))
+        statusText = geSignatureText("Caricamento preventivi…", GeType.BODY_SM)
         root.addView(statusText)
-
-        search = EditText(this).apply {
-            hint = "Cerca numero, cliente, cantiere, lavoro…"
-            isSingleLine = true
+        search = geSearchInput("Cerca cliente, lavoro, numero…").apply {
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = refresh()
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = renderArchive()
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
         root.addView(search, lp52())
-
-        val filters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        (listOf("Tutti") + EstimateStatuses.ALL).forEach { value ->
-            filters.addView(
-                MaterialButton(this).apply {
-                    text = value
-                    textSize = 11f
-                    setOnClickListener { filter = value; refresh() }
-                },
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(6) }
-            )
-        }
-        root.addView(
-            HorizontalScrollView(this).apply {
-                isHorizontalScrollBarEnabled = false
-                addView(filters)
-            },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48))
-        )
-
+        root.addView(geFilterRow(listOf("Tutti") + EstimateStatuses.ALL, filter) { selected ->
+            filter = selected
+            renderArchive()
+        })
         adapter = EstimateAdapter()
-        root.addView(
-            ListView(this).apply {
-                dividerHeight = 0
-                adapter = this@EstimatesActivity.adapter
-                setOnItemClickListener { _, _, position, _ -> actions(this@EstimatesActivity.adapter.rows[position]) }
-                setOnItemLongClickListener { _, _, position, _ ->
-                    deleteConfirm(this@EstimatesActivity.adapter.rows[position]); true
-                }
-            },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        )
-
+        archiveEmpty = geSignatureText("Caricamento preventivi…", GeType.H3).apply { gravity = Gravity.CENTER }
+        val list = ListView(this).apply {
+            divider = null
+            dividerHeight = 0
+            adapter = this@EstimatesActivity.adapter
+            setOnItemClickListener { _, _, position, _ ->
+                this@EstimatesActivity.adapter.rows.getOrNull(position)?.let { openArchiveRow(it, false) }
+            }
+            setOnItemLongClickListener { _, _, position, _ ->
+                this@EstimatesActivity.adapter.rows.getOrNull(position)?.let { openArchiveRow(it, true) }
+                true
+            }
+        }
+        root.addView(android.widget.FrameLayout(this).apply {
+            addView(list, android.widget.FrameLayout.LayoutParams(-1, -1))
+            addView(archiveEmpty, android.widget.FrameLayout.LayoutParams(-1, -1))
+            list.emptyView = archiveEmpty
+        }, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(gePrimaryButton("+ Nuovo preventivo") { editHeader(EstimateRecord()) },
+            LinearLayout.LayoutParams(-1, dp(GeTouch.COMFORTABLE)))
         root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(MaterialButton(this@EstimatesActivity).apply {
-                text = "Capitolato"
-                setOnClickListener { showStandardCatalog() }
-            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(5) })
-            addView(MaterialButton(this@EstimatesActivity).apply {
-                text = "Prezzario"
-                setOnClickListener { showPriceList() }
-            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(5) })
+            addView(geSecondaryButton("Capitolato") { showStandardCatalog() },
+                LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(GeSpace.SM) })
+            addView(geSecondaryButton("Prezzario") { showPriceList() },
+                LinearLayout.LayoutParams(0, -2, 1f))
         })
-        root.addView(MaterialButton(this).apply {
-            text = "+ Nuovo preventivo"
-            setOnClickListener { editHeader(EstimateRecord()) }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(6) })
         return root
     }
 
+    /** Header-only projection, no financial or item reads while scrolling. */
     private fun refresh() {
         if (!::adapter.isInitialized) return
-        adapter.rows = store.list(if (::search.isInitialized) search.text.toString() else "", filter)
+        val app = applicationContext
+        archiveReady = false
+        statusText.text = "Aggiornamento preventivi…"
+        archiveLoader.submit(work = {
+            val reader = EstimateStore(app)
+            try { reader.archiveRows() } finally { reader.close() }
+        }) { result ->
+            if (isFinishing || isDestroyed) return@submit
+            result.onSuccess {
+                archiveRows = it
+                archiveReady = true
+                renderArchive()
+            }.onFailure {
+                archiveReady = false
+                archiveRows = emptyList()
+                adapter.rows = emptyList()
+                adapter.notifyDataSetChanged()
+                statusText.text = "Archivio non disponibile · tocca per riprovare"
+                archiveEmpty.text = "Lettura non riuscita"
+                statusText.setOnClickListener { refresh() }
+            }
+        }
+    }
+
+    private fun renderArchive() {
+        if (!::adapter.isInitialized || !archiveReady) return
+        val visible = SmartEstimateArchive.filter(archiveRows, search.text.toString(), filter)
+        adapter.rows = visible
+        archiveEmpty.text = if (archiveRows.isEmpty()) "Nessun preventivo.\nCrea il primo con + Nuovo preventivo."
+            else "Nessun risultato.\nProva un altro filtro."
+        statusText.text = "${visible.size} di ${archiveRows.size} preventivi"
+        statusText.setOnClickListener(null)
         adapter.notifyDataSetChanged()
-        val all = store.list()
-        val confirmed = all.filter { it.status in setOf(EstimateStatuses.ACCEPTED, EstimateStatuses.IN_PROGRESS, EstimateStatuses.COMPLETED) }
-        statusText.text = "${all.size} preventivi · ${confirmed.size} confermati/in lavoro · ${euro(confirmed.sumOf { it.finalTotal })}"
+    }
+
+    private fun openArchiveRow(row: EstimateArchiveRow, menu: Boolean) {
+        runCatching {
+            val fresh = store.getByGe360Id(row.uuid) ?: error("Preventivo non disponibile")
+            require(fresh.id == row.localId) { "Identità preventivo cambiata" }
+            if (menu || store.isProtected(fresh)) actions(fresh)
+            else editItems(fresh)
+        }.onFailure { toast(it.message ?: "Apertura non disponibile"); refresh() }
     }
 
     private fun actions(r: EstimateRecord) {
         AlertDialog.Builder(this)
             .setTitle("${r.number} · ${r.clientName.ifBlank { "Senza cliente" }}")
-            .setItems(arrayOf("Apri / modifica", "Lavorazioni rapide", "Economia cantiere", "Condividi preventivo", "Prompt IA", "Duplica", "Varianti di metratura", "Calcola acconto e saldo", "Versioni e documenti collegati", "Avanza stato protetto")) { _, i ->
+            .setItems(arrayOf("Apri / modifica", "Lavorazioni rapide", "Economia cantiere", "Condividi preventivo", "Prompt IA", "Duplica", "Varianti di metratura", "Calcola acconto e saldo", "Versioni e documenti collegati", "Avanza stato protetto", "Elimina preventivo")) { _, i ->
                 when (i) {
                     0 -> editHeader(r)
                     1 -> editItems(r)
@@ -228,6 +251,7 @@ class EstimatesActivity : AppCompatActivity() {
                     7 -> estimateSettlement(r)
                     8 -> showIntegrity(r)
                     9 -> advanceProtectedStatus(r)
+                    10 -> deleteConfirm(r)
                 }
             }.show()
     }
@@ -874,18 +898,22 @@ class EstimatesActivity : AppCompatActivity() {
         val dialog = AlertDialog.Builder(this)
             .setTitle(if (r.id > 0) "Modifica ${r.number}" else "Nuovo preventivo")
             .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("Salva", null)
-            .setNeutralButton("Lavorazioni rapide", null)
+            .setPositiveButton(if (r.id == 0L) "Aggiungi lavorazioni" else "Salva", null)
+            .setNeutralButton(if (r.id == 0L) "Salva bozza" else "Lavorazioni rapide", null)
             .setNegativeButton("Annulla", null)
             .create()
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            fun saveHeader() {
                 runCatching { collect(); store.save(r) }.onSuccess {
                     dialog.dismiss(); refresh()
                 }.onFailure { toast(it.message ?: "Salvataggio non consentito") }
             }
+            fun openWorks() { collect(); editItems(r) { dialog.dismiss() } }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (r.id == 0L) openWorks() else saveHeader()
+            }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                collect(); editItems(r) { dialog.dismiss() }
+                if (r.id == 0L) saveHeader() else openWorks()
             }
         }
         dialog.show()
@@ -1057,7 +1085,7 @@ class EstimatesActivity : AppCompatActivity() {
         AlertDialog.Builder(this).setTitle(item.name).setItems(actions) { _, position ->
             when (position) {
                 0 -> editQuickItem(item, record, confirmations, done = done)
-                1 -> editItem(item, confirmations, done)
+                1 -> editItem(item, confirmations, done = done)
                 2 -> AlertDialog.Builder(this).setTitle("Rimuovere la lavorazione?")
                     .setMessage(item.name).setNegativeButton("Annulla", null)
                     .setPositiveButton("Rimuovi") { _, _ -> record.items.remove(item); done() }.show()
@@ -1072,12 +1100,17 @@ class EstimatesActivity : AppCompatActivity() {
     private fun pickQuickWork(r: EstimateRecord, confirmations: MutableMap<String, String>, done: () -> Unit) {
         val prices = store.priceList()
         val pricedCodes = prices.map { it.code }.toSet()
-        val entries = prices.map { QuickWorkChoice(it.code, it.name, it.category, it.unit, it.suggestedPrice) } +
-            StandardWorkCatalog.entries.filter { it.code !in pricedCodes }.map {
-                QuickWorkChoice(it.code, it.title, it.group, it.unit, null)
-            }
+        val technical = StandardWorkCatalog.entries.associateBy { it.code }
+        val entries = prices.map {
+            QuickWorkChoice(it.code, it.name, it.category, it.unit, it.suggestedPrice,
+                technical[it.code]?.searchableText().orEmpty())
+        } + StandardWorkCatalog.entries.filter { it.code !in pricedCodes }.map {
+            QuickWorkChoice(it.code, it.title, it.group, it.unit, null, it.searchableText())
+        }
         val preferences = getSharedPreferences("quick_estimate_ui", MODE_PRIVATE)
         var recent = preferences.getString("recent_codes", "").orEmpty().split("|")
+        var favorites = preferences.getStringSet("favorite_codes", emptySet()).orEmpty().toSet()
+        var scope = QuickEstimateInput.Scope.ALL
         val root = quickPage()
         val dialog = quickPageDialog(root)
         var added = 0
@@ -1087,6 +1120,15 @@ class EstimatesActivity : AppCompatActivity() {
             textSize = 17f
         }
         root.addView(query, lp52())
+        lateinit var redraw: () -> Unit
+        root.addView(geFilterRow(listOf("Tutte", "Preferiti", "Recenti"), "Tutte") { selected ->
+            scope = when (selected) {
+                "Preferiti" -> QuickEstimateInput.Scope.FAVORITES
+                "Recenti" -> QuickEstimateInput.Scope.RECENT
+                else -> QuickEstimateInput.Scope.ALL
+            }
+            redraw()
+        })
         val categories = listOf("Tutte") + entries.map { it.category }.distinct().sorted()
         val category = Spinner(this).apply {
             adapter = ArrayAdapter(this@EstimatesActivity, android.R.layout.simple_spinner_dropdown_item, categories)
@@ -1102,10 +1144,16 @@ class EstimatesActivity : AppCompatActivity() {
             override fun getItemId(position: Int) = position.toLong()
             override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
                 val choice = getItem(position)
+                val starred = choice.code in favorites
                 return quickWorkCard(choice.name,
                     choice.category + if (choice.code in recent) " · Recente" else "",
-                    choice.price?.let { "${euro(it)}/${choice.unit}" } ?: "Prezzo da inserire",
-                    "+", "Aggiungi ${choice.name}", null)
+                    choice.price?.let { "${euro(it)}/${choice.unit} · Listino" } ?: "Prezzo da inserire",
+                    if (starred) "★" else "☆",
+                    if (starred) "Rimuovi ${choice.name} dai preferiti" else "Salva ${choice.name} nei preferiti") {
+                    favorites = QuickEstimateInput.toggleFavorite(favorites, choice.code)
+                    preferences.edit().putStringSet("favorite_codes", favorites.toSet()).apply()
+                    redraw()
+                }
             }
         }
         val list = ListView(this).apply { adapter = rows; divider = null; dividerHeight = 0 }
@@ -1128,10 +1176,15 @@ class EstimatesActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
             addView(finish, LinearLayout.LayoutParams(0, -2, 1f))
         })
-        fun redraw() {
+        redraw = {
             visible = QuickEstimateInput.search(entries, query.text.toString(),
-                categories.getOrElse(category.selectedItemPosition) { "Tutte" }, recent)
-            summary.text = "${visible.size} risultati · $added aggiunte"
+                categories.getOrElse(category.selectedItemPosition) { "Tutte" }, recent, favorites, scope)
+            empty.text = when (scope) {
+                QuickEstimateInput.Scope.FAVORITES -> "Nessun preferito qui.\nTocca la stella in Tutte per aggiungerne."
+                QuickEstimateInput.Scope.RECENT -> "Nessuna lavorazione recente per questo filtro."
+                else -> "Nessun risultato.\nProva un altro termine o una voce libera."
+            }
+            summary.text = "${visible.size} risultati · $added aggiunte · Tocca la voce per aggiungere"
             rows.notifyDataSetChanged()
         }
         query.addTextChangedListener(object : TextWatcher {
@@ -1185,7 +1238,7 @@ class EstimatesActivity : AppCompatActivity() {
         isNew: Boolean = false, priceMissing: Boolean = false, done: () -> Unit
     ) {
         if (isMeasuredItem(item)) {
-            editItem(item, confirmations, done)
+            editItem(item, confirmations, done = done)
             return
         }
         val root = LinearLayout(this).apply {
@@ -1199,6 +1252,9 @@ class EstimatesActivity : AppCompatActivity() {
         else root.addView(TextView(this).apply { text = item.name; setTypeface(typeface, Typeface.BOLD) })
         val quantity = amountField(item.quantity, "Quantità")
         val price = amountField(if (priceMissing) null else item.unitPrice, "Prezzo €")
+        if (isNew && item.priceListCode.isNotBlank()) root.addView(geSignatureText(
+            if (priceMissing) "Prezzo non impostato: inseriscilo tu." else "Prezzo dal listino · modificabile per questo preventivo.",
+            GeType.BODY_SM))
         val units = (EstimateStore.UNITS + item.unit).distinct()
         val unit = Spinner(this).apply {
             adapter = ArrayAdapter(this@EstimatesActivity, android.R.layout.simple_spinner_dropdown_item, units)
@@ -1250,6 +1306,7 @@ class EstimatesActivity : AppCompatActivity() {
             val selected = units.getOrElse(unit.selectedItemPosition) { item.unit }
             val body = selected in listOf("corpo", "forfait") || (selected == item.unit && item.priceMode == "body")
             quantityBox.visibility = if (body) View.GONE else View.VISIBLE
+            quantityLabel.text = "Quantità ($selected)"
             priceLabel.text = if (body) "Importo a corpo (€)" else "Prezzo per $selected (€)"
             val line = candidate()?.let { runCatching { calculateItemTotal(it, record.calculationVersion) }.getOrNull() }
             preview.text = if (line == null) "Inserisci quantità e prezzo validi" else "Totale voce: ${euro(line)}"
@@ -1296,7 +1353,7 @@ class EstimatesActivity : AppCompatActivity() {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 val draft = candidate() ?: item.copy()
                 // Detailed editor works on a copy: cancel never changes the estimate.
-                editItem(draft, confirmations) {
+                editItem(draft, confirmations, priceMissing = priceMissing && QuickEstimateInput.number(price.text.toString()) == null) {
                     applyCandidate(draft)
                     item.category = draft.category; item.room = draft.room; item.section = draft.section
                     item.description = draft.description; item.internalNote = draft.internalNote
@@ -1355,6 +1412,7 @@ class EstimatesActivity : AppCompatActivity() {
     private fun editItem(
         item: EstimateItem,
         metricConfirmations: MutableMap<String, String> = mutableMapOf(),
+        priceMissing: Boolean = false,
         done: () -> Unit
     ) {
         val measuredOrigin = store.metricProvenance(item.ge360Id)
@@ -1378,7 +1436,7 @@ class EstimatesActivity : AppCompatActivity() {
         val category = f(item.category, "Categoria")
         val room = f(item.room, "Ambiente / stanza")
         val quantity = amountField(item.quantity, "Quantità")
-        val price = amountField(item.unitPrice, "Prezzo")
+        val price = amountField(if (priceMissing) null else item.unitPrice, "Prezzo")
         val unit = Spinner(this).apply {
             adapter = ArrayAdapter(this@EstimatesActivity, android.R.layout.simple_spinner_dropdown_item, EstimateStore.UNITS)
             setSelection(EstimateStore.UNITS.indexOf(item.unit).coerceAtLeast(0))
@@ -1464,7 +1522,10 @@ class EstimatesActivity : AppCompatActivity() {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 if (name.text.toString().isBlank()) { name.error = "Nome obbligatorio"; return@setOnClickListener }
-                val newPrice = parseAmount(price.text.toString())
+                val newPrice = QuickEstimateInput.number(price.text.toString())
+                if (newPrice == null) { price.error = "Inserisci un prezzo valido"; return@setOnClickListener }
+                val newQuantity = if (isMeasured) item.quantity else QuickEstimateInput.number(quantity.text.toString())
+                if (newQuantity == null) { quantity.error = "Inserisci una quantità valida"; return@setOnClickListener }
                 val financialChanged = isMeasured && (
                     included.isChecked != item.included ||
                         kotlin.math.abs(newPrice - item.unitPrice) > 0.001
@@ -1487,9 +1548,9 @@ class EstimatesActivity : AppCompatActivity() {
                 item.category = category.text.toString().trim().ifBlank { "Personalizzate" }
                 item.room = room.text.toString().trim()
                 if (!isMeasured)
-                    item.quantity = parseAmount(quantity.text.toString()).coerceAtLeast(0.0)
+                    item.quantity = newQuantity
                 if (!isMeasured) item.unit = unit.selectedItem.toString()
-                item.unitPrice = parseAmount(price.text.toString()).coerceAtLeast(0.0)
+                item.unitPrice = newPrice
                 item.priceMode = if (item.unit in listOf("corpo", "forfait")) "body" else "unit"
                 item.section = section.selectedItem.toString()
                 item.description = description.text.toString().trim()
@@ -1949,52 +2010,18 @@ class EstimatesActivity : AppCompatActivity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private inner class EstimateAdapter : BaseAdapter() {
-        var rows: List<EstimateRecord> = emptyList()
+        var rows: List<EstimateArchiveRow> = emptyList()
         override fun getCount() = rows.size
         override fun getItem(position: Int) = rows[position]
-        override fun getItemId(position: Int) = rows[position].id
+        override fun getItemId(position: Int) = rows[position].localId
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
-            val r = rows[position]
-            val f = if (r.jobsiteId.isBlank()) null else finances.jobsiteSummary(r.jobsiteId)
-            val minutes = if (r.jobsiteId.isBlank()) 0L else daily.totalMinutesForJobsite(r.jobsiteId)
-            val labor = if (r.jobsiteId.isBlank()) 0.0 else daily.laborCostForJobsite(r.jobsiteId)
-            val unrated = if (r.jobsiteId.isBlank()) 0L else daily.unratedMinutesForJobsite(r.jobsiteId)
-            val standardCount = r.items.count { it.priceListCode.startsWith(StandardWorkCatalog.PREFIX) }
-            val bathroomCount = r.items.count { it.priceListCode.startsWith(BathroomWorkCatalog.PREFIX) }
-            val guidedCount = r.items.count { GuidedWorkCatalog.isGuidedCode(it.priceListCode) }
-            return MaterialCardView(this@EstimatesActivity).apply {
-                radius = dp(14).toFloat()
-                cardElevation = dp(1).toFloat()
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    setMargins(0, dp(4), 0, dp(4))
-                }
-                addView(LinearLayout(this@EstimatesActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(14), dp(12), dp(14), dp(12))
-                    addView(TextView(this@EstimatesActivity).apply {
-                        text = "${r.number} · ${r.clientName.ifBlank { "Senza cliente" }} · ${euro(r.finalTotal)}"
-                        setTypeface(typeface, Typeface.BOLD)
-                        textSize = 16f
-                    })
-                    addView(TextView(this@EstimatesActivity).apply {
-                        text = "${r.status} · ${r.title.ifBlank { r.workType.ifBlank { "Preventivo" } }}${if (r.jobsiteCode.isBlank()) "" else "\n${r.jobsiteCode} · ${r.jobsiteTitle}"}"
-                        textSize = 12f
-                        setPadding(0, dp(4), 0, 0)
-                    })
-                    if (standardCount > 0 || bathroomCount > 0 || guidedCount > 0) addView(TextView(this@EstimatesActivity).apply {
-                        text = "Lavorazioni tecniche: ${standardCount + bathroomCount + guidedCount}${if (bathroomCount > 0) " · bagno configurato" else if (guidedCount > 0) " · configurazione guidata" else ""}"
-                        textSize = 11f
-                        setPadding(0, dp(4), 0, 0)
-                    })
-                    if (f != null) addView(TextView(this@EstimatesActivity).apply {
-                        val margin = r.finalTotal - f.expense - labor
-                        text = "Spese ${euro(f.expense)} · Ore ${formatMinutes(minutes)} · Manodopera ${euro(labor)} · Margine ${euro(margin)}" +
-                            if (unrated > 0) " · ⚠ ${formatMinutes(unrated)} senza tariffa" else ""
-                        textSize = 11f
-                        setPadding(0, dp(5), 0, 0)
-                    })
-                })
+            val row = rows[position]
+            val name = row.title.ifBlank { row.workType.ifBlank { "Preventivo" } }
+            val detail = listOf(row.clientName.ifBlank { "Senza cliente" }, row.number, row.status,
+                row.jobsiteTitle).filter { it.isNotBlank() }.joinToString(" · ")
+            return geWorkRow(name, detail, euro(row.total), "⋮", "Opzioni ${row.number}") {
+                openArchiveRow(row, true)
             }
         }
     }

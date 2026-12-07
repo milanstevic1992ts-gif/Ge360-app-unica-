@@ -9,6 +9,7 @@ on:
       - 'feat/step-22-design-system'
       - 'feat/step-23-smart-navigation'
       - 'feat/step-24-home-intelligence'
+      - 'feat/step-25-smart-estimates'
   pull_request:
     branches:
       - 'fix/core-stability-19-automated-testing'

@@ -942,6 +942,19 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         return out
     }
 
+    /** UI-only projection: cannot be passed to save or economic mutation methods. */
+    internal fun archiveRows(): List<EstimateArchiveRow> {
+        val out = mutableListOf<EstimateArchiveRow>()
+        readableDatabase.query("estimates", arrayOf("id", "ge360_id", "number", "client_name",
+            "jobsite_code", "jobsite_title", "title", "work_type", "status", "final_total"),
+            null, null, null, null, "updated_at DESC, id DESC").use { c ->
+            while (c.moveToNext()) out += EstimateArchiveRow(c.long("id"), c.str("ge360_id"),
+                c.str("number"), c.str("client_name"), c.str("jobsite_code"), c.str("jobsite_title"),
+                c.str("title"), c.str("work_type"), c.str("status"), c.dbl("final_total"))
+        }
+        return out
+    }
+
     /** Lightweight dashboard projection: no per-header query of estimate items.
      * Full list/get/export methods retain their original semantics. */
     fun dashboardHeaders(): List<EstimateRecord> {
