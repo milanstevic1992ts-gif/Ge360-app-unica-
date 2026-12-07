@@ -24,6 +24,17 @@ import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.cantieri.JobsitesActivity
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
+import it.edilmilan.ge360.core.common.ui.GeType
+import it.edilmilan.ge360.core.common.ui.GeSpace
+import it.edilmilan.ge360.core.common.ui.GeTouch
+import it.edilmilan.ge360.core.common.ui.geSignatureText
+import it.edilmilan.ge360.core.common.ui.gePrimaryButton
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.geWorkRow
+import it.edilmilan.ge360.core.common.ui.geInput
+import it.edilmilan.ge360.core.common.ui.applyGe360Card
+import android.text.TextWatcher
+import android.text.Editable
 import it.edilmilan.ge360.preventivi.EstimateRecord
 import it.edilmilan.ge360.preventivi.EstimateRoom
 import it.edilmilan.ge360.preventivi.EstimateRoomStore
@@ -44,19 +55,26 @@ class FloorPlanEditorActivity : AppCompatActivity() {
     private lateinit var titleView: TextView
     private lateinit var statusView: TextView
     private lateinit var totalView: TextView
+    private var showCanvas = false
+    private lateinit var canvasButton: MaterialButton
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = FloorPlanStore(applicationContext)
         val id = intent.getStringExtra(EXTRA_PLAN_ID).orEmpty()
         plan = store.get(id) ?: run { finish(); return }
+        showCanvas = savedInstanceState?.getBoolean("survey_canvas") ?: false
         setContentView(buildUi())
-        refresh()
     }
 
     override fun onResume() {
         super.onResume()
         if (::store.isInitialized && ::plan.isInitialized && ::canvas.isInitialized) refresh()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("survey_canvas", showCanvas)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {
@@ -98,39 +116,29 @@ class FloorPlanEditorActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams(dp(54), dp(48)))
         })
 
+        root.addView(gePrimaryButton("+ Aggiungi ambiente") { roomDialog(null) },
+            LinearLayout.LayoutParams(-1, dp(GeTouch.COMFORTABLE)).apply { topMargin = dp(GeSpace.MD) })
+        totalView = geSignatureText("Superfici rilevate", GeType.H2, true).apply {
+            setPadding(0, dp(GeSpace.MD), 0, dp(GeSpace.SM))
+        }
+        root.addView(totalView)
+        roomRoot = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(roomRoot)
+        canvasButton = geSecondaryButton(if (showCanvas) "Nascondi planimetria" else "Mostra planimetria") {
+            showCanvas = !showCanvas
+            canvas.visibility = if (showCanvas) View.VISIBLE else View.GONE
+            canvasButton.text = if (showCanvas) "Nascondi planimetria" else "Mostra planimetria"
+        }
+        root.addView(canvasButton)
         canvas = FloorPlanCanvasView(this).apply {
+            visibility = if (showCanvas) View.VISIBLE else View.GONE
             onRoomMoved = { room -> store.saveRoom(room) }
         }
         root.addView(canvas, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(380)).apply { topMargin = dp(16) })
-        root.addView(TextView(this).apply {
-            text = "1. Aggiungi gli ambienti  ·  2. trascinali per comporre la pianta  ·  3. collega a preventivo o cantiere. Lo snap allinea automaticamente i muri vicini."
-            textSize = 11f
-            setTextColor(Ge360Brand.TextSecondary)
-            setPadding(dp(2), dp(7), dp(2), 0)
-        })
-
-        totalView = TextView(this).apply {
-            textSize = 14f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Ge360Brand.Text)
-            setPadding(0, dp(14), 0, dp(8))
-        }
-        root.addView(totalView)
-
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(MaterialButton(this@FloorPlanEditorActivity).apply {
-                text = "+ Ambiente"
-                setOnClickListener { roomDialog(null) }
-            }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(6) })
-            addView(MaterialButton(this@FloorPlanEditorActivity).apply {
-                text = "Cantiere / Preventivo"
-                setOnClickListener { linkMenu() }
-            }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(6) })
-        })
-
-        roomRoot = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(roomRoot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
+        root.addView(geSignatureText("Trascina gli ambienti nella pianta per posizionarli. Le misure si modificano nelle schede.", GeType.BODY_SM))
+        root.addView(geSecondaryButton("Cantiere / preventivo") { linkMenu() })
+        root.addView(gePrimaryButton("Seleziona superfici per preventivo") { openSurveyAction(FloorPlansActivity.ACTION_BIND) })
+        root.addView(geSecondaryButton("Rivedi quantità selezionate") { openSurveyAction(FloorPlansActivity.ACTION_REVIEW) })
         return ScrollView(this).apply { addView(root) }
     }
 
@@ -144,13 +152,14 @@ class FloorPlanEditorActivity : AppCompatActivity() {
         }
         statusView.text = if (links.isEmpty()) "Rilievo indipendente · non collegato" else "Collegato a ${links.joinToString(" + ")}"
         statusView.setTextColor(if (links.isEmpty()) Ge360Brand.Accent else Ge360Brand.Success)
-        totalView.text = "${rooms.size} ambienti · superficie rilevata ${fmt(rooms.sumOf { it.floorArea() })} m²"
+        val profiles = rooms.associate { it.ge360Id to store.walls(it.ge360Id) }
+        totalView.text = SmartSurveyMetrics.summary(rooms, profiles)
         canvas.rooms = rooms
-        canvas.wallProfiles = rooms.associate { it.ge360Id to store.walls(it.ge360Id) }
-        renderRooms(rooms)
+        canvas.wallProfiles = profiles
+        renderRooms(rooms, profiles)
     }
 
-    private fun renderRooms(rooms: List<FloorPlanRoom>) {
+    private fun renderRooms(rooms: List<FloorPlanRoom>, profiles: Map<String, List<FloorPlanWall>>) {
         roomRoot.removeAllViews()
         if (rooms.isEmpty()) {
             roomRoot.addView(TextView(this).apply {
@@ -162,40 +171,25 @@ class FloorPlanEditorActivity : AppCompatActivity() {
             return
         }
         rooms.forEach { room ->
-            val wallRows = if (room.mode == FloorPlanRoomModes.WALLS) store.walls(room.ge360Id) else emptyList()
+            val wallRows = profiles[room.ge360Id].orEmpty()
             val openings = wallRows.sumOf { FloorPlanWallOpenings.openings(it.note).size }
-            roomRoot.addView(MaterialCardView(this).apply {
-                radius = dp(14).toFloat()
-                cardElevation = 0f
-                strokeWidth = dp(1)
-                strokeColor = Ge360Brand.Border
-                setCardBackgroundColor(Ge360Brand.Surface)
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { roomActions(room) }
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
-                addView(LinearLayout(this@FloorPlanEditorActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(14), dp(14), dp(14), dp(14))
-                    addView(TextView(this@FloorPlanEditorActivity).apply {
-                        text = "${room.name} · ${room.roomType}"
-                        textSize = 15f
-                        setTypeface(typeface, Typeface.BOLD)
-                        setTextColor(Ge360Brand.Text)
-                    })
-                    addView(TextView(this@FloorPlanEditorActivity).apply {
-                        text = buildString {
-                            append(room.summary())
-                            if (wallRows.isNotEmpty()) append("\n").append(FloorPlanWallGeometry.description(wallRows))
-                            if (openings > 0) append(" · ").append(openings).append(if (openings == 1) " apertura" else " aperture")
-                        }
-                        textSize = 12f
-                        setTextColor(Ge360Brand.TextSecondary)
-                        setPadding(0, dp(4), 0, 0)
-                    })
-                })
-            })
+            val metrics = SmartSurveyMetrics.room(room, wallRows)
+            val detail = listOf(room.mode, if (room.height > 0) "H ${fmt(room.height)} m" else "Altezza da rilevare",
+                if (openings > 0) "$openings aperture" else "").filter { it.isNotBlank() }.joinToString(" · ")
+            val card = geWorkRow(room.name, detail, metrics, "⋮", "Opzioni ${room.name}") { roomActions(room) }
+            card.isClickable = true
+            card.isFocusable = true
+            card.setOnClickListener {
+                if (room.mode == FloorPlanRoomModes.WALLS) openWallEditor(room) else roomDialog(room)
+            }
+            roomRoot.addView(card)
         }
+    }
+
+    private fun openSurveyAction(action: String) {
+        startActivity(Intent(this, FloorPlansActivity::class.java)
+            .putExtra(FloorPlansActivity.EXTRA_CONTEXT_PLAN, plan.ge360Id)
+            .putExtra(FloorPlansActivity.EXTRA_CONTEXT_ACTION, action))
     }
 
     private fun roomActions(room: FloorPlanRoom) {
@@ -236,12 +230,10 @@ class FloorPlanEditorActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(4), dp(18), dp(8))
         }
-        fun number(hint: String, value: Double = 0.0) = EditText(this).apply {
-            this.hint = hint
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            if (value > 0.0) setText(fmt(value))
-        }
+        fun number(hint: String, value: Double = 0.0) = geInput(
+            hint = hint, inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL,
+            initial = if (value == 0.0) "" else value.toString().replace('.', ',')
+        ).apply { setSelectAllOnFocus(true) }
 
         val name = EditText(this).apply { hint = "Nome ambiente"; isSingleLine = true; setText(room.name) }
         val types = listOf("Bagno", "Cucina", "Stanza", "Camera", "Corridoio", "Balcone/Terrazzo", "Altro")
@@ -296,6 +288,37 @@ class FloorPlanEditorActivity : AppCompatActivity() {
         root.addView(sizeGroup)
         root.addView(lGroup)
         root.addView(manualGroup)
+        val preview = geSignatureText("Inserisci le misure", GeType.H3, true)
+        root.addView(MaterialCardView(this).apply {
+            applyGe360Card()
+            addView(preview.apply { setPadding(dp(12), dp(12), dp(12), dp(12)) })
+        })
+
+        fun draft(): FloorPlanRoom {
+            fun parse(field: EditText, label: String): Double =
+                SmartSurveyMetrics.number(field.text.toString()) ?: error("Misura non valida: $label")
+            val selected = mode.selectedItem.toString()
+            val h = parse(height, "altezza")
+            val l = if (selected == FloorPlanRoomModes.WALLS) room.length else parse(length, "lunghezza")
+            val w = if (selected == FloorPlanRoomModes.WALLS) room.width else parse(width, "larghezza")
+            val candidate = room.copy(name = name.text.toString().trim(), roomType = type.selectedItem.toString(),
+                mode = selected, length = l, width = w, height = h,
+                cutWidth = if (selected == FloorPlanRoomModes.L_SHAPE) parse(cutW, "rientro larghezza") else room.cutWidth,
+                cutHeight = if (selected == FloorPlanRoomModes.L_SHAPE) parse(cutH, "rientro profondità") else room.cutHeight,
+                manualFloor = if (selected == FloorPlanRoomModes.MANUAL) parse(floor, "pavimento") else room.manualFloor,
+                manualCeiling = if (selected == FloorPlanRoomModes.MANUAL) parse(ceiling, "soffitto") else room.manualCeiling,
+                manualWalls = if (selected == FloorPlanRoomModes.MANUAL) parse(walls, "pareti") else room.manualWalls,
+                manualPerimeter = if (selected == FloorPlanRoomModes.MANUAL) parse(perimeter, "perimetro") else room.manualPerimeter)
+            SmartSurveyMetrics.validate(candidate)
+            return candidate
+        }
+        fun redrawPreview() {
+            preview.text = runCatching {
+                val candidate = draft()
+                if (candidate.mode == FloorPlanRoomModes.WALLS) "Salva e completa il profilo delle pareti."
+                else "Anteprima dimensioni · senza detrazioni\n" + SmartSurveyMetrics.room(candidate, emptyList())
+            }.getOrElse { it.message ?: "Controlla le misure" }
+        }
 
         fun updateModeUi() {
             when (mode.selectedItem?.toString()) {
@@ -324,10 +347,18 @@ class FloorPlanEditorActivity : AppCompatActivity() {
                     manualGroup.visibility = View.GONE
                 }
             }
+            redrawPreview()
         }
         mode.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) = updateModeUi()
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+        listOf(height, length, width, cutW, cutH, floor, ceiling, walls, perimeter).forEach { field ->
+            field.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = redrawPreview()
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
         }
         updateModeUi()
 
@@ -344,35 +375,12 @@ class FloorPlanEditorActivity : AppCompatActivity() {
                     name.error = "Inserisci il nome"
                     return@setOnClickListener
                 }
-                fun p(e: EditText) = e.text.toString().trim().replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
-                val selectedMode = mode.selectedItem.toString()
-                val l = p(length)
-                val w = p(width)
-                val mf = p(floor)
-                if (selectedMode in listOf(FloorPlanRoomModes.RECTANGULAR, FloorPlanRoomModes.L_SHAPE) && (l <= 0.0 || w <= 0.0)) {
-                    Toast.makeText(this, "Inserisci lunghezza e larghezza", Toast.LENGTH_LONG).show()
+                val updated = runCatching { draft() }.getOrElse {
+                    Toast.makeText(this, it.message ?: "Controlla le misure", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
-                if (selectedMode == FloorPlanRoomModes.MANUAL && mf <= 0.0 && (l <= 0.0 || w <= 0.0)) {
-                    Toast.makeText(this, "Inserisci almeno i m² del pavimento oppure L × W", Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
-                room.name = cleanName
-                room.roomType = type.selectedItem.toString()
-                room.mode = selectedMode
-                room.length = l
-                room.width = w
-                room.height = p(height)
-                room.cutWidth = p(cutW)
-                room.cutHeight = p(cutH)
-                room.manualFloor = mf
-                room.manualCeiling = p(ceiling)
-                room.manualWalls = p(walls)
-                room.manualPerimeter = p(perimeter)
-                if (room.mode == FloorPlanRoomModes.L_SHAPE && (room.cutWidth <= 0.0 || room.cutHeight <= 0.0 || room.cutWidth >= room.length || room.cutHeight >= room.width)) {
-                    Toast.makeText(this, "Il rientro deve essere maggiore di zero e più piccolo dell'ingombro", Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
+                val room = updated
+                val selectedMode = room.mode
                 if (room.mode != FloorPlanRoomModes.WALLS || store.walls(room.ge360Id).isEmpty()) {
                     room.drawWidth = room.length.takeIf { it > 0.0 } ?: room.footprintWidth()
                     room.drawHeight = room.width.takeIf { it > 0.0 } ?: room.footprintHeight()
@@ -468,7 +476,8 @@ class FloorPlanEditorActivity : AppCompatActivity() {
                         refresh()
                     }
                     "Crea preventivo dagli ambienti" -> createEstimate()
-                    "Apri preventivi" -> startActivity(Intent(this, EstimatesActivity::class.java))
+                    "Apri preventivi" -> startActivity(Intent(this, EstimatesActivity::class.java)
+                        .putExtra(EstimatesActivity.EXTRA_ESTIMATE_ID, plan.estimateId))
                     "Apri cantieri" -> startActivity(Intent(this, JobsitesActivity::class.java))
                 }
             }
@@ -584,7 +593,8 @@ class FloorPlanEditorActivity : AppCompatActivity() {
             store.save(plan)
             refresh()
             Toast.makeText(this, "Creato preventivo ${estimate.number} con ${rooms.size} ambienti", Toast.LENGTH_LONG).show()
-            startActivity(Intent(this, EstimatesActivity::class.java))
+            startActivity(Intent(this, EstimatesActivity::class.java)
+                .putExtra(EstimatesActivity.EXTRA_ESTIMATE_ID, estimate.ge360Id))
         } finally {
             estimates.close()
             estimateRooms.close()
