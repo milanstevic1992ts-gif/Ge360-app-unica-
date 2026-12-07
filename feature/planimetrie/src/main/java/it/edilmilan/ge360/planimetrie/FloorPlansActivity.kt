@@ -9,6 +9,21 @@ import android.view.View
 import android.view.ViewGroup
 import android.text.InputType
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
+import it.edilmilan.ge360.core.common.ui.GeReadLoader
+import it.edilmilan.ge360.core.common.ui.GeType
+import it.edilmilan.ge360.core.common.ui.GeTouch
+import it.edilmilan.ge360.core.common.ui.geSignatureText
+import it.edilmilan.ge360.core.common.ui.gePrimaryButton
+import it.edilmilan.ge360.core.common.ui.geScreen
+import it.edilmilan.ge360.core.common.ui.geSearchInput
+import it.edilmilan.ge360.core.common.ui.geWorkRow
+import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
+import it.edilmilan.ge360.core.common.ui.applyGe360Card
+import android.widget.ListView
+import android.widget.BaseAdapter
+import android.widget.FrameLayout
+import android.text.TextWatcher
+import android.text.Editable
 import java.math.BigDecimal
 import it.edilmilan.ge360.preventivi.MeasuredEstimateDraftV1
 import it.edilmilan.ge360.preventivi.EstimateStatuses
@@ -37,14 +52,37 @@ class FloorPlansActivity : AppCompatActivity() {
     private lateinit var store: FloorPlanStore
     private lateinit var estimateStore: EstimateStore
     private lateinit var listRoot: LinearLayout
+    private lateinit var search: EditText
+    private lateinit var list: ListView
+    private lateinit var empty: TextView
+    private lateinit var count: TextView
+    private lateinit var archiveAdapter: BaseAdapter
+    private var archive: List<SurveyArchiveRow> = emptyList()
+    private var visible: List<SurveyArchiveRow> = emptyList()
+    private var archiveReady = false
+    private val loader = GeReadLoader<List<SurveyArchiveRow>>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = FloorPlanStore(applicationContext)
         estimateStore = EstimateStore(applicationContext)
         setContentView(buildUi())
-        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_CREATE_NEW, false)) {
-            listRoot.post { if (!isFinishing && !isDestroyed) newPlanDialog() }
+        search.setText(savedInstanceState?.getString("survey_query").orEmpty())
+        if (savedInstanceState == null) listRoot.post {
+            if (isFinishing || isDestroyed) return@post
+            if (intent.getBooleanExtra(EXTRA_CREATE_NEW, false)) newPlanDialog()
+            else {
+                val id = intent.getStringExtra(EXTRA_CONTEXT_PLAN).orEmpty()
+                if (id.isNotBlank()) {
+                    val plan = store.get(id)
+                    if (plan == null) Toast.makeText(this, "Rilievo non disponibile", Toast.LENGTH_LONG).show()
+                    else when (intent.getStringExtra(EXTRA_CONTEXT_ACTION)) {
+                        ACTION_BIND -> chooseWorkBinding(plan)
+                        ACTION_REVIEW -> openMeasuredReview(plan)
+                        else -> Unit
+                    }
+                }
+            }
         }
     }
 
@@ -53,148 +91,153 @@ class FloorPlansActivity : AppCompatActivity() {
         if (::listRoot.isInitialized) renderList()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("survey_query", search.text.toString())
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onStop() {
+        loader.cancel()
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        loader.cancel()
         store.close()
         estimateStore.close()
         super.onDestroy()
     }
 
-    private fun buildUi(): ScrollView {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(18), dp(18), dp(28))
+    private data class SurveyArchiveRow(val plan: FloorPlanRecord, val rooms: Int, val bindings: Int, val stale: Int)
+
+    private fun buildUi(): View {
+        listRoot = geScreen()
+        listRoot.addView(buildScreenHeaderWithSubtitle(
+            context = this, title = "Rilievi", subtitle = "Misura, controlla, collega.",
+            onBack = { finish() }))
+        search = geSearchInput("Cerca rilievo, cliente, tipo…").apply {
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = renderArchive()
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
         }
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(MaterialButton(this@FloorPlansActivity).apply {
-                text = "‹"
-                setOnClickListener { finish() }
-                minWidth = dp(48)
-            }, LinearLayout.LayoutParams(dp(54), dp(48)))
-            addView(LinearLayout(this@FloorPlansActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(TextView(this@FloorPlansActivity).apply {
-                    text = "Rilievi / Planimetrie"
-                    textSize = 24f
-                    setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(Ge360Brand.Text)
-                })
-                addView(TextView(this@FloorPlansActivity).apply {
-                    text = "Il rilievo nasce indipendente. Poi lo colleghi a preventivo o cantiere."
-                    textSize = 12f
-                    setTextColor(Ge360Brand.TextSecondary)
-                })
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
-        })
-
-        root.addView(MaterialButton(this).apply {
-            text = "+ Nuovo rilievo"
-            setOnClickListener { newPlanDialog() }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(18) })
-
-        listRoot = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(listRoot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
-        return ScrollView(this).apply { addView(root) }
+        listRoot.addView(search)
+        count = geSignatureText("Caricamento rilievi…", GeType.BODY_SM)
+        listRoot.addView(count)
+        archiveAdapter = object : BaseAdapter() {
+            override fun getCount() = visible.size
+            override fun getItem(position: Int) = visible[position]
+            override fun getItemId(position: Int) = visible[position].plan.id
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+                val row = getItem(position)
+                val plan = row.plan
+                val linked = when {
+                    plan.jobsiteId.isNotBlank() && plan.estimateId.isNotBlank() -> "Cantiere + preventivo"
+                    plan.jobsiteId.isNotBlank() -> "Cantiere collegato"
+                    plan.estimateId.isNotBlank() -> "Preventivo collegato"
+                    else -> "Indipendente"
+                }
+                val detail = listOf(plan.kind, plan.clientName, linked, "${row.rooms} ambienti",
+                    if (row.bindings > 0) "${row.bindings} selezioni" else "")
+                    .filter { it.isNotBlank() }.joinToString(" · ")
+                val status = when {
+                    row.stale > 0 -> "${row.stale} misure da rivedere"
+                    row.bindings > 0 -> "Selezioni geometriche invariate"
+                    else -> "Apri rilievo"
+                }
+                return geWorkRow(plan.title, detail, status, "⋮", "Opzioni ${plan.title}") {
+                    showPlanActions(plan.ge360Id)
+                }
+            }
+        }
+        empty = geSignatureText("Caricamento rilievi…", GeType.H3).apply { gravity = Gravity.CENTER }
+        list = ListView(this).apply {
+            adapter = archiveAdapter
+            divider = null
+            setOnItemClickListener { _, _, position, _ -> visible.getOrNull(position)?.let { openPlan(it.plan.ge360Id) } }
+            setOnItemLongClickListener { _, _, position, _ ->
+                visible.getOrNull(position)?.let { showPlanActions(it.plan.ge360Id) }
+                true
+            }
+        }
+        listRoot.addView(FrameLayout(this).apply {
+            addView(list, FrameLayout.LayoutParams(-1, -1))
+            addView(empty, FrameLayout.LayoutParams(-1, -1))
+            list.emptyView = empty
+        }, LinearLayout.LayoutParams(-1, 0, 1f))
+        listRoot.addView(gePrimaryButton("+ Nuovo rilievo") { newPlanDialog() },
+            LinearLayout.LayoutParams(-1, dp(GeTouch.COMFORTABLE)))
+        return listRoot
     }
 
     private fun renderList() {
-        listRoot.removeAllViews()
-        val plans = store.list()
-        if (plans.isEmpty()) {
-            listRoot.addView(TextView(this).apply {
-                text = "Nessun rilievo ancora. Puoi crearne uno anche prima di avere un cantiere."
-                textSize = 14f
-                setTextColor(Ge360Brand.TextSecondary)
-                setPadding(dp(4), dp(18), dp(4), dp(18))
-            })
-            return
+        archiveReady = false
+        count.text = "Aggiornamento rilievi…"
+        val app = applicationContext
+        loader.submit(work = {
+            FloorPlanStore(app).use { reader ->
+                reader.list().map { plan ->
+                    val rooms = reader.rooms(plan.ge360Id)
+                    val byId = rooms.associateBy { it.ge360Id }
+                    val bindings = reader.workBindings(plan.ge360Id)
+                    val wallCache = mutableMapOf<String, List<FloorPlanWall>>()
+                    val stale = bindings.count { binding ->
+                        val room = byId[binding.roomGe360Id]
+                        room == null || !PlanGeometryQuantitiesV2.matches(binding, room,
+                            wallCache.getOrPut(room.ge360Id) { reader.walls(room.ge360Id) })
+                    }
+                    SurveyArchiveRow(plan, rooms.size, bindings.size, stale)
+                }
+            }
+        }) { result ->
+            if (isFinishing || isDestroyed) return@submit
+            result.onSuccess {
+                archive = it
+                archiveReady = true
+                renderArchive()
+            }.onFailure {
+                archive = emptyList()
+                visible = emptyList()
+                archiveAdapter.notifyDataSetChanged()
+                empty.text = "Archivio non disponibile"
+                count.text = "Lettura non riuscita · tocca per riprovare"
+                count.setOnClickListener { renderList() }
+            }
         }
-        plans.forEach { plan -> listRoot.addView(planCard(plan)) }
     }
 
-    private fun planCard(plan: FloorPlanRecord): MaterialCardView {
-        val roomCount = store.rooms(plan.ge360Id).size
-        val linked = when {
-            plan.jobsiteId.isNotBlank() && plan.estimateId.isNotBlank() -> "Cantiere + preventivo collegati"
-            plan.jobsiteId.isNotBlank() -> "Cantiere collegato"
-            plan.estimateId.isNotBlank() -> "Preventivo collegato"
-            else -> "Non collegato"
+    private fun renderArchive() {
+        if (!archiveReady) return
+        val words = search.text.toString().lowercase(Locale.ROOT).trim().split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+        visible = archive.filter { row ->
+            val text = listOf(row.plan.title, row.plan.clientName, row.plan.kind)
+                .joinToString(" ").lowercase(Locale.ROOT)
+            words.all { it in text }
         }
-        return MaterialCardView(this).apply {
-            radius = dp(16).toFloat()
-            cardElevation = 0f
-            strokeWidth = dp(1)
-            strokeColor = Ge360Brand.Border
-            setCardBackgroundColor(Ge360Brand.Surface)
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { openPlan(plan.ge360Id) }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
-            addView(LinearLayout(this@FloorPlansActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(16), dp(16), dp(16), dp(16))
-                addView(TextView(this@FloorPlansActivity).apply {
-                    text = plan.title
-                    textSize = 17f
-                    setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(Ge360Brand.Text)
-                })
-                addView(TextView(this@FloorPlansActivity).apply {
-                    text = listOf(plan.kind, "$roomCount ambienti", linked).joinToString(" · ")
-                    textSize = 12f
-                    setTextColor(if (linked == "Non collegato") Ge360Brand.Accent else Ge360Brand.Success)
-                    setPadding(0, dp(5), 0, 0)
-                })
-                if (plan.clientName.isNotBlank()) addView(TextView(this@FloorPlansActivity).apply {
-                    text = "Cliente: ${plan.clientName}"
-                    textSize = 12f
-                    setTextColor(Ge360Brand.TextSecondary)
-                    setPadding(0, dp(4), 0, 0)
-                })
-                addView(TextView(this@FloorPlansActivity).apply {
-                    text = "Aggiornato ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.ITALY).format(Date(plan.updatedAt))}"
-                    textSize = 11f
-                    setTextColor(Ge360Brand.TextSecondary)
-                    setPadding(0, dp(4), 0, 0)
-                })
-                addView(MaterialButton(this@FloorPlansActivity).apply {
-                    text = "COLLEGA AMBIENTI / LAVORAZIONI"
-                    setOnClickListener { chooseWorkBinding(plan) }
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)))
-                val bindings = store.workBindings(plan.ge360Id)
-                if (bindings.isNotEmpty()) {
-                    addView(MaterialButton(this@FloorPlansActivity).apply {
-                        text = "RIVEDI QUANTITÀ → BOZZA PREVENTIVO"
-                        setOnClickListener { openMeasuredReview(plan) }
-                    }, LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
-                    ))
-                    addView(MaterialButton(this@FloorPlansActivity).apply {
-                        text = "NUOVA VARIANTE · CONFRONTA METRATURE"
-                        setOnClickListener { openMetricVariantProposal(plan) }
-                    }, LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
-                    ))
-                    val linkedRooms = store.rooms(plan.ge360Id).associateBy { it.ge360Id }
-                    val stale = bindings.count { binding ->
-                        linkedRooms[binding.roomGe360Id]?.let { room ->
-                            !PlanGeometryQuantitiesV2.matches(
-                                binding, room, store.walls(room.ge360Id)
-                            )
-                        } ?: true
-                    }
-                    addView(TextView(this@FloorPlansActivity).apply {
-                        text = "${bindings.size} selezioni · " +
-                            (if (stale > 0) "${stale} da rivedere dopo modifiche al rilievo" else
-                                "geometria stanza invariata rispetto alla selezione") +
-                            " · preventivi non modificati"
-                        textSize = 11f
-                        setTextColor(if (stale > 0) Ge360Brand.Accent else Ge360Brand.Success)
-                    })
+        count.text = "${visible.size} di ${archive.size} rilievi"
+        count.setOnClickListener(null)
+        empty.text = if (archive.isEmpty()) "Nessun rilievo. Crea il primo." else "Nessun risultato."
+        archiveAdapter.notifyDataSetChanged()
+    }
+
+    private fun showPlanActions(id: String) {
+        val plan = store.get(id) ?: run {
+            Toast.makeText(this, "Rilievo non disponibile", Toast.LENGTH_SHORT).show()
+            renderList()
+            return
+        }
+        AlertDialog.Builder(this).setTitle(plan.title)
+            .setItems(arrayOf("Apri ambienti e planimetria", "Collega ambienti / lavorazioni",
+                "Rivedi quantità → bozza preventivo", "Nuova variante · confronta metrature")) { _, index ->
+                when (index) {
+                    0 -> openPlan(id)
+                    1 -> chooseWorkBinding(plan)
+                    2 -> openMeasuredReview(plan)
+                    3 -> openMetricVariantProposal(plan)
                 }
-            })
-        }
+            }.setNegativeButton("Chiudi", null).show()
     }
 
     /**
@@ -563,7 +606,7 @@ class FloorPlansActivity : AppCompatActivity() {
     private fun chooseWorkBinding(plan: FloorPlanRecord) {
         val rooms = store.rooms(plan.ge360Id)
         val estimates = estimateStore.list().filter { it.ge360Id.isNotBlank() &&
-            it.status in setOf(EstimateStatuses.DRAFT, EstimateStatuses.REVIEW) }
+            it.status in setOf(EstimateStatuses.DRAFT, EstimateStatuses.REVIEW) && !estimateStore.isProtected(it) }
             .filter { plan.jobsiteId.isBlank() || it.jobsiteId.isBlank() ||
                 it.jobsiteId == plan.jobsiteId }
         val works = StandardWorkCatalog.search().filter { it.unit == "m²" }
@@ -589,23 +632,38 @@ class FloorPlansActivity : AppCompatActivity() {
         val estimateSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@FloorPlansActivity,
                 android.R.layout.simple_spinner_dropdown_item,
-                estimates.map { it.number.ifBlank { "Preventivo" } + " · " + it.title })
+                listOf("Scegli preventivo") + estimates.map { it.number.ifBlank { "Preventivo" } + " · " + it.title })
+            setSelection(estimates.indexOfFirst { it.ge360Id == plan.estimateId }.let { if (it >= 0) it + 1 else 0 })
         }
         val surfaceSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@FloorPlansActivity,
                 android.R.layout.simple_spinner_dropdown_item,
                 surfaces.map { it.second })
         }
-        val workSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(this@FloorPlansActivity,
+        var visibleWorks = works
+        val workSpinner = Spinner(this)
+        fun updateWorks() {
+            workSpinner.adapter = ArrayAdapter(this@FloorPlansActivity,
                 android.R.layout.simple_spinner_dropdown_item,
-                works.map { it.code + " · " + it.title })
+                listOf("Scegli lavorazione") + visibleWorks.map { it.code + " · " + it.title })
+        }
+        updateWorks()
+        val workSearch = geSearchInput("Cerca pittura, rasatura, piastrelle…").apply {
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    visibleWorks = StandardWorkCatalog.search(s.toString()).filter { it.unit == "m²" }
+                    updateWorks()
+                }
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
         }
         form.addView(TextView(this).apply { text = "PREVENTIVO ESISTENTE · NESSUN PREZZO MODIFICATO" })
         form.addView(estimateSpinner)
         form.addView(TextView(this).apply { text = "SUPERFICIE DA LAVORARE" })
         form.addView(surfaceSpinner)
         form.addView(TextView(this).apply { text = "LAVORAZIONE CATALOGO" })
+        form.addView(workSearch)
         form.addView(workSpinner)
 
         val roomHeader = TextView(this).apply {
@@ -621,13 +679,14 @@ class FloorPlansActivity : AppCompatActivity() {
             }
         }
         form.addView(roomHeader)
-        form.addView(MaterialButton(this).apply {
-            text = "SELEZIONA / DESELEZIONA TUTTE LE STANZE"
+        val roomSelectAll = MaterialButton(this).apply {
+            text = "Seleziona / deseleziona tutte le stanze"
             setOnClickListener {
                 val checkAll = selectedRooms.any { !it.second.isChecked }
                 selectedRooms.forEach { it.second.isChecked = checkAll }
             }
-        })
+        }
+        form.addView(roomSelectAll)
         form.addView(roomBox)
 
         val wallHeader = TextView(this).apply {
@@ -669,37 +728,46 @@ class FloorPlansActivity : AppCompatActivity() {
             textSize = 14f
             setPadding(0, dp(8), 0, dp(10))
         }
-        form.addView(MaterialButton(this).apply {
-            text = "CONTROLLA MISURE"
-            setOnClickListener {
-                runCatching {
-                    val area = surfaces[surfaceSpinner.selectedItemPosition].first
-                    val current = selectedMeasurements(area, selectedRooms, selectedWalls)
-                    val total = current.sumOf { it.second.quantityM2 }
-                    val deductions = current.sumOf { it.second.openingDeductionsM2 }
-                    preview.text = current.size.toString() + " superfici selezionate · " +
-                        String.format(Locale.ITALY, "%.2f", total) + " m²" +
-                        " · aperture detratte: " +
-                        String.format(Locale.ITALY, "%.2f", deductions) + " m²"
-                }.onFailure { preview.text = it.message ?: "Controllare geometria e aperture" }
+        var lastPreview: List<Pair<FloorPlanRoom, PlanGeometryQuantitiesV2.Measured>>? = null
+        fun redrawPreview() {
+            lastPreview = null
+            val area = surfaces.getOrNull(surfaceSpinner.selectedItemPosition)?.first ?: return
+            val single = area in listOf(PlanWorkBindingV1.SINGLE_WALL_GROSS, PlanWorkBindingV1.SINGLE_WALL_NET)
+            if (if (single) selectedWalls.none { it.third.isChecked } else selectedRooms.none { it.second.isChecked }) {
+                preview.text = "Seleziona le superfici da misurare."
+                return
             }
+            runCatching { selectedMeasurements(area, selectedRooms, selectedWalls) }
+                .onSuccess { current ->
+                    lastPreview = current
+                    preview.text = "${current.size} superfici · ${fmt(current.sumOf { it.second.quantityM2 })} m²" +
+                        "\nAperture detratte: ${fmt(current.sumOf { it.second.openingDeductionsM2 })} m²"
+                }.onFailure { preview.text = it.message ?: "Controllare geometria e aperture" }
+        }
+        form.addView(MaterialCardView(this).apply {
+            applyGe360Card()
+            addView(preview.apply { setPadding(dp(12), dp(12), dp(12), dp(12)) })
         })
-        form.addView(preview)
+        fun surfaceChanged(position: Int) {
+            val single = surfaces[position].first in listOf(
+                PlanWorkBindingV1.SINGLE_WALL_GROSS, PlanWorkBindingV1.SINGLE_WALL_NET
+            )
+            roomHeader.visibility = if (single) View.GONE else View.VISIBLE
+            roomSelectAll.visibility = if (single) View.GONE else View.VISIBLE
+            roomBox.visibility = if (single) View.GONE else View.VISIBLE
+            wallHeader.visibility = if (single) View.VISIBLE else View.GONE
+            wallSelectAll.visibility = if (single) View.VISIBLE else View.GONE
+            wallBox.visibility = if (single) View.VISIBLE else View.GONE
+            redrawPreview()
+        }
         surfaceSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?,
-                                        position: Int, id: Long) {
-                val single = surfaces[position].first in listOf(
-                    PlanWorkBindingV1.SINGLE_WALL_GROSS, PlanWorkBindingV1.SINGLE_WALL_NET
-                )
-                roomHeader.visibility = if (single) View.GONE else View.VISIBLE
-                roomBox.visibility = if (single) View.GONE else View.VISIBLE
-                wallHeader.visibility = if (single) View.VISIBLE else View.GONE
-                wallSelectAll.visibility = if (single) View.VISIBLE else View.GONE
-                wallBox.visibility = if (single) View.VISIBLE else View.GONE
-                preview.text = ""
-            }
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) =
+                surfaceChanged(position)
         }
+        selectedRooms.forEach { (_, box) -> box.setOnCheckedChangeListener { _, _ -> redrawPreview() } }
+        selectedWalls.forEach { (_, _, box) -> box.setOnCheckedChangeListener { _, _ -> redrawPreview() } }
+        surfaceChanged(0)
 
         val dialog = AlertDialog.Builder(this)
             .setTitle("Rilievo → lavorazioni selezionate")
@@ -710,14 +778,24 @@ class FloorPlansActivity : AppCompatActivity() {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 runCatching {
-                    val estimate = estimates[estimateSpinner.selectedItemPosition]
-                    require(plan.jobsiteId.isBlank() || estimate.jobsiteId.isBlank() ||
-                        plan.jobsiteId == estimate.jobsiteId) {
+                    val selected = estimates.getOrNull(estimateSpinner.selectedItemPosition - 1)
+                        ?: error("Scegli il preventivo")
+                    val estimate = estimateStore.getByGe360Id(selected.ge360Id)
+                        ?: error("Preventivo non disponibile")
+                    require(estimate.status in setOf(EstimateStatuses.DRAFT, EstimateStatuses.REVIEW) &&
+                        !estimateStore.isProtected(estimate)) { "Preventivo non modificabile" }
+                    val freshPlan = store.get(plan.ge360Id) ?: error("Rilievo non disponibile")
+                    require(freshPlan.jobsiteId.isBlank() || estimate.jobsiteId.isBlank() ||
+                        freshPlan.jobsiteId == estimate.jobsiteId) {
                         "Preventivo collegato a un cantiere diverso"
                     }
                     val area = surfaces[surfaceSpinner.selectedItemPosition].first
-                    val workCode = works[workSpinner.selectedItemPosition].code
+                    val workCode = visibleWorks.getOrNull(workSpinner.selectedItemPosition - 1)?.code
+                        ?: error("Scegli la lavorazione")
                     val measured = selectedMeasurements(area, selectedRooms, selectedWalls)
+                    require(lastPreview?.map { it.second } == measured.map { it.second }) {
+                        "Geometria modificata: controlla di nuovo le quantità"
+                    }
                     store.addWorkBindings(measured.map { (room, quantity) ->
                         PlanWorkBindingV1.fromMeasured(
                             room, estimate.ge360Id, workCode, quantity
@@ -730,6 +808,7 @@ class FloorPlansActivity : AppCompatActivity() {
                         "Selezioni salvate: preventivo e prezzi invariati",
                         Toast.LENGTH_LONG).show()
                 }.onFailure {
+                    redrawPreview()
                     Toast.makeText(this,
                         it.message ?: "Selezioni non salvate", Toast.LENGTH_LONG).show()
                 }
@@ -745,17 +824,23 @@ class FloorPlansActivity : AppCompatActivity() {
     ): List<Pair<FloorPlanRoom, PlanGeometryQuantitiesV2.Measured>> {
         val single = surface == PlanWorkBindingV1.SINGLE_WALL_GROSS ||
             surface == PlanWorkBindingV1.SINGLE_WALL_NET
+        val selected = (selectedRooms.map { it.first } + selectedWalls.map { it.first }).firstOrNull()
+            ?: error("Nessun ambiente")
+        val freshRooms = store.rooms(selected.floorPlanId).associateBy { it.ge360Id }
+        fun fresh(room: FloorPlanRoom) = freshRooms[room.ge360Id] ?: error("Ambiente rimosso: riapri la selezione")
         val roomWallRows = mutableMapOf<String, List<FloorPlanWall>>()
         fun walls(room: FloorPlanRoom) =
             roomWallRows.getOrPut(room.ge360Id) { store.walls(room.ge360Id) }
         val measurements = if (single) selectedWalls.filter { it.third.isChecked }
-            .map { (room, wall, _) ->
+            .map { (oldRoom, wall, _) ->
+                val room = fresh(oldRoom)
                 room to PlanGeometryQuantitiesV2.measure(
                     room, walls(room), surface, wall.ge360Id
                 )
             }
         else selectedRooms.filter { it.second.isChecked }
-            .map { (room, _) ->
+            .map { (oldRoom, _) ->
+                val room = fresh(oldRoom)
                 room to PlanGeometryQuantitiesV2.measure(room, walls(room), surface)
             }
         require(measurements.isNotEmpty()) {
@@ -808,5 +893,9 @@ class FloorPlansActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_CREATE_NEW = "create_new_floor_plan"
+        const val EXTRA_CONTEXT_PLAN = "survey_context_plan"
+        const val EXTRA_CONTEXT_ACTION = "survey_context_action"
+        const val ACTION_BIND = "bind"
+        const val ACTION_REVIEW = "review"
     }
 }

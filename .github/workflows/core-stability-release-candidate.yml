@@ -11,6 +11,7 @@ on:
       - 'feat/step-24-home-intelligence'
       - 'feat/step-25-smart-estimates'
       - 'feat/step-26-smart-jobsites'
+      - 'feat/step-27-smart-surveys'
   pull_request:
     branches:
       - 'fix/core-stability-19-automated-testing'
