@@ -94,7 +94,9 @@ must "servizi non critici ancora rimandati dopo la prima UI" 'root.postDelayed({
 # "Oggi" non deve leggere dati prima del primo frame: le letture stanno dentro
 # loadDay(), che gira in background. Se un AgendaStore comparisse sopra quella
 # funzione vorrebbe dire che e' tornato sul percorso di avvio.
-must "Oggi legge il giorno in background" 'geLoad' "$TODAY"
+must "Oggi legge il giorno in background" 'GeReadLoader<HomeSnapshot>' "$TODAY"
+must "Oggi differisce e limita il caricamento" 'loader.submit(delayMs = 180' "$TODAY"
+must "Oggi annulla letture obsolete" 'loader.cancel()' "$TODAY"
 first_store="$(grep -n 'AgendaStore(\|AgendaSourceProjection.read(' "$TODAY" | head -n1 | cut -d: -f1 || true)"
 load_day="$(grep -n 'private fun loadDay' "$TODAY" | head -n1 | cut -d: -f1 || true)"
 if [ -n "$first_store" ] && [ -n "$load_day" ] && [ "$first_store" -lt "$load_day" ]; then
