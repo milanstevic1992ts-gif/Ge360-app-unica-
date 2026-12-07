@@ -10,6 +10,7 @@ on:
       - 'feat/step-23-smart-navigation'
       - 'feat/step-24-home-intelligence'
       - 'feat/step-25-smart-estimates'
+      - 'feat/step-26-smart-jobsites'
   pull_request:
     branches:
       - 'fix/core-stability-19-automated-testing'

@@ -15,6 +15,19 @@ import com.google.android.material.card.MaterialCardView
 import it.edilmilan.ge360.clienti.ClientRecord
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.common.Ge360Contracts
+import it.edilmilan.ge360.core.common.ui.GeReadLoader
+import it.edilmilan.ge360.core.common.ui.GeType
+import it.edilmilan.ge360.core.common.ui.GeSpace
+import it.edilmilan.ge360.core.common.ui.GeTouch
+import it.edilmilan.ge360.core.common.ui.geSignatureText
+import it.edilmilan.ge360.core.common.ui.gePrimaryButton
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.geActionTile
+import it.edilmilan.ge360.core.common.ui.geResponsiveTiles
+import it.edilmilan.ge360.core.common.ui.geScreen
+import it.edilmilan.ge360.core.common.ui.geSearchInput
+import it.edilmilan.ge360.core.common.ui.geFilterRow
+import it.edilmilan.ge360.core.common.ui.geWorkRow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -22,7 +35,13 @@ import java.util.Locale
 class JobsitesActivity : AppCompatActivity() {
     private lateinit var store: JobsiteStore
     private lateinit var clients: ClientStore
-    private lateinit var listContainer: LinearLayout
+    private lateinit var list: ListView
+    private lateinit var empty: TextView
+    private lateinit var adapter: BaseAdapter
+    private var allRows: List<JobsiteRecord> = emptyList()
+    private var visibleRows: List<JobsiteRecord> = emptyList()
+    private val loader = GeReadLoader<List<JobsiteRecord>>()
+    private var ready = false
     private lateinit var searchInput: EditText
     private lateinit var countLabel: TextView
     private var activeStatus = "Tutti"
@@ -31,8 +50,11 @@ class JobsitesActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         store = JobsiteStore(this)
         clients = ClientStore(this)
+        activeStatus = savedInstanceState?.getString("job_filter")?.takeIf {
+            it == "Tutti" || it in JobsiteStore.STATUSES
+        } ?: "Tutti"
         setContentView(buildScreen())
-        loadJobsites()
+        searchInput.setText(savedInstanceState?.getString("job_query").orEmpty())
         if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_CREATE_NEW, false)) {
             editJobsite(null)
         }
@@ -40,185 +62,135 @@ class JobsitesActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::listContainer.isInitialized) loadJobsites()
+        if (::list.isInitialized) loadJobsites()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("job_filter", activeStatus)
+        outState.putString("job_query", searchInput.text.toString())
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onStop() {
+        loader.cancel()
+        super.onStop()
     }
 
     override fun onDestroy() {
+        loader.cancel()
         if (::store.isInitialized) store.close()
         if (::clients.isInitialized) clients.close()
         super.onDestroy()
     }
 
     private fun buildScreen(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16))
-        }
-
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        header.addView(Button(this).apply {
-            text = "‹"
-            setOnClickListener { finish() }
-        }, LinearLayout.LayoutParams(dp(54), dp(48)))
-        header.addView(TextView(this).apply {
-            text = "Cantieri"
-            textSize = 25f
-            setTypeface(typeface, Typeface.BOLD)
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(Button(this).apply {
-            text = "＋"
-            contentDescription = "Nuovo cantiere"
-            setOnClickListener { editJobsite(null) }
-        }, LinearLayout.LayoutParams(dp(54), dp(48)))
-        header.addView(Button(this).apply {
-            text = "⋮"
-            contentDescription = "Backup cantieri"
-            setOnClickListener { showDataMenu(this) }
-        }, LinearLayout.LayoutParams(dp(54), dp(48)))
-        root.addView(header)
-
-        root.addView(TextView(this).apply {
-            text = "Tocca un cantiere per aprire il Centro Cantiere · Fine cantiere lo archivia e lo toglie dall’operativo"
-            textSize = 13f
-            setPadding(0, dp(4), 0, dp(10))
-        })
-
-        searchInput = EditText(this).apply {
-            hint = "Cerca codice, cliente, indirizzo, lavoro…"
-            setSingleLine(true)
+        val root = geScreen()
+        root.addView(it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle(
+            context = this, title = "Cantieri", subtitle = "Apri il lavoro o cerca nell'archivio.",
+            onBack = { finish() }, trailingLabel = "Dati", onTrailingClick = {
+                showDataMenu(root.getChildAt(0))
+            }))
+        searchInput = geSearchInput("Cerca cliente, indirizzo, lavoro…").apply {
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = loadJobsites()
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = renderRows()
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
-        root.addView(searchInput, matchWrap())
-
-        val filterScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        val filterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf(
-            "Tutti",
-            JobsiteStore.STATUS_INSPECTION,
-            JobsiteStore.STATUS_ESTIMATE,
-            JobsiteStore.STATUS_SCHEDULED,
-            JobsiteStore.STATUS_ACTIVE,
-            JobsiteStore.STATUS_PAUSED,
-            JobsiteStore.STATUS_COMPLETED,
-            JobsiteStore.STATUS_ARCHIVED
-        ).forEach { status ->
-            filterRow.addView(Button(this).apply {
-                text = if (status == JobsiteStore.STATUS_ARCHIVED) "Archivio" else status
-                textSize = 12f
-                setOnClickListener {
-                    activeStatus = status
-                    loadJobsites()
-                }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(5) })
-        }
-        filterScroll.addView(filterRow)
-        root.addView(filterScroll, matchWrap())
-
-        countLabel = TextView(this).apply {
-            textSize = 13f
-            setPadding(0, dp(8), 0, dp(8))
-        }
+        root.addView(searchInput)
+        root.addView(geFilterRow(listOf("Tutti") + JobsiteStore.STATUSES, activeStatus) {
+            activeStatus = it
+            renderRows()
+        })
+        countLabel = geSignatureText("Caricamento cantieri…", GeType.BODY_SM)
         root.addView(countLabel)
-
-        val scroll = ScrollView(this)
-        listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(listContainer)
-        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        adapter = object : BaseAdapter() {
+            override fun getCount() = visibleRows.size
+            override fun getItem(position: Int) = visibleRows[position]
+            override fun getItemId(position: Int) = visibleRows[position].id
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup?): View {
+                val job = getItem(position)
+                val detail = listOf(job.code, job.clientName, job.address, job.workType)
+                    .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                return geWorkRow(job.displayTitle(), detail, job.status, "⋮",
+                    "Opzioni ${job.displayTitle()}") { showJobsiteActions(job) }
+            }
+        }
+        empty = geSignatureText("Caricamento cantieri…", GeType.H3).apply { gravity = Gravity.CENTER }
+        list = ListView(this).apply {
+            adapter = this@JobsitesActivity.adapter
+            divider = null
+            setOnItemClickListener { _, _, position, _ -> visibleRows.getOrNull(position)?.let(::openCenter) }
+            setOnItemLongClickListener { _, _, position, _ ->
+                visibleRows.getOrNull(position)?.let(::showJobsiteActions)
+                true
+            }
+        }
+        root.addView(FrameLayout(this).apply {
+            addView(list, FrameLayout.LayoutParams(-1, -1))
+            addView(empty, FrameLayout.LayoutParams(-1, -1))
+            list.emptyView = empty
+        }, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(gePrimaryButton("+ Nuovo cantiere") { editJobsite(null) },
+            LinearLayout.LayoutParams(-1, dp(GeTouch.COMFORTABLE)))
         return root
     }
 
     private fun loadJobsites() {
-        if (!::listContainer.isInitialized || !::searchInput.isInitialized) return
-        val query = searchInput.text?.toString().orEmpty()
-        val rows = if (activeStatus == "Tutti") {
-            store.list(query).filter { it.status != JobsiteStore.STATUS_ARCHIVED }
-        } else {
-            store.list(query, activeStatus)
+        if (!::list.isInitialized) return
+        ready = false
+        countLabel.text = "Aggiornamento cantieri…"
+        val app = applicationContext
+        loader.submit(work = { JobsiteStore(app).use { it.list() } }) { result ->
+            if (isFinishing || isDestroyed) return@submit
+            result.onSuccess {
+                allRows = it
+                ready = true
+                renderRows()
+            }.onFailure {
+                allRows = emptyList()
+                visibleRows = emptyList()
+                adapter.notifyDataSetChanged()
+                empty.text = "Archivio non disponibile"
+                countLabel.text = "Lettura non riuscita · tocca per riprovare"
+                countLabel.setOnClickListener { loadJobsites() }
+            }
         }
-        listContainer.removeAllViews()
-        val label = if (activeStatus == JobsiteStore.STATUS_ARCHIVED) "Archivio" else activeStatus
-        countLabel.text = "${rows.size} ${if (rows.size == 1) "cantiere" else "cantieri"} · $label"
-        if (rows.isEmpty()) {
-            listContainer.addView(TextView(this).apply {
-                text = if (activeStatus == JobsiteStore.STATUS_ARCHIVED) {
-                    "Archivio vuoto. I cantieri chiusi compariranno qui."
-                } else {
-                    "Nessun cantiere. Premi + per creare il primo."
-                }
-                textSize = 15f
-                gravity = Gravity.CENTER
-                setPadding(dp(20))
-            })
-            return
-        }
-        rows.forEach { listContainer.addView(jobsiteCard(it)) }
     }
 
-    private fun jobsiteCard(jobsite: JobsiteRecord): View {
-        val card = MaterialCardView(this).apply {
-            radius = dp(16).toFloat()
-            cardElevation = dp(1).toFloat()
-            setContentPadding(dp(16), dp(14), dp(16), dp(12))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { openCenter(jobsite) }
-            setOnLongClickListener {
-                showDetail(jobsite)
-                true
-            }
+    private fun renderRows() {
+        if (!ready) return
+        val words = searchInput.text.toString().lowercase(Locale.ROOT).trim()
+            .split(Regex("\\s+")).filter { it.isNotBlank() }
+        visibleRows = allRows.filter { job ->
+            val haystack = listOf(job.code, job.title, job.address, job.clientName, job.workType, job.notes)
+                .joinToString(" ").lowercase(Locale.ROOT)
+            val state = if (activeStatus == "Tutti") job.status != JobsiteStore.STATUS_ARCHIVED
+                else job.status == activeStatus
+            state && words.all { it in haystack }
         }
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(TextView(this).apply {
-            text = "${jobsite.code} · ${jobsite.status}"
-            textSize = 12f
-            setTypeface(typeface, Typeface.BOLD)
-        })
-        body.addView(TextView(this).apply {
-            text = jobsite.displayTitle()
-            textSize = 19f
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, dp(4), 0, 0)
-        })
-        body.addView(TextView(this).apply {
-            text = listOf(jobsite.clientName, jobsite.workType, jobsite.address)
-                .filter { it.isNotBlank() }.joinToString(" · ")
-            textSize = 13f
-            setPadding(0, dp(4), 0, 0)
-        })
-        if (jobsite.startDate.isNotBlank() || jobsite.targetEndDate.isNotBlank()) {
-            body.addView(TextView(this).apply {
-                text = "${jobsite.startDate.ifBlank { "—" }} → ${jobsite.targetEndDate.ifBlank { "—" }}"
-                textSize = 12f
-                setPadding(0, dp(6), 0, 0)
-            })
+        countLabel.text = "${visibleRows.size} cantieri · ${activeStatus}"
+        countLabel.setOnClickListener(null)
+        empty.text = if (activeStatus == JobsiteStore.STATUS_ARCHIVED) "Nessun cantiere archiviato per questo filtro."
+            else "Nessun risultato. Cambia filtro o crea un cantiere."
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun showJobsiteActions(jobsite: JobsiteRecord) {
+        val current = store.getByGe360Id(jobsite.ge360Id) ?: run {
+            Toast.makeText(this, "Cantiere non disponibile", Toast.LENGTH_SHORT).show()
+            loadJobsites()
+            return
         }
-
-        body.addView(TextView(this).apply {
-            text = "Apri Centro Cantiere  ›"
-            textSize = 12f
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, dp(9), 0, dp(5))
-        })
-
-        body.addView(Button(this).apply {
-            isAllCaps = false
-            text = if (jobsite.status == JobsiteStore.STATUS_ARCHIVED) "↩ Riapri cantiere" else "✓ Fine cantiere"
-            textSize = 12f
-            setOnClickListener {
-                if (jobsite.status == JobsiteStore.STATUS_ARCHIVED) reopenJobsite(jobsite)
-                else closeJobsite(jobsite)
-            }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)))
-
-        card.addView(body)
-        return card
+        val archived = current.status == JobsiteStore.STATUS_ARCHIVED
+        AlertDialog.Builder(this).setTitle(current.displayTitle())
+            .setItems(arrayOf("Scheda e modifica", "Cambia stato", if (archived) "Riapri cantiere" else "Fine cantiere / archivia")) { _, index ->
+                when (index) {
+                    0 -> showDetail(current)
+                    1 -> chooseStatus(current)
+                    2 -> if (archived) reopenJobsite(current) else closeJobsite(current)
+                }
+            }.setNegativeButton("Chiudi", null).show()
     }
 
     private fun closeJobsite(jobsite: JobsiteRecord) {
@@ -354,7 +326,7 @@ class JobsitesActivity : AppCompatActivity() {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val chosenClient = clientOptions[clientSpinner.selectedItemPosition]
-                val record = existing ?: JobsiteRecord()
+                val record = existing?.copy() ?: JobsiteRecord()
                 record.clientId = chosenClient?.id ?: 0
                 record.clientGe360Id = chosenClient?.ge360Id.orEmpty()
                 record.clientName = chosenClient?.fullName().orEmpty()
