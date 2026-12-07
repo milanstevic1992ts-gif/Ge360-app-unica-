@@ -7,7 +7,6 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -34,7 +33,16 @@ import it.edilmilan.ge360.core.common.ui.applyGe360Title
 import it.edilmilan.ge360.core.common.ui.brandRounded
 import it.edilmilan.ge360.core.common.ui.dp
 import it.edilmilan.ge360.core.common.ui.ge360Eyebrow
-import it.edilmilan.ge360.core.common.ui.geLoad
+import it.edilmilan.ge360.core.common.ui.GeReadLoader
+import it.edilmilan.ge360.core.common.ui.gePrimaryButton
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.geSignatureText
+import it.edilmilan.ge360.core.common.Ge360Contracts
+import it.edilmilan.ge360.cantieri.JobsiteRecord
+import it.edilmilan.ge360.cantieri.JobsiteStore
+import it.edilmilan.ge360.cantieri.JobsitesActivity
+import it.edilmilan.ge360.giornata.DailyStore
+import it.edilmilan.ge360.giornata.WorkSession
 import it.edilmilan.ge360.galleria.GalleryActivity
 import it.edilmilan.ge360.giornata.DailyWorkActivity
 import it.edilmilan.ge360.jarvis.ProactiveAlertsActivity
@@ -53,10 +61,9 @@ import java.util.Locale
  * registrare le ore o scattare una foto servivano tre o quattro tocchi dentro
  * "Altro".
  *
- * Qui il lavoro quotidiano non e' piu' un posto in cui entrare ma un'azione:
- * ore, foto, spesa e scansione sono quattro bersagli grandi, un tocco ciascuno.
- * Cantieri, Preventivi e Rilievi non ci sono di proposito: stanno nella barra,
- * a un tocco, e ripeterli qui era rumore.
+ * Qui il lavoro quotidiano e' un'azione: ore e timer nella scheda operativa,
+ * creazione diretta di preventivi e rilievi, foto, spese e scansioni. La barra
+ * principale apre gli archivi, mentre le azioni rapide aprono la creazione.
  *
  * **Vincolo di avvio.** Come la vecchia `SafeHomeFragment`, niente su questa
  * schermata apre SQLite prima del primo frame: titolo, azioni e collegamenti si
@@ -70,8 +77,19 @@ import java.util.Locale
 class TodayFragment : Fragment() {
 
     private lateinit var dayTitle: TextView
-    private lateinit var dayBody: TextView
-    private var dayAction: (() -> Unit)? = null
+    private lateinit var dayBody: LinearLayout
+    private lateinit var dayWarning: TextView
+    private lateinit var workBody: LinearLayout
+    private lateinit var workTitle: TextView
+    private lateinit var workDetail: TextView
+    private val loader = GeReadLoader<HomeSnapshot>()
+
+    private data class HomeSnapshot(
+        val plan: AgendaDaySnapshot,
+        val warnings: List<String>,
+        val jobs: List<JobsiteRecord>?,
+        val timers: List<WorkSession>?
+    )
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -92,7 +110,8 @@ class TodayFragment : Fragment() {
 
         body.addView(buildHeader(context))
         body.addView(buildDayCard(context))
-        body.addView(context.ge360Eyebrow("Azioni di oggi").apply {
+        body.addView(buildWorkCard(context))
+        body.addView(context.ge360Eyebrow("Azioni rapide").apply {
             setPadding(
                 context.dp(GeSpace.XS),
                 context.dp(GeSpace.XL),
@@ -101,7 +120,8 @@ class TodayFragment : Fragment() {
             )
         })
         body.addView(buildActions(context))
-        body.addView(context.ge360Eyebrow("Apri").apply {
+        body.addView(buildJarvisCard(context))
+        body.addView(context.ge360Eyebrow("Organizzazione").apply {
             setPadding(
                 context.dp(GeSpace.XS),
                 context.dp(GeSpace.XL),
@@ -124,6 +144,16 @@ class TodayFragment : Fragment() {
         loadDay()
     }
 
+    override fun onStop() {
+        loader.cancel()
+        super.onStop()
+    }
+
+    override fun onDestroyView() {
+        loader.cancel()
+        super.onDestroyView()
+    }
+
     // -----------------------------------------------------------------------
     // Testata
     // -----------------------------------------------------------------------
@@ -135,7 +165,7 @@ class TodayFragment : Fragment() {
                 .replaceFirstChar { it.uppercase() }
         }.getOrDefault(today.toString())
 
-        return context.geCompactHeader("Oggi", formatted, "Quadro completo") {
+        return context.geCompactHeader("Oggi", formatted, "Riepilogo") {
             (activity as? MainActivity)?.openFullDashboard()
         }
     }
@@ -144,123 +174,187 @@ class TodayFragment : Fragment() {
     // Piano del giorno
     // -----------------------------------------------------------------------
 
-    private fun buildDayCard(context: Context): View {
-        dayTitle = TextView(context).apply {
-            text = "Piano del giorno"
-            applyGe360Title(GeType.H2)
-        }
-        dayBody = TextView(context).apply {
-            text = "Lettura in corso…"
-            applyGe360Subtitle(GeType.BODY_SM)
-            setPadding(0, context.dp(GeSpace.SM), 0, 0)
-        }
-
-        return MaterialCardView(context).apply {
+    private fun card(context: Context, content: LinearLayout.() -> Unit): MaterialCardView =
+        MaterialCardView(context).apply {
             applyGe360Card()
-            isClickable = true
-            isFocusable = true
-            setOnClickListener {
-                dayAction?.invoke()
-                    ?: startActivity(Intent(context, OperationalDayActivity::class.java))
-            }
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(
-                    context.dp(GeSpace.LG),
-                    context.dp(GeSpace.LG),
-                    context.dp(GeSpace.LG),
-                    context.dp(GeSpace.LG)
-                )
-                addView(dayTitle)
-                addView(dayBody)
+                setPadding(context.dp(GeSpace.MD), context.dp(GeSpace.MD),
+                    context.dp(GeSpace.MD), context.dp(GeSpace.MD))
+                content()
             })
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = context.dp(GeSpace.LG) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(GeSpace.MD) }
         }
+
+    private fun buildDayCard(context: Context): View = card(context) {
+        addView(context.ge360Eyebrow("Priorità"))
+        dayTitle = context.geSignatureText("Piano del giorno", GeType.H2, true)
+        addView(dayTitle)
+        dayWarning = context.geSignatureText("", GeType.BODY_SM).apply {
+            setTextColor(Ge360Brand.Warning)
+            visibility = View.GONE
+        }
+        addView(dayWarning)
+        dayBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        dayBody.addView(context.geSignatureText("Lettura in corso…", GeType.BODY_SM))
+        addView(dayBody)
+        addView(context.geSecondaryButton("Apri giornata") {
+            startActivity(Intent(context, OperationalDayActivity::class.java))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(GeSpace.SM) })
+    }
+
+    private fun buildWorkCard(context: Context): View = card(context) {
+        addView(context.ge360Eyebrow("Lavoro in corso"))
+        workTitle = context.geSignatureText("Cantieri e squadra", GeType.H2, true)
+        addView(workTitle)
+        workDetail = context.geSignatureText("Lettura in corso…", GeType.BODY_SM)
+        addView(workDetail)
+        workBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        addView(workBody)
+        addView(context.gePrimaryButton("Ore e timer") {
+            startActivity(Intent(context, DailyWorkActivity::class.java))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(GeSpace.SM) })
     }
 
     /**
-     * Legge il piano del giorno in background.
-     *
-     * Le due fonti sono protette separatamente: se l'agenda e' leggibile ma la
-     * proiezione delle scadenze no, la carta mostra comunque gli impegni che si
-     * riescono a leggere.
+     * Independent read-only sources. The bounded loader prevents overlapping work,
+     * discards stale callbacks and runs only after a short startup delay.
+     * A failed source is not equivalent to an empty source.
      */
     private fun loadDay() {
-        val host = activity ?: return
-        val appContext = host.applicationContext
-
-        host.geLoad({
-            val entries = runCatching { AgendaStore(appContext).list() }.getOrDefault(emptyList())
-            val external = runCatching { AgendaSourceProjection.read(appContext).deadlines }
-                .getOrDefault(emptyList())
-            val partial = entries.isEmpty() && external.isEmpty()
-            AgendaDayPlan.build(entries, external) to partial
+        val app = activity?.applicationContext ?: return
+        loader.submit(delayMs = 180, work = {
+            val warnings = mutableListOf<String>()
+            val entries = runCatching { AgendaStore(app).list() }
+                .onFailure { warnings += "Agenda non disponibile" }.getOrDefault(emptyList())
+            val external = runCatching { AgendaSourceProjection.read(app) }
+                .onFailure { warnings += "Scadenze collegate non disponibili" }.getOrNull()
+            warnings += external?.warnings.orEmpty()
+            val plan = AgendaDayPlan.build(entries, external?.deadlines.orEmpty())
+            val jobs = runCatching {
+                val store = JobsiteStore(app)
+                try { store.list(status = JobsiteStore.STATUS_ACTIVE) }
+                finally { store.close() }
+            }.getOrNull()
+            val timers = runCatching {
+                val store = DailyStore(app)
+                try {
+                    buildList {
+                        store.runningSession()?.let { add(it) }
+                        addAll(store.runningPersonnelSessions())
+                    }.distinctBy { it.ge360Id.ifBlank { "local:${it.id}" } }
+                } finally { store.close() }
+            }.getOrNull()
+            HomeSnapshot(plan, warnings.distinct(), jobs, timers)
         }) { outcome ->
-            if (!isAdded || view == null) return@geLoad
-            outcome
-                .onSuccess { (snapshot, empty) -> renderDay(snapshot, empty) }
-                .onFailure { renderDayUnavailable() }
+            if (!isAdded || view == null) return@submit
+            outcome.onSuccess { snapshot ->
+                renderDay(snapshot.plan, snapshot.warnings)
+                renderWork(snapshot.jobs, snapshot.timers)
+            }.onFailure {
+                renderDayUnavailable()
+                renderWork(null, null)
+            }
         }
     }
 
-    private fun renderDay(snapshot: AgendaDaySnapshot, empty: Boolean) {
-        val overdue = snapshot.overdue.size
-        val today = snapshot.today.size
-
-        dayTitle.text = when {
-            overdue > 0 -> "$overdue in arretrato"
-            today > 0 -> "$today ${if (today == 1) "cosa" else "cose"} da fare oggi"
-            empty -> "Giornata libera"
-            else -> "Niente in scadenza oggi"
-        }
-        dayTitle.setTextColor(
-            if (overdue > 0) Ge360Brand.Danger else Ge360Brand.ForestDark
-        )
-
-        val lines = (snapshot.overdue + snapshot.today).take(3).map { item ->
-            "· ${item.title}" + if (item.description.isBlank()) "" else " — ${item.description}"
-        }
-        val rest = (overdue + today - lines.size).coerceAtLeast(0)
-        val week = snapshot.upcoming.size
-
-        dayBody.text = buildString {
-            if (lines.isEmpty()) {
-                append(
-                    if (week > 0) {
-                        "Nessuna scadenza per oggi. $week questa settimana."
-                    } else {
-                        "Nessuna scadenza registrata. Tocca per aprire la giornata operativa."
-                    }
-                )
-            } else {
-                append(lines.joinToString("\n"))
-                if (rest > 0) append("\n+ altre $rest")
-                if (week > 0) append("\n$week questa settimana")
+    private fun renderDay(snapshot: AgendaDaySnapshot, warnings: List<String>) {
+        val context = requireContext()
+        val priority = HomeIntelligence.priority(snapshot, warnings.isNotEmpty())
+        dayTitle.text = priority.title
+        dayTitle.setTextColor(if (snapshot.overdue.isNotEmpty()) Ge360Brand.Danger else Ge360Brand.Text)
+        dayWarning.text = if (warnings.isEmpty()) "" else "Dati parziali · " + warnings.joinToString(" · ")
+        dayWarning.visibility = if (warnings.isEmpty()) View.GONE else View.VISIBLE
+        dayBody.removeAllViews()
+        if (priority.items.isEmpty()) {
+            dayBody.addView(context.geSignatureText(priority.detail, GeType.BODY_SM))
+        } else {
+            priority.items.forEach { item ->
+                val label = when {
+                    item in snapshot.overdue -> "In arretrato"
+                    item in snapshot.today -> "Oggi"
+                    else -> "Promemoria senza data"
+                }
+                dayBody.addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(0, context.dp(GeSpace.SM), 0, 0)
+                    addView(context.geSignatureText(item.title, GeType.H3, true))
+                    addView(context.geSignatureText(label + if (item.description.isBlank()) "" else " · " + item.description,
+                        GeType.BODY_SM).apply {
+                        if (item in snapshot.overdue) setTextColor(Ge360Brand.Danger)
+                    })
+                })
             }
+            if (priority.detail.isNotBlank()) dayBody.addView(context.geSignatureText(priority.detail, GeType.BODY_SM).apply {
+                setPadding(0, context.dp(GeSpace.SM), 0, 0)
+            })
         }
-
-        dayAction = {
-            startActivity(Intent(requireContext(), OperationalDayActivity::class.java))
-        }
+        if (warnings.isNotEmpty()) dayBody.addView(context.geSecondaryButton("Riprova lettura") { loadDay() })
     }
 
     private fun renderDayUnavailable() {
+        val context = requireContext()
         dayTitle.text = "Piano del giorno non disponibile"
-        dayTitle.setTextColor(Ge360Brand.ForestDark)
-        dayBody.text = "Non riesco a leggere agenda e scadenze. Il resto dell'app funziona: tocca per riprovare dalla giornata operativa."
-        dayAction = { loadDay() }
+        dayTitle.setTextColor(Ge360Brand.Text)
+        dayWarning.text = "Impossibile verificare gli impegni."
+        dayWarning.visibility = View.VISIBLE
+        dayBody.removeAllViews()
+        dayBody.addView(context.geSecondaryButton("Riprova") { loadDay() })
+    }
+
+    private fun renderWork(jobs: List<JobsiteRecord>?, timers: List<WorkSession>?) {
+        val context = requireContext()
+        val summary = HomeIntelligence.work(jobs, timers)
+        workTitle.text = summary.title
+        workDetail.text = summary.detail
+        workBody.removeAllViews()
+        summary.jobs.forEach { job ->
+            workBody.addView(context.geSecondaryButton(job.displayTitle().ifBlank { "Apri cantiere" }) {
+                openJobsite(job)
+            }.apply { minimumHeight = context.dp(GeTouch.MINIMUM) })
+        }
+        if ((jobs?.size ?: 0) > summary.jobs.size) {
+            workBody.addView(context.geSecondaryButton("Tutti i cantieri attivi") {
+                startActivity(Intent(context, JobsitesActivity::class.java))
+            })
+        }
+        if (jobs == null || timers == null) workBody.addView(context.geSecondaryButton("Riprova lettura") { loadDay() })
+    }
+
+    private fun openJobsite(job: JobsiteRecord) {
+        val context = requireContext()
+        val intent = Intent(Ge360Contracts.ACTION_OPEN_JOBSITE).apply {
+            setPackage(context.packageName)
+            putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, job.ge360Id)
+            putExtra(Ge360Contracts.EXTRA_JOBSITE_LOCAL_ID, job.id)
+            putExtra(Ge360Contracts.EXTRA_JOBSITE_CODE, job.code)
+        }
+        if (intent.resolveActivity(context.packageManager) != null) startActivity(intent)
+        else startActivity(Intent(context, JobsitesActivity::class.java))
+    }
+
+    private fun buildJarvisCard(context: Context): View = card(context) {
+        addView(context.ge360Eyebrow("Assistente"))
+        addView(context.geSignatureText("Jarvis", GeType.H2, true))
+        addView(context.geSignatureText("Apri l'assistente per una domanda o un'azione.", GeType.BODY_SM))
+        addView(context.geSecondaryButton("Apri Jarvis") {
+            startActivity(Intent(context, JarvisActivity::class.java))
+        })
     }
 
     // -----------------------------------------------------------------------
-    // Le quattro azioni quotidiane
+    // Azioni quotidiane, creazione diretta
     // -----------------------------------------------------------------------
 
     private fun buildActions(context: Context): View = context.geResponsiveTiles(listOf(
-        context.geActionTile("Ore", "Rapportino di oggi", R.drawable.ic_today_hours) {
-            startActivity(Intent(context, DailyWorkActivity::class.java))
+        context.geActionTile("Preventivo", "Crea una bozza", R.drawable.ic_nav_estimates) {
+            startActivity(SmartNavigation.intent(context, SmartNavigation.Route.NEW_ESTIMATE))
+        },
+        context.geActionTile("Rilievo", "Inizia a misurare", R.drawable.ic_nav_floorplans) {
+            startActivity(SmartNavigation.intent(context, SmartNavigation.Route.NEW_FLOOR_PLAN))
         },
         context.geActionTile("Foto", "Galleria cantieri", R.drawable.ic_today_photo) {
             startActivity(Intent(context, GalleryActivity::class.java))
@@ -293,8 +387,6 @@ class TodayFragment : Fragment() {
                 )
             }
 
-            add("Jarvis", "Parla con il tuo assistente", JarvisActivity::class.java)
-            add("La mia giornata", "Urgenze, impegni e attività", OperationalDayActivity::class.java)
             add("Agenda", "Oggi, settimana e mese", AgendaActivity::class.java)
             add("Settimana cantieri", "Squadra, sopralluoghi, materiali", WeeklySitePlannerActivity::class.java)
             add("Avvisi Jarvis", "Scadenze, materiali, anomalie costi", ProactiveAlertsActivity::class.java)
