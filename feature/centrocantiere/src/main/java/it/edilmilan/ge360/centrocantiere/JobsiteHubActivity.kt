@@ -20,6 +20,7 @@ import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteProgressActivity
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.core.common.Ge360Contracts
+import it.edilmilan.ge360.core.common.JarvisContextLink
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.applyGe360Card
 import it.edilmilan.ge360.core.common.ui.brandRounded
@@ -136,6 +137,9 @@ class JobsiteHubActivity : AppCompatActivity() {
             ActionSpec("📸", "Foto", "Prima, durante e dopo") { openContext(GalleryActivity::class.java) }
         ))
 
+        body.addView(geSecondaryButton("Chiedi a Jarvis") {
+            JarvisContextLink.open(this, JarvisContextLink.Kind.JOBSITE, jobsite.ge360Id)
+        })
         body.addView(sectionTitle("CONTROLLO OPERATIVO", "Priorità dai dati registrati."))
         controlContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(controlContainer)

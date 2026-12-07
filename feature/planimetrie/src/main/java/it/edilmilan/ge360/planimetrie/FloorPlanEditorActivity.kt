@@ -24,6 +24,7 @@ import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.cantieri.JobsitesActivity
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
+import it.edilmilan.ge360.core.common.JarvisContextLink
 import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.GeSpace
 import it.edilmilan.ge360.core.common.ui.GeTouch
@@ -122,6 +123,9 @@ class FloorPlanEditorActivity : AppCompatActivity() {
             setPadding(0, dp(GeSpace.MD), 0, dp(GeSpace.SM))
         }
         root.addView(totalView)
+        root.addView(geSecondaryButton("Chiedi a Jarvis") {
+            JarvisContextLink.open(this, JarvisContextLink.Kind.SURVEY, plan.ge360Id)
+        })
         roomRoot = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(roomRoot)
         canvasButton = geSecondaryButton(if (showCanvas) "Nascondi planimetria" else "Mostra planimetria") {

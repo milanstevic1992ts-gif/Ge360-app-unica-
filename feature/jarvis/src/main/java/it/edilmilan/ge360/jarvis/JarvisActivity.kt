@@ -22,6 +22,12 @@ import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import it.edilmilan.ge360.cantieri.JobsiteStore
+import it.edilmilan.ge360.core.common.JarvisContextLink
+import it.edilmilan.ge360.core.common.ui.GeReadLoader
+import it.edilmilan.ge360.core.common.ui.GeType
+import it.edilmilan.ge360.core.common.ui.geSignatureText
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.applyGe360Card
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.bridge.BridgeService
 import it.edilmilan.ge360.core.bridge.BridgeServiceConfig
@@ -60,6 +66,14 @@ class JarvisActivity : AppCompatActivity() {
     private var lastConfig: BridgeServiceConfig? = null
     private var lastSession = ""
     private var healthBusy = false
+    private var contextRequested = false
+    private var contextRef: JarvisContextLink.Ref? = null
+    private var contextFacts: JarvisContextFacts? = null
+    private var contextSession = UUID.randomUUID().toString()
+    private val contextLoader = GeReadLoader<JarvisContextFacts>()
+    private lateinit var shareContext: CheckBox
+    private lateinit var contextPreview: TextView
+    private lateinit var connectionCard: MaterialCardView
     private var uncertainExecution: Boolean
         get() = prefs.getBoolean("execution_unconfirmed_v1",false)
         set(value) {
@@ -91,8 +105,71 @@ class JarvisActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         settings = SecureBridgeSettings(this)
+        contextRequested = intent.hasExtra(JarvisContextLink.EXTRA_KIND) || intent.hasExtra(JarvisContextLink.EXTRA_UUID)
+        contextRef = JarvisContextLink.parse(intent.getStringExtra(JarvisContextLink.EXTRA_KIND),
+            intent.getStringExtra(JarvisContextLink.EXTRA_UUID))
         setContentView(buildScreen())
         loadConfig()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (contextRequested && contextFacts == null) refreshContext()
+    }
+
+    override fun onStop() {
+        contextLoader.cancel()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        contextLoader.cancel()
+        consent.invalidate()
+        super.onDestroy()
+    }
+
+    private fun refreshContext() {
+        if (!::contextPreview.isInitialized) return
+        contextFacts = null
+        shareContext.isChecked = false
+        shareContext.isEnabled = false
+        val ref = contextRef
+        if (ref == null) {
+            contextPreview.text = "Riferimento non valido. Riapri la scheda originale."
+            return
+        }
+        contextPreview.text = "Lettura del record salvato…"
+        val app = applicationContext
+        contextLoader.submit(work = { JarvisContextReader.read(app, ref) }) { result ->
+            if (isFinishing || isDestroyed) return@submit
+            result.onSuccess {
+                contextFacts = it
+                contextPreview.text = it.text()
+                shareContext.isEnabled = true
+            }.onFailure {
+                contextPreview.text = "Dati non disponibili. Nessun contesto verrà inviato."
+            }
+        }
+    }
+
+    private fun contextPanel(): View = card().apply {
+        addView(LinearLayout(this@JarvisActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            addView(title("Contesto · " + (contextRef?.kind?.label ?: "non valido")))
+            addView(geSignatureText("Solo dati salvati; le modifiche in corso non sono incluse.", GeType.BODY_SM))
+            contextPreview = geSignatureText("Lettura in corso…", GeType.BODY)
+            addView(contextPreview)
+            shareContext = CheckBox(this@JarvisActivity).apply {
+                text = "Allega questi dati alla prossima domanda (invio al backend)"
+                isChecked = false
+                isEnabled = false
+                isSaveEnabled = false
+            }
+            addView(shareContext)
+            addView(geSignatureText("Senza spunta viene inviata solo la domanda. Il backend può conservare il testo ricevuto. Per allegare dati serve HTTPS. Nessuna azione contestuale è eseguibile.", GeType.BODY_SM))
+            addView(geSecondaryButton("Aggiorna dati") { refreshContext() })
+        })
     }
 
     private fun buildScreen(): View {
@@ -105,11 +182,12 @@ class JarvisActivity : AppCompatActivity() {
             addView(LinearLayout(this@JarvisActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(TextView(this@JarvisActivity).apply { text = "Jarvis / IA"; textSize = 24f; setTypeface(typeface, Typeface.BOLD) })
-                addView(TextView(this@JarvisActivity).apply { text = "Analizza → proponi → conferma → esegui"; textSize = 13f })
+                addView(TextView(this@JarvisActivity).apply { text = if (contextRequested) "Analisi contestuale · sola lettura" else "Analizza → proponi → conferma → esegui"; textSize = 13f })
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         })
 
-        root.addView(card().apply {
+        connectionCard = card().apply {
+            visibility = View.GONE
             addView(LinearLayout(this@JarvisActivity).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12))
                 addView(title("Connessione Jarvis"))
@@ -135,27 +213,37 @@ class JarvisActivity : AppCompatActivity() {
                     textSize = 11f; setPadding(0, dp(8), 0, 0)
                 })
             })
-        })
+        }
 
         status = TextView(this).apply { textSize = 13f; setPadding(dp(2), dp(8), dp(2), dp(6)) }
         root.addView(status)
+        if (contextRequested) root.addView(contextPanel())
         includeContext = CheckBox(this).apply {
             text = "Mostra aggregati GE360 locali accanto alla risposta (non inviati)"
             isChecked = false
         }
-        root.addView(includeContext)
+        if (!contextRequested) root.addView(includeContext)
         prompt = EditText(this).apply {
             hint = "Scrivi cosa vuoi chiedere a Jarvis…"
             minLines = 4; gravity = Gravity.TOP; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
         root.addView(prompt, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(130)))
+        if (contextRequested) {
+            val suggestion = when (contextRef?.kind) {
+                JarvisContextLink.Kind.JOBSITE -> "Quali aspetti del cantiere dovrei controllare con questi dati?"
+                JarvisContextLink.Kind.ESTIMATE -> "Quali controlli fare prima di inviare questo preventivo?"
+                JarvisContextLink.Kind.SURVEY -> "Quali superfici posso usare e quali misure devo ancora verificare?"
+                null -> "Come posso verificare i dati?"
+            }
+            root.addView(geSecondaryButton("Suggerisci domanda") { prompt.setText(suggestion) })
+        }
         root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(button("Analizza senza eseguire") { analyze() }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginEnd = dp(4) })
             addView(button("Nuova sessione") { newSession() }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginStart = dp(4) })
         })
         execute = button("Esegui azione proposta") { confirmExecute() }.apply { isEnabled = false }
-        root.addView(execute, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(8) })
+        if (!contextRequested) root.addView(execute, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(8) })
         root.addView(card().apply {
             result = TextView(this@JarvisActivity).apply {
                 text = "Jarvis non ha ancora ricevuto richieste."; textSize = 14f; setPadding(dp(14), dp(12), dp(14), dp(12)); setTextIsSelectable(true)
@@ -163,7 +251,8 @@ class JarvisActivity : AppCompatActivity() {
             addView(result)
         })
 
-        root.addView(card().apply {
+        val trainerCard = card().apply {
+            visibility = View.GONE
             addView(LinearLayout(this@JarvisActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -204,7 +293,17 @@ class JarvisActivity : AppCompatActivity() {
                     setPadding(0, dp(8), 0, 0)
                 })
             })
+        }
+        root.addView(geSecondaryButton("Impostazioni connessione") {
+            connectionCard.visibility = if (connectionCard.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         })
+        root.addView(connectionCard)
+        if (!contextRequested) {
+            root.addView(geSecondaryButton("Addestramento e Trainer") {
+                trainerCard.visibility = if (trainerCard.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            })
+            root.addView(trainerCard)
+        }
 
         root.addView(TextView(this).apply {
             text = "L'app non esegue comandi in background: ogni esecuzione parte da una conferma esplicita. Per impostazione predefinita Jarvis riceve dryRun=true."
@@ -234,6 +333,7 @@ class JarvisActivity : AppCompatActivity() {
     private fun loadConfig() {
         val c = settings.get(BridgeService.JARVIS)
         url.setText(c.baseUrl); token.setText(c.token); allowHttp.isChecked = c.allowInsecureHttp
+        if (!c.configured || c.credentialUnavailable) connectionCard.visibility = View.VISIBLE
         status.text = when {
             c.credentialUnavailable -> "Credenziale non leggibile: reinserisci il token"
             uncertainExecution -> "Esito esecuzione incerto · apri Nuova sessione per verifica"
@@ -323,13 +423,24 @@ class JarvisActivity : AppCompatActivity() {
         correctTraining.isEnabled = false
         execute.isEnabled = false
         status.text = "Jarvis sta analizzando senza eseguire…"
+        val share = contextRequested && shareContext.isChecked
+        if (share && !c.baseUrl.startsWith("https://", ignoreCase = true))
+            return toast("Per allegare dati del cantiere, configura una connessione HTTPS.")
+        val outgoing = runCatching { JarvisContextRequest.compose(text, contextFacts, share) }
+            .getOrElse { toast(it.message ?: "Contesto non disponibile"); return }
+        if (!JarvisReliabilityPolicy.validText(outgoing)) return toast("Domanda e contesto superano il limite di 12.000 caratteri")
+        if (contextRequested) {
+            contextSession = UUID.randomUUID().toString()
+            shareContext.isChecked = false
+        }
         val generation = consent.invalidate()
         val session = runCatching { sessionId() }.getOrElse { toast("Sessione non disponibile"); return }
-        send(c,text,session,generation,dryRun=true,showContext=includeContext.isChecked)
+        send(c,outgoing,session,generation,dryRun=true,showContext=!contextRequested && includeContext.isChecked)
     }
 
     private fun send(c:BridgeServiceConfig,outgoing:String,session:String,generation:Long,
                      dryRun:Boolean,showContext:Boolean=false,expected:JarvisProtocol.Memory?=null) {
+        if (!JarvisContextRequest.canExecute(contextRequested, dryRun)) return toast("Contesto in sola lettura")
         if(inFlight || !JarvisSessionScope.acquire()) return toast("Richiesta già in corso")
         if(!dryRun) {
             try {
@@ -364,14 +475,15 @@ class JarvisActivity : AppCompatActivity() {
                     lastModelName=root.optString("modelName",root.optString("model","")).trim().take(128)
                     result.text=render(root,parsed,dryRun)+"\n\nTesto del server: verifica i dati negli archivi; la confidenza non è una prova."+
                         (if(local.isNotBlank()) "\n\n[AGGREGATI LOCALI · non inviati · letture non atomiche]\n$local" else "")
-                    if(dryRun && parsed.memory!=null) {
+                    if(!contextRequested && dryRun && parsed.memory!=null) {
                         execute.isEnabled=consent.offer(JarvisExecutionConsent.Proposal(generation,session,outgoing,c.baseUrl,
                             JarvisExecutionConsent.fingerprint(c.token),android.os.SystemClock.elapsedRealtime(),parsed.memory.id))
                     }
-                    correctTraining.isEnabled=dryRun && parsed.status=="read_only"
+                    correctTraining.isEnabled=!contextRequested && dryRun && parsed.status=="read_only"
                     status.text=when {
                         parsed.executed -> "Ricevuta memoria verificata"
                         !dryRun -> "Esito non correlato: verifica sul server, non ripetere"
+                        contextRequested -> "Analisi contestuale ricevuta · nessuna azione eseguita"
                         parsed.reminder!=null -> "Promemoria non salvato: per crearlo usa la chat Home"
                         else -> "Risposta ricevuta · nessuna esecuzione confermata"
                     }
@@ -396,12 +508,12 @@ class JarvisActivity : AppCompatActivity() {
         appendLine("Stato azione: ${root.optString("actionStatus", "n/d")}")
         parsed.memory?.let { appendLine("Memoria proposta: ${it.content}") }
         parsed.reminder?.let { appendLine("Promemoria proposto: ${it.title} · ${it.due ?: "senza scadenza"}") }
-        if(parsed.status=="proposed" && parsed.memory==null) appendLine("Proposta non eseguibile da questa schermata")
+        if(parsed.status=="proposed" && (parsed.memory==null || contextRequested)) appendLine("Proposta non eseguibile da questa schermata")
         appendLine(); append(root.optString("reply", root.optString("message", "Nessuna risposta testuale")))
     }
 
     private fun confirmExecute() {
-        if (inFlight || JarvisSessionScope.busy() || uncertainExecution || !execute.isEnabled) return
+        if (contextRequested || inFlight || JarvisSessionScope.busy() || uncertainExecution || !execute.isEnabled) return
         val pending = consent.peek() ?: return
         val expected = lastMemory?.takeIf { it.id==pending.proposalId && it.session==pending.session } ?: return
         val detail = "Memoria proposta: ${expected.content}\nRiferimento: ${expected.id}"
@@ -462,11 +574,13 @@ class JarvisActivity : AppCompatActivity() {
         } } } }
     }
 
-    private fun sessionId(): String = JarvisSessionScope.session(applicationContext,config())
+    private fun sessionId(): String = if (contextRequested) contextSession
+        else JarvisSessionScope.session(applicationContext,config())
 
     private fun newSession() {
         if (inFlight || JarvisSessionScope.busy()) return toast("Richiesta già in corso")
         if (uncertainExecution) {
+            if (contextRequested) return toast("Verifica la precedente esecuzione da Jarvis generale.")
             AlertDialog.Builder(this).setTitle("Verifica esecuzione precedente")
                 .setMessage("Apri il server e verifica se la memoria è stata salvata. Non ripetere il comando senza controllo.\n\n" +
                     "Proposta: ${prefs.getString("execution_proposal_id","non disponibile")}\n" +
@@ -479,7 +593,12 @@ class JarvisActivity : AppCompatActivity() {
             return
         }
         consent.invalidate()
-        if (runCatching { JarvisSessionScope.reset(applicationContext,config()) }.isFailure) { toast("Sessione non salvata"); return }
+        if (contextRequested) {
+            contextSession = UUID.randomUUID().toString()
+            shareContext.isChecked = false
+        } else if (runCatching { JarvisSessionScope.reset(applicationContext,config()) }.isFailure) {
+            toast("Sessione non salvata"); return
+        }
         lastUserText = ""; lastAssistantText = ""; lastModelName = ""; lastMemory=null
         execute.isEnabled = false; correctTraining.isEnabled = false
         result.text = "Nuova sessione Jarvis creata."; status.text = "Sessione ${sessionId().take(8)}"
@@ -491,7 +610,7 @@ class JarvisActivity : AppCompatActivity() {
     private fun field(hintText: String) = EditText(this).apply { hint = hintText; isSingleLine = true }
     private fun title(text: String) = TextView(this).apply { this.text = text; textSize = 17f; setTypeface(typeface, Typeface.BOLD); setPadding(0, 0, 0, dp(6)) }
     private fun button(text: String, action: () -> Unit) = MaterialButton(this).apply { this.text = text; setOnClickListener { action() } }
-    private fun card() = MaterialCardView(this).apply { radius = dp(14).toFloat(); cardElevation = dp(1).toFloat(); layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(9); bottomMargin = dp(7) } }
+    private fun card() = MaterialCardView(this).apply { applyGe360Card(); layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(9); bottomMargin = dp(7) } }
     private fun lp52() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))
     private fun money(v: Double) = NumberFormat.getCurrencyInstance(Locale.ITALY).format(v)
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()

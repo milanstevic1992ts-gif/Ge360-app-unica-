@@ -13,6 +13,7 @@ on:
       - 'feat/step-26-smart-jobsites'
       - 'feat/step-27-smart-surveys'
       - 'feat/step-27-smart-surveys-candidate'
+      - 'feat/step-28-jarvis-everywhere'
   pull_request:
     branches:
       - 'fix/core-stability-19-automated-testing'
