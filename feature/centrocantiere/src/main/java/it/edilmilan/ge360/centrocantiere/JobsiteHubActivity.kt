@@ -43,34 +43,33 @@ import it.edilmilan.ge360.spese.ExpensesActivity
 import it.edilmilan.ge360.spese.FinanceStore
 import java.text.NumberFormat
 import java.util.Locale
-import kotlin.concurrent.thread
+import it.edilmilan.ge360.core.common.ui.GeReadLoader
+import it.edilmilan.ge360.core.common.ui.GeType
+import it.edilmilan.ge360.core.common.ui.GeSpace
+import it.edilmilan.ge360.core.common.ui.GeTouch
+import it.edilmilan.ge360.core.common.ui.geSignatureText
+import it.edilmilan.ge360.core.common.ui.gePrimaryButton
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.geActionTile
+import it.edilmilan.ge360.core.common.ui.geResponsiveTiles
+import it.edilmilan.ge360.core.common.ui.geScreen
 
 class JobsiteHubActivity : AppCompatActivity() {
     private lateinit var jobsiteStore: JobsiteStore
-    private lateinit var dailyStore: DailyStore
-    private lateinit var documentStore: DocumentStore
-    private lateinit var firStore: FirStore
-    private lateinit var estimateStore: EstimateStore
-    private lateinit var galleryStore: GalleryStore
-    private lateinit var toolsStore: ToolsStore
-    private lateinit var archiveStore: JobsiteArchiveStore
-    private lateinit var financeStore: FinanceStore
     private lateinit var jobsite: JobsiteRecord
     private lateinit var summaryContainer: LinearLayout
     private lateinit var controlContainer: LinearLayout
-    private var controlRequest = 0
+    private val pulseLoader = GeReadLoader<JobsiteControlV12.Pulse>()
+    private val summaryLoader = GeReadLoader<HubSummary>()
+    private var showAllSignals = false
+    private var showSummary = false
+    private lateinit var summaryButton: com.google.android.material.button.MaterialButton
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         jobsiteStore = JobsiteStore(this)
-        dailyStore = DailyStore(this)
-        documentStore = DocumentStore(this)
-        firStore = FirStore(this)
-        estimateStore = EstimateStore(this)
-        galleryStore = GalleryStore(this)
-        toolsStore = ToolsStore(this)
-        archiveStore = JobsiteArchiveStore(this)
-        financeStore = FinanceStore(this)
+        showAllSignals = savedInstanceState?.getBoolean("all_signals") ?: false
+        showSummary = savedInstanceState?.getBoolean("show_summary") ?: false
 
         jobsite = resolveJobsite() ?: run {
             Toast.makeText(this, "Cantiere non trovato", Toast.LENGTH_LONG).show()
@@ -78,26 +77,30 @@ class JobsiteHubActivity : AppCompatActivity() {
             return
         }
         setContentView(buildScreen())
-        refreshSummary()
     }
 
     override fun onResume() {
         super.onResume()
-        if (::summaryContainer.isInitialized) refreshSummary()
+        if (::summaryContainer.isInitialized && showSummary) refreshSummary()
         if (::controlContainer.isInitialized && ::jobsite.isInitialized) loadControlPulse()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("all_signals", showAllSignals)
+        outState.putBoolean("show_summary", showSummary)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onStop() {
+        pulseLoader.cancel()
+        summaryLoader.cancel()
+        super.onStop()
+    }
+
     override fun onDestroy() {
-        controlRequest++ // Ignore callbacks from an activity that is closing.
+        pulseLoader.cancel()
+        summaryLoader.cancel()
         jobsiteStore.close()
-        dailyStore.close()
-        documentStore.close()
-        firStore.close()
-        estimateStore.close()
-        galleryStore.close()
-        toolsStore.close()
-        archiveStore.close()
-        financeStore.close()
         super.onDestroy()
     }
 
@@ -123,29 +126,25 @@ class JobsiteHubActivity : AppCompatActivity() {
         }
         scroll.addView(body)
 
-        body.addView(sectionTitle("CONTROLLO OPERATIVO",
-            "Una lettura guidata del cantiere: dati registrati, attenzione e prossima azione."))
-        controlContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(controlContainer)
-        body.addView(sectionTitle("CANTIERE",
-            "Un'unica cartella: lavorazioni, ore, documenti, preventivi, spese, foto, planimetrie e appunti."))
-        summaryContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(summaryContainer)
-
-        body.addView(sectionTitle("OPERATIVO", "Le attività che servono durante il lavoro."))
+        body.addView(sectionTitle("AZIONI RAPIDE", "Lavorazioni, ore, materiali e foto."))
         body.addView(actionRow(
             ActionSpec("✅", "Cronologia / lavori", "Checklist, fasi e attività registrate") { openContext(JobsiteCenterActivity::class.java) },
             ActionSpec("👷", "Ore / manodopera", "Calendario, operatori e costo per giornata") { openContext(JobsiteLaborActivity::class.java) }
-        ))
-        body.addView(actionRow(
-            ActionSpec("🗓", "Piano lavorazioni", "Durate, dipendenze e sequenza del cantiere") { openContext(JobsiteTaskPlanActivity::class.java) },
-            ActionSpec("📈", "Avanzamento & SAL", "Fasi fisiche, storico, scenari e acconti") { openContext(JobsiteProgressActivity::class.java) }
         ))
         body.addView(actionRow(
             ActionSpec("🧰", "Attrezzi / materiali", "Preparazione del lavoro") { openContext(WorkPreparationActivity::class.java) },
             ActionSpec("📸", "Foto", "Prima, durante e dopo") { openContext(GalleryActivity::class.java) }
         ))
 
+        body.addView(sectionTitle("CONTROLLO OPERATIVO", "Priorità dai dati registrati."))
+        controlContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(controlContainer)
+
+        body.addView(sectionTitle("PIANIFICAZIONE", "Organizza il lavoro e controlla le scadenze."))
+        body.addView(actionRow(
+            ActionSpec("🗓", "Piano lavorazioni", "Durate, dipendenze e sequenza del cantiere") { openContext(JobsiteTaskPlanActivity::class.java) },
+            ActionSpec("📈", "Avanzamento & SAL", "Fasi fisiche, storico, scenari e acconti") { openContext(JobsiteProgressActivity::class.java) }
+        ))
         body.addView(actionRow(
             ActionSpec("📅", "Piano settimanale", "Squadra e materiali della settimana") { openWeeklyPlanner() },
             ActionSpec("🗓", "Note e Agenda", "Scadenze del cantiere e note collegate") { openAgenda(null) }
@@ -171,6 +170,24 @@ class JobsiteHubActivity : AppCompatActivity() {
             ActionSpec("📊", "Costi / statistiche", "Torte, totale costi, utile e margine") { openContext(JobsiteCostAnalyticsActivity::class.java) }
         ))
 
+        body.addView(actionRow(
+            ActionSpec("€", "Spese / entrate", "Apri il registro dei movimenti aziendali") { openContext(ExpensesActivity::class.java) },
+            ActionSpec("€", "Compensi", "Apri il registro compensi e riconciliazione") { openContext(CompensationActivity::class.java) }
+        ))
+        body.addView(sectionTitle("RIEPILOGO", "Dati amministrativi e archivio completo."))
+        summaryContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (showSummary) View.VISIBLE else View.GONE
+        }
+        summaryButton = geSecondaryButton(if (showSummary) "Nascondi riepilogo" else "Mostra riepilogo") {
+            showSummary = !showSummary
+            summaryContainer.visibility = if (showSummary) View.VISIBLE else View.GONE
+            summaryButton.text = if (showSummary) "Nascondi riepilogo" else "Mostra riepilogo"
+            if (showSummary) refreshSummary() else summaryLoader.cancel()
+        }
+        body.addView(summaryButton)
+        body.addView(summaryContainer)
+
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         return root
     }
@@ -193,29 +210,17 @@ class JobsiteHubActivity : AppCompatActivity() {
     }
 
     private fun loadControlPulse() {
-        val request = ++controlRequest
         controlContainer.removeAllViews()
-        controlContainer.addView(MaterialCardView(this).apply {
-            applyGe360Card(fill = Ge360Brand.Surface, stroke = Ge360Brand.Border, radiusDp = 18)
-            addView(TextView(this@JobsiteHubActivity).apply {
-                text = "Lettura delle informazioni del cantiere…"
-                textSize = 12f
-                setTextColor(Ge360Brand.TextSecondary)
-                setPadding(dp(15), dp(14), dp(15), dp(14))
-            })
-        })
+        controlContainer.addView(geSignatureText("Lettura del quadro operativo…", GeType.BODY_SM))
         val selected = jobsite.copy()
-        thread(name = "ge360-jobsite-v12") {
-            val outcome = runCatching { JobsiteControlV12.read(applicationContext, selected) }
-            runOnUiThread {
-                if (isFinishing || isDestroyed || request != controlRequest) return@runOnUiThread
-                controlContainer.removeAllViews()
-                outcome.onSuccess { renderControlPulse(it) }.onFailure {
-                    controlContainer.addView(controlTextCard(
-                        "Controllo non completato",
-                        "Alcuni archivi non sono leggibili: riprova o apri il Centro diagnostico.",
-                        JobsiteControlV12.Level.ATTENZIONE))
-                }
+        val app = applicationContext
+        pulseLoader.submit(work = { JobsiteControlV12.read(app, selected) }) { outcome ->
+            if (isFinishing || isDestroyed) return@submit
+            controlContainer.removeAllViews()
+            outcome.onSuccess { renderControlPulse(it) }.onFailure {
+                controlContainer.addView(controlTextCard("Controllo non completato",
+                    "Alcuni archivi non sono leggibili.", JobsiteControlV12.Level.ATTENZIONE))
+                controlContainer.addView(geSecondaryButton("Riprova") { loadControlPulse() })
             }
         }
     }
@@ -231,7 +236,8 @@ class JobsiteHubActivity : AppCompatActivity() {
             "${pulse.signals.size} aree lette · ${pulse.issues} da verificare · " +
                 "Stato indicativo; nessuna operazione automatica",
             level))
-        pulse.signals.forEach { signal ->
+        val visible = SmartJobsiteOverview.visibleSignals(pulse.signals, showAllSignals)
+        visible.forEach { signal ->
             val view = MaterialCardView(this).apply {
                 applyGe360Card(fill = Ge360Brand.Surface,
                     stroke = Ge360Brand.Border, radiusDp = 17)
@@ -257,7 +263,7 @@ class JobsiteHubActivity : AppCompatActivity() {
                             }
                             textSize = 10f
                             setTypeface(typeface, Typeface.BOLD)
-                            setTextColor(Ge360Brand.PrimaryDark)
+                            setTextColor(Ge360Brand.Accent)
                         })
                     })
                     addView(TextView(this@JobsiteHubActivity).apply {
@@ -274,17 +280,9 @@ class JobsiteHubActivity : AppCompatActivity() {
                         setPadding(0, dp(5), 0, 0)
                     })
                     if (signal.action != JobsiteControlV12.Action.NONE) {
-                        addView(TextView(this@JobsiteHubActivity).apply {
-                            text = "Apri modulo  ›"
-                            textSize = 12f
-                            setTypeface(typeface, Typeface.BOLD)
-                            setTextColor(Ge360Brand.PrimaryDark)
-                            setPadding(0, dp(9), 0, dp(3))
-                            isClickable = true
-                            isFocusable = true
-                            contentDescription = "Apri modulo ${signal.title}"
-                            setOnClickListener { openControlAction(signal.action) }
-                        })
+                        addView(this@JobsiteHubActivity.geSecondaryButton("Apri modulo") {
+                            openControlAction(signal.action)
+                        }.apply { contentDescription = "Apri modulo ${signal.title}" })
                     }
                 })
             }
@@ -292,24 +290,21 @@ class JobsiteHubActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
         }
-        controlContainer.addView(TextView(this).apply {
+        if (pulse.signals.size > SmartJobsiteOverview.visibleSignals(pulse.signals, false).size) {
+            controlContainer.addView(geSecondaryButton(if (showAllSignals) "Solo priorità" else "Mostra tutti i controlli") {
+                showAllSignals = !showAllSignals
+                controlContainer.removeAllViews()
+                renderControlPulse(pulse)
+            })
+        }
+        if (showAllSignals) controlContainer.addView(TextView(this).apply {
             text = "Materiali: carichi di magazzino ≠ acquisti fatturati. " +
                 "Costi ore e compensi non vengono sommati automaticamente alle Spese."
             textSize = 10.5f
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(dp(5), dp(6), dp(5), dp(6))
         })
-        controlContainer.addView(TextView(this).apply {
-            text = "Aggiorna quadro"
-            textSize = 12f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Ge360Brand.PrimaryDark)
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { loadControlPulse() }
-        })
+        controlContainer.addView(geSecondaryButton("Aggiorna quadro") { loadControlPulse() })
     }
 
     private fun controlTextCard(
@@ -355,22 +350,75 @@ class JobsiteHubActivity : AppCompatActivity() {
         }
     }
 
+    private data class HubSummary(
+        val minutes: Long, val laborDayHours: Double, val laborDayCost: Double,
+        val laborTotalCost: Double, val personDays: String, val documents: Int,
+        val documentDetail: String, val firOpen: Int, val estimates: Int, val photos: Int,
+        val toBring: String, val plans: Int, val clientDocs: Int, val clientNotes: Int,
+        val internalNotes: Int, val income: Double, val expense: Double, val balance: Double,
+        val movements: Int
+    )
+
     private fun refreshSummary() {
+        if (!showSummary) return
         summaryContainer.removeAllViews()
-        val minutes = dailyStore.totalMinutesForJobsite(jobsite.ge360Id)
-        val laborDayHours = dailyStore.laborDayHoursForJobsite(jobsite.ge360Id)
-        val laborDayCost = dailyStore.laborDayCostForJobsite(jobsite.ge360Id)
-        val laborTotalCost = dailyStore.laborCostForJobsite(jobsite.ge360Id)
-        val canonicalDocs = CanonicalDocumentRegistry(documentStore, firStore).summary(jobsite.ge360Id)
-        val fir = firStore.summary(jobsite.ge360Id)
-        val estimates = estimateStore.forJobsite(jobsite.ge360Id).size
-        val photos = galleryStore.summary(jobsite.ge360Id).total
-        val tools = toolsStore.summary(jobsite.ge360Id)
-        val plans = archiveStore.files(jobsite.ge360Id, JobsiteArchiveCategories.PLAN).size
-        val clientDocs = archiveStore.files(jobsite.ge360Id, JobsiteArchiveCategories.CLIENT_DOCUMENT).size
-        val clientNotes = archiveStore.memos(jobsite.ge360Id, JobsiteMemoTypes.CLIENT).size
-        val internalNotes = archiveStore.memos(jobsite.ge360Id, JobsiteMemoTypes.INTERNAL).size
-        val finance = financeStore.jobsiteSummary(jobsite.ge360Id)
+        summaryContainer.addView(geSignatureText("Lettura del riepilogo…", GeType.BODY_SM))
+        val app = applicationContext
+        val selected = jobsite.copy()
+        summaryLoader.submit(work = {
+            val jobsite = selected
+            val id = jobsite.ge360Id
+            require(id.isNotBlank())
+            DailyStore(app).use { dailyStore ->
+                DocumentStore(app).use { documentStore ->
+                    FirStore(app).use { firStore ->
+                        EstimateStore(app).use { estimateStore ->
+                            GalleryStore(app).use { galleryStore ->
+                                ToolsStore(app).use { toolsStore ->
+                                    JobsiteArchiveStore(app).use { archiveStore ->
+                                        FinanceStore(app).use { financeStore ->
+                                            val docs = CanonicalDocumentRegistry(documentStore, firStore).summary(id)
+                                            val finance = financeStore.jobsiteSummary(jobsite.ge360Id)
+                                            HubSummary(
+                                                dailyStore.totalMinutesForJobsite(id),
+                                                dailyStore.laborDayHoursForJobsite(id),
+                                                dailyStore.laborDayCostForJobsite(id),
+                                                dailyStore.laborCostForJobsite(id),
+                                                dailyStore.laborDayWorkedPersonDaysForJobsite(id).toString(),
+                                                docs.total,
+                                                "Archivio unico · ${docs.fir} FIR · ${docs.invoices} fatture · ${docs.ddt} DDT · conteggio senza doppioni",
+                                                firStore.summary(id).open,
+                                                estimateStore.forJobsite(id).size,
+                                                galleryStore.summary(id).total,
+                                                toolsStore.summary(id).toBring.toString(),
+                                                archiveStore.files(id, JobsiteArchiveCategories.PLAN).size,
+                                                archiveStore.files(id, JobsiteArchiveCategories.CLIENT_DOCUMENT).size,
+                                                archiveStore.memos(id, JobsiteMemoTypes.CLIENT).size,
+                                                archiveStore.memos(id, JobsiteMemoTypes.INTERNAL).size,
+                                                finance.income, finance.expense, finance.balance, finance.movements
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }) { result ->
+            if (isFinishing || isDestroyed || !showSummary) return@submit
+            summaryContainer.removeAllViews()
+            result.onSuccess { renderSummary(it) }.onFailure {
+                summaryContainer.addView(geSignatureText("Riepilogo non disponibile. Nessun dato modificato.", GeType.BODY_SM))
+                summaryContainer.addView(geSecondaryButton("Riprova") { refreshSummary() })
+            }
+        }
+    }
+
+    private fun renderSummary(summary: HubSummary) {
+        val (minutes, laborDayHours, laborDayCost, laborTotalCost, personDays, documents,
+            documentDetail, firOpen, estimates, photos, toBring, plans, clientDocs, clientNotes,
+            internalNotes, income, expense, balance, movements) = summary
 
         summaryContainer.addView(MaterialCardView(this).apply {
             applyGe360Card(fill = Ge360Brand.SurfaceWarm, stroke = Ge360Brand.BorderStrong, radiusDp = 20)
@@ -393,11 +441,11 @@ class JobsiteHubActivity : AppCompatActivity() {
                 addView(space(dp(12)))
                 addView(metricRow("ORE TOTALI", formatMinutes(minutes), "ORE CALEND.", formatHours(laborDayHours), "MANODOPERA", money(laborTotalCost)))
                 addView(space(dp(10)))
-                addView(metricRow("DOCUMENTI", canonicalDocs.total.toString(), "PREVENTIVI", estimates.toString(), "FOTO", photos.toString()))
+                addView(metricRow("DOCUMENTI", documents.toString(), "PREVENTIVI", estimates.toString(), "FOTO", photos.toString()))
                 addView(space(dp(10)))
-                addView(metricRow("PLANIMETRIE", plans.toString(), "DOC. CLIENTE", clientDocs.toString(), "DA PORTARE", tools.toBring.toString()))
+                addView(metricRow("PLANIMETRIE", plans.toString(), "DOC. CLIENTE", clientDocs.toString(), "DA PORTARE", toBring))
                 addView(space(dp(10)))
-                addView(metricRow("APP. CLIENTE", clientNotes.toString(), "🔒 INTERNI", internalNotes.toString(), "GIORNI UOMO", dailyStore.laborDayWorkedPersonDaysForJobsite(jobsite.ge360Id).toString()))
+                addView(metricRow("APP. CLIENTE", clientNotes.toString(), "🔒 INTERNI", internalNotes.toString(), "GIORNI UOMO", personDays))
 
                 addView(View(this@JobsiteHubActivity).apply {
                     background = this@JobsiteHubActivity.brandRounded(
@@ -416,10 +464,10 @@ class JobsiteHubActivity : AppCompatActivity() {
                     textSize = 10.5f
                     letterSpacing = 0.07f
                     setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(Ge360Brand.PrimaryDark)
+                    setTextColor(Ge360Brand.Accent)
                     setPadding(0, 0, 0, dp(8))
                 })
-                addView(financeMetricRow(finance.income, finance.expense, finance.balance))
+                addView(financeMetricRow(income, expense, balance))
 
                 if (laborTotalCost > 0.0) addView(TextView(this@JobsiteHubActivity).apply {
                     text = buildString {
@@ -432,23 +480,23 @@ class JobsiteHubActivity : AppCompatActivity() {
                     setTextColor(Ge360Brand.ForestDark)
                     setPadding(0, dp(8), 0, 0)
                 })
-                if (finance.movements > 0) addView(TextView(this@JobsiteHubActivity).apply {
-                    text = "${finance.movements} movimenti economici collegati a questo cantiere"
+                if (movements > 0) addView(TextView(this@JobsiteHubActivity).apply {
+                    text = "$movements movimenti economici collegati a questo cantiere"
                     textSize = 10.5f
                     setTextColor(Ge360Brand.TextSecondary)
                     setPadding(0, dp(8), 0, 0)
                 })
-                if (canonicalDocs.total > 0) addView(TextView(this@JobsiteHubActivity).apply {
-                    text = "Archivio unico · ${canonicalDocs.fir} FIR · ${canonicalDocs.invoices} fatture · ${canonicalDocs.ddt} DDT · conteggio senza doppioni"
+                if (documents > 0) addView(TextView(this@JobsiteHubActivity).apply {
+                    text = documentDetail
                     textSize = 10f
                     setTextColor(Ge360Brand.TextSecondary)
                     setPadding(0, dp(9), 0, 0)
                 })
-                if (fir.open > 0) addView(TextView(this@JobsiteHubActivity).apply {
-                    text = "♻ ${fir.open} FIR ancora aperti"
+                if (firOpen > 0) addView(TextView(this@JobsiteHubActivity).apply {
+                    text = "♻ $firOpen FIR ancora aperti"
                     textSize = 11f
                     setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(Ge360Brand.PrimaryDark)
+                    setTextColor(Ge360Brand.Accent)
                     setPadding(dp(10), dp(8), dp(10), dp(8))
                     background = this@JobsiteHubActivity.brandRounded(
                         fill = Ge360Brand.WarningSoft,
@@ -465,36 +513,12 @@ class JobsiteHubActivity : AppCompatActivity() {
 
     private data class ActionSpec(val icon: String, val title: String, val subtitle: String, val action: () -> Unit)
 
-    private fun actionRow(left: ActionSpec, right: ActionSpec): View = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        addView(actionCard(left), LinearLayout.LayoutParams(0, dp(98), 1f).apply { marginEnd = dp(5); bottomMargin = dp(10) })
-        addView(actionCard(right), LinearLayout.LayoutParams(0, dp(98), 1f).apply { marginStart = dp(5); bottomMargin = dp(10) })
-    }
-
-    private fun actionCard(spec: ActionSpec): View = MaterialCardView(this).apply {
-        applyGe360Card(fill = Ge360Brand.Surface, stroke = Ge360Brand.Border, radiusDp = 17)
-        isClickable = true
-        isFocusable = true
-        setOnClickListener { spec.action() }
-        addView(LinearLayout(this@JobsiteHubActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(10), dp(10), dp(10))
-            addView(TextView(this@JobsiteHubActivity).apply {
-                text = "${spec.icon} ${spec.title}"
-                textSize = 13f
-                setTypeface(typeface, Typeface.BOLD)
-                setTextColor(Ge360Brand.ForestDark)
-            })
-            addView(TextView(this@JobsiteHubActivity).apply {
-                text = spec.subtitle
-                textSize = 10f
-                setTextColor(Ge360Brand.TextSecondary)
-                setPadding(0, dp(4), 0, 0)
-                maxLines = 2
-            })
-        })
-    }
+    private fun actionRow(left: ActionSpec, right: ActionSpec): View =
+        geResponsiveTiles(listOf(left, right).map { spec ->
+            geActionTile(spec.title, spec.subtitle, action = spec.action)
+        }).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(GeSpace.SM) }
+        }
 
     private fun openArchive() {
         openContext(JobsiteArchiveActivity::class.java)
@@ -511,9 +535,9 @@ class JobsiteHubActivity : AppCompatActivity() {
     private fun resolveJobsite(): JobsiteRecord? {
         val uuid = intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty()
         val localId = intent.getLongExtra(Ge360Contracts.EXTRA_JOBSITE_LOCAL_ID, 0L)
-        return jobsiteStore.list().firstOrNull {
-            (uuid.isNotBlank() && it.ge360Id == uuid) || (localId > 0 && it.id == localId)
-        }
+        // A supplied canonical UUID takes precedence; never open a different row via local ID.
+        return if (uuid.isNotBlank()) jobsiteStore.getByGe360Id(uuid)
+            else if (localId > 0) jobsiteStore.get(localId) else null
     }
 
     private fun sectionTitle(title: String, subtitle: String): View = LinearLayout(this).apply {
@@ -524,7 +548,7 @@ class JobsiteHubActivity : AppCompatActivity() {
             textSize = 11f
             letterSpacing = 0.07f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Ge360Brand.PrimaryDark)
+            setTextColor(Ge360Brand.Accent)
         })
         addView(TextView(this@JobsiteHubActivity).apply {
             text = subtitle
@@ -545,7 +569,7 @@ class JobsiteHubActivity : AppCompatActivity() {
         orientation = LinearLayout.VERTICAL
         addView(TextView(this@JobsiteHubActivity).apply {
             text = label
-            textSize = 8.8f
+            textSize = GeType.BODY_SM
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Ge360Brand.TextSecondary)
         })
@@ -560,10 +584,10 @@ class JobsiteHubActivity : AppCompatActivity() {
 
     private fun financeMetricRow(income: Double, expense: Double, balance: Double): View = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
-        addView(financeMetric("ENTRATE", money(income), Ge360Brand.SuccessSoft, Ge360Brand.Success), LinearLayout.LayoutParams(0, dp(70), 1f).apply { marginEnd = dp(4) })
-        addView(financeMetric("USCITE", money(expense), Ge360Brand.WarningSoft, Ge360Brand.PrimaryDark), LinearLayout.LayoutParams(0, dp(70), 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
+        addView(financeMetric("ENTRATE", money(income), Ge360Brand.SuccessSoft, Ge360Brand.Success), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+        addView(financeMetric("USCITE", money(expense), Ge360Brand.WarningSoft, Ge360Brand.Warning), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
         val positive = balance >= 0.0
-        addView(financeMetric("SALDO", money(balance), if (positive) Ge360Brand.ForestSoft else Ge360Brand.DangerSoft, if (positive) Ge360Brand.Forest else Ge360Brand.Danger), LinearLayout.LayoutParams(0, dp(70), 1f).apply { marginStart = dp(4) })
+        addView(financeMetric("SALDO", money(balance), if (positive) Ge360Brand.ForestSoft else Ge360Brand.DangerSoft, if (positive) Ge360Brand.Forest else Ge360Brand.Danger), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
     }
 
     private fun financeMetric(label: String, value: String, fill: Int, color: Int): View = LinearLayout(this).apply {
@@ -577,11 +601,10 @@ class JobsiteHubActivity : AppCompatActivity() {
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(color)
             gravity = Gravity.CENTER
-            maxLines = 1
         })
         addView(TextView(this@JobsiteHubActivity).apply {
             text = label
-            textSize = 8.5f
+            textSize = GeType.BODY_SM
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Ge360Brand.TextSecondary)
             gravity = Gravity.CENTER
