@@ -22,6 +22,7 @@ dependencies {
     implementation(project(":feature:cantieri"))
     implementation(project(":feature:spese"))
     implementation(project(":feature:preventivi"))
+    implementation(project(":feature:planimetrie"))
     implementation(project(":feature:attrezzi"))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")

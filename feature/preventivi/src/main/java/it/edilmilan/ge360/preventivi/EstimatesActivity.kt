@@ -48,6 +48,7 @@ import it.edilmilan.ge360.core.common.ui.gePrimaryButton
 import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.core.common.ui.applyGe360Card
 import it.edilmilan.ge360.core.common.ui.geSearchInput
+import it.edilmilan.ge360.core.common.JarvisContextLink
 import it.edilmilan.ge360.core.common.ui.geFilterRow
 import it.edilmilan.ge360.core.common.ui.GeReadLoader
 import it.edilmilan.ge360.core.common.economy.EconomicEngine
@@ -234,7 +235,7 @@ class EstimatesActivity : AppCompatActivity() {
     private fun actions(r: EstimateRecord) {
         AlertDialog.Builder(this)
             .setTitle("${r.number} · ${r.clientName.ifBlank { "Senza cliente" }}")
-            .setItems(arrayOf("Apri / modifica", "Lavorazioni rapide", "Economia cantiere", "Condividi preventivo", "Prompt IA", "Duplica", "Varianti di metratura", "Calcola acconto e saldo", "Versioni e documenti collegati", "Avanza stato protetto", "Elimina preventivo")) { _, i ->
+            .setItems(arrayOf("Apri / modifica", "Lavorazioni rapide", "Economia cantiere", "Condividi preventivo", "Prompt IA", "Duplica", "Varianti di metratura", "Calcola acconto e saldo", "Versioni e documenti collegati", "Avanza stato protetto", "Elimina preventivo", "Chiedi a Jarvis")) { _, i ->
                 when (i) {
                     0 -> editHeader(r)
                     1 -> editItems(r)
@@ -252,6 +253,7 @@ class EstimatesActivity : AppCompatActivity() {
                     8 -> showIntegrity(r)
                     9 -> advanceProtectedStatus(r)
                     10 -> deleteConfirm(r)
+                    11 -> JarvisContextLink.open(this, JarvisContextLink.Kind.ESTIMATE, r.ge360Id)
                 }
             }.show()
     }
@@ -999,24 +1001,26 @@ class EstimatesActivity : AppCompatActivity() {
                     "Sconto, maggiorazione, arrotondamento")
                 val history = store.metricEvents(r.ge360Id)
                 if (history.isNotEmpty()) options.add("Storico conferme metriche")
+                if (r.id > 0) options.add("Chiedi a Jarvis · dati salvati")
                 AlertDialog.Builder(this@EstimatesActivity).setTitle("Altre opzioni")
                     .setItems(options.toTypedArray()) { _, index ->
-                        when (index) {
-                            0 -> {
+                        when (options[index]) {
+                            "Lavorazione libera" -> {
                                 val item = EstimateItem(ge360Id = UUID.randomUUID().toString(), name = "")
                                 editQuickItem(item, r, metricConfirmations, isNew = true, priceMissing = true) {
                                     r.items += item; changed()
                                 }
                             }
-                            1 -> GuidedWorkConfigurator.openForEstimate(this@EstimatesActivity, r, changed)
-                            2 -> pickStandardWorks(r, changed)
-                            3 -> editQuickAdjustments(r, changed)
-                            4 -> textDialog("Registro verifiche metriche", history.joinToString("\n\n") { event ->
+                            "Configuratori guidati" -> GuidedWorkConfigurator.openForEstimate(this@EstimatesActivity, r, changed)
+                            "Capitolato multiplo" -> pickStandardWorks(r, changed)
+                            "Sconto, maggiorazione, arrotondamento" -> editQuickAdjustments(r, changed)
+                            "Storico conferme metriche" -> textDialog("Registro verifiche metriche", history.joinToString("\n\n") { event ->
                                 "${event.action} · ${event.itemGe360Id.take(8)} · " +
                                     java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.ITALY).format(java.util.Date(event.occurredAt)) + "\n" +
                                     "Prezzo: ${event.priorPrice} → ${event.newPrice} € · " +
                                     "Incluso: ${event.wasIncluded} → ${event.nowIncluded}\n${event.reason}"
                             })
+                            "Chiedi a Jarvis · dati salvati" -> JarvisContextLink.open(this@EstimatesActivity, JarvisContextLink.Kind.ESTIMATE, r.ge360Id)
                         }
                     }.setNegativeButton("Chiudi", null).show()
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
