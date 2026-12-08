@@ -27,6 +27,11 @@ class SignaturePaletteTests(unittest.TestCase):
             ("text", "background"), ("text", "surface"), ("text_secondary", "surface"),
             ("text_secondary", "background"), ("accent", "surface"), ("accent", "primary_soft"),
             ("on_primary", "primary_dark"), ("forest", "forest_soft"), ("on_inverse", "inverse"),
+            ("text", "surface_warm"), ("text_secondary", "surface_warm"),
+            ("success", "success_soft"), ("warning", "warning_soft"), ("danger", "danger_soft"),
+            ("text", "success_soft"), ("text", "warning_soft"), ("text", "danger_soft"),
+            ("text_secondary", "success_soft"), ("text_secondary", "warning_soft"),
+            ("text_secondary", "danger_soft"), ("text_secondary", "forest_soft"),
         ]
         for folder in ("values", "values-night"):
             colors = palette(folder)

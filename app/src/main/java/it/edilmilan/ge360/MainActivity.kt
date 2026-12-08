@@ -1,6 +1,8 @@
 package it.edilmilan.ge360
 
 import android.content.Intent
+import android.animation.ValueAnimator
+import android.graphics.drawable.RippleDrawable
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -28,6 +30,9 @@ import it.edilmilan.ge360.core.common.ui.GeRadius
 import it.edilmilan.ge360.core.common.ui.GeSpace
 import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.dp
+import it.edilmilan.ge360.core.common.ui.GeVisualPolicy
+import it.edilmilan.ge360.core.common.ui.geFeedbackColor
+import it.edilmilan.ge360.core.common.ui.brandRounded
 import it.edilmilan.ge360.giornata.CollaboratorPaymentReminderScheduler
 import it.edilmilan.ge360.home.HomeFragment
 import it.edilmilan.ge360.storage.JobsitePersistenceCoordinator
@@ -42,6 +47,7 @@ class MainActivity : BaseGeActivity() {
     private lateinit var navTabs: Map<Int, NavTab>
     private var servicesStarted = false
     private var directLaunchPending = false
+    private val navigationHeightDp: Int get() = GeVisualPolicy.navigationHeight(resources.configuration.fontScale)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val recoveryPending = RestoreRecoveryState.hasPending(this)
@@ -91,7 +97,7 @@ class MainActivity : BaseGeActivity() {
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
-            ).apply { bottomMargin = dp(BAR_HEIGHT_DP) }
+            ).apply { bottomMargin = dp(navigationHeightDp) }
         )
 
         val bottomBar = LinearLayout(this).apply {
@@ -114,7 +120,7 @@ class MainActivity : BaseGeActivity() {
             bottomBar,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(BAR_HEIGHT_DP)
+                dp(navigationHeightDp)
             ).apply { gravity = Gravity.BOTTOM }
         )
 
@@ -155,7 +161,7 @@ class MainActivity : BaseGeActivity() {
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.END
                 marginEnd = dp(GeSpace.LG)
-                bottomMargin = dp(BAR_HEIGHT_DP + GeSpace.MD)
+                bottomMargin = dp(navigationHeightDp + GeSpace.MD)
             }
         )
 
@@ -163,16 +169,16 @@ class MainActivity : BaseGeActivity() {
         // qui le lasciamo lo spazio che il sistema dichiara.
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val bottom = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom
-            bottomBar.updateLayoutParams<FrameLayout.LayoutParams> { height = dp(BAR_HEIGHT_DP) + bottom }
+            bottomBar.updateLayoutParams<FrameLayout.LayoutParams> { height = dp(navigationHeightDp) + bottom }
             bottomBar.setPadding(
                 dp(GeSpace.SM),
                 dp(GeSpace.SM),
                 dp(GeSpace.SM),
                 dp(GeSpace.SM) + bottom
             )
-            content.updateLayoutParams<FrameLayout.LayoutParams> { bottomMargin = dp(BAR_HEIGHT_DP) + bottom }
+            content.updateLayoutParams<FrameLayout.LayoutParams> { bottomMargin = dp(navigationHeightDp) + bottom }
             quickAdd.updateLayoutParams<FrameLayout.LayoutParams> {
-                bottomMargin = dp(BAR_HEIGHT_DP + GeSpace.MD) + bottom
+                bottomMargin = dp(navigationHeightDp + GeSpace.MD) + bottom
             }
             insets
         }
@@ -184,12 +190,14 @@ class MainActivity : BaseGeActivity() {
         val icon = ImageView(this).apply {
             setImageResource(iconRes)
             setColorFilter(Ge360Brand.TextSecondary)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
         }
         val text = TextView(this).apply {
             this.text = label
-            textSize = GeType.MICRO
-            includeFontPadding = false
+            textSize = GeType.CAPTION
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            includeFontPadding = true
             setTextColor(Ge360Brand.TextSecondary)
             gravity = Gravity.CENTER
             setPadding(0, dp(GeSpace.XS), 0, 0)
@@ -218,7 +226,7 @@ class MainActivity : BaseGeActivity() {
         if (route != null) {
             launchOperational(route)
         } else {
-            showDestination(itemId, force = itemId == currentDestination)
+            showDestination(itemId, force = itemId == currentDestination, userInitiated = true)
         }
     }
 
@@ -248,7 +256,7 @@ class MainActivity : BaseGeActivity() {
         showDestination(destination, force = true)
     }
 
-    private fun showDestination(itemId: Int, force: Boolean = false) {
+    private fun showDestination(itemId: Int, force: Boolean = false, userInitiated: Boolean = false) {
         if (!isKnownDestination(itemId)) return
         if (!force && itemId == currentDestination && supportFragmentManager.findFragmentById(R.id.mainContainer) != null) {
             updateNavSelection(itemId)
@@ -268,9 +276,13 @@ class MainActivity : BaseGeActivity() {
 
         runCatching {
             if (supportFragmentManager.isStateSaved) return@runCatching false
-            supportFragmentManager.beginTransaction()
-                .replace(R.id.mainContainer, fragment)
-                .commitNow()
+            supportFragmentManager.beginTransaction().apply {
+                if (GeVisualPolicy.animateNavigation(userInitiated && itemId != currentDestination,
+                        ValueAnimator.areAnimatorsEnabled())) {
+                    setCustomAnimations(R.anim.ge360_enter, 0)
+                }
+                replace(R.id.mainContainer, fragment)
+            }.commitNow()
             true
         }.onSuccess { committed ->
             if (committed) {
@@ -322,13 +334,12 @@ class MainActivity : BaseGeActivity() {
             tab.icon.setColorFilter(tint)
             tab.label.setTextColor(tint)
             tab.label.setTypeface(tab.label.typeface, if (selected) Typeface.BOLD else Typeface.NORMAL)
-            tab.container.background = if (selected) {
-                GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(GeRadius.CARD).toFloat()
-                    setColor(Ge360Brand.PrimarySoft)
-                }
-            } else null
+            val fill = if (selected) Ge360Brand.PrimarySoft else Ge360Brand.Surface
+            tab.container.background = RippleDrawable(
+                geFeedbackColor(tint),
+                brandRounded(fill = fill, strokeDp = 0, radiusDp = GeRadius.CARD),
+                brandRounded(fill = Ge360Brand.Surface, strokeDp = 0, radiusDp = GeRadius.CARD)
+            )
         }
     }
 
@@ -447,6 +458,5 @@ class MainActivity : BaseGeActivity() {
         private const val STATE_DESTINATION = "main_destination"
 
         /** Altezza della barra in basso, senza contare gli inset di sistema. */
-        private const val BAR_HEIGHT_DP = 72
     }
 }

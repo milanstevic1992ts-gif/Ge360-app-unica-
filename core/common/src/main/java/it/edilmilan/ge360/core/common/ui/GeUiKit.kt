@@ -123,7 +123,7 @@ fun buildScreenHeaderWithSubtitle(
     if (trailingLabel != null && onTrailingClick != null) {
         header.addView(MaterialButton(context).apply {
             text = trailingLabel
-            minHeight = context.dp(GeTouch.MINIMUM - 6)
+            minHeight = context.dp(GeTouch.MINIMUM)
             applyGe360Secondary()
             setOnClickListener { onTrailingClick() }
         })
