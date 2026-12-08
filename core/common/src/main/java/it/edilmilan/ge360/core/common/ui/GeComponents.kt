@@ -221,7 +221,7 @@ fun Context.geFilterRow(
         row.register(option, button)
         strip.addView(
             button,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(GeTouch.MINIMUM)).apply {
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 marginEnd = dp(GeSpace.SM)
             }
         )
