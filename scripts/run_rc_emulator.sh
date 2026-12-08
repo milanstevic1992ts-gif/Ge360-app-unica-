@@ -30,4 +30,5 @@ if grep -Fq 'Process: it.edilmilan.ge360,' rc-diagnostics/crash-log.txt; then
   echo "GE360 process crashed during smoke test" >&2
   exit 1
 fi
+python3 scripts/ux_final_smoke.py --serial "$serial"
 sha256sum -c rc-diagnostics/tested-apk.sha256

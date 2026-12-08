@@ -862,7 +862,7 @@ class FloorPlansActivity : AppCompatActivity() {
 
         val dialog = AlertDialog.Builder(this)
             .setTitle("Nuovo rilievo")
-            .setView(root)
+            .setView(ScrollView(this).apply { addView(root) })
             .setPositiveButton("Crea", null)
             .setNegativeButton("Annulla", null)
             .create()
