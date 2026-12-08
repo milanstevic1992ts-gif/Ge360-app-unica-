@@ -14,6 +14,7 @@ on:
       - 'feat/step-27-smart-surveys'
       - 'feat/step-27-smart-surveys-candidate'
       - 'feat/step-28-jarvis-everywhere'
+      - 'feat/step-29-visual-polish'
   pull_request:
     branches:
       - 'fix/core-stability-19-automated-testing'

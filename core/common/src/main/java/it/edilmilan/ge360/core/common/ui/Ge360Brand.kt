@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import androidx.core.graphics.ColorUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -226,11 +227,27 @@ fun MaterialCardView.applyGe360Card(
     strokeWidth = context.dp(1)
     strokeColor = stroke
     setCardBackgroundColor(fill)
+    rippleColor = geFeedbackColor(Ge360Brand.Text)
+}
+
+/** Native ripple follows Android's motion settings; no extra layout or animation work. */
+fun geFeedbackColor(color: Int): ColorStateList = ColorStateList(
+    arrayOf(intArrayOf(android.R.attr.state_pressed), intArrayOf(android.R.attr.state_focused), intArrayOf()),
+    intArrayOf(ColorUtils.setAlphaComponent(color, 32), ColorUtils.setAlphaComponent(color, 40),
+        ColorUtils.setAlphaComponent(color, 24))
+)
+
+private fun MaterialButton.geButtonStates(fill: Int, ink: Int) {
+    val states = arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf())
+    backgroundTintList = ColorStateList(states, intArrayOf(Ge360Brand.Border, fill))
+    setTextColor(ColorStateList(states, intArrayOf(Ge360Brand.TextSecondary, ink)))
+    rippleColor = geFeedbackColor(ink)
+    minimumHeight = context.dp(GeTouch.MINIMUM)
+    minHeight = context.dp(GeTouch.MINIMUM)
 }
 
 fun MaterialButton.applyGe360Primary() {
-    backgroundTintList = ColorStateList.valueOf(Ge360Brand.PrimaryDark)
-    setTextColor(Ge360Brand.OnPrimary)
+    geButtonStates(Ge360Brand.PrimaryDark, Ge360Brand.OnPrimary)
     strokeWidth = 0
     cornerRadius = context.dp(GeRadius.CONTROL)
     insetTop = 0
@@ -240,10 +257,9 @@ fun MaterialButton.applyGe360Primary() {
 }
 
 fun MaterialButton.applyGe360Secondary() {
-    backgroundTintList = ColorStateList.valueOf(Ge360Brand.ForestSoft)
+    geButtonStates(Ge360Brand.ForestSoft, Ge360Brand.Forest)
     strokeColor = ColorStateList.valueOf(Ge360Brand.BorderStrong)
     strokeWidth = context.dp(1)
-    setTextColor(Ge360Brand.Forest)
     cornerRadius = context.dp(GeRadius.CONTROL)
     insetTop = 0
     insetBottom = 0
@@ -253,10 +269,9 @@ fun MaterialButton.applyGe360Secondary() {
 
 /** Bottone distruttivo: usato per eliminazioni, mai per azioni normali. */
 fun MaterialButton.applyGe360Danger() {
-    backgroundTintList = ColorStateList.valueOf(Ge360Brand.DangerSoft)
+    geButtonStates(Ge360Brand.DangerSoft, Ge360Brand.Danger)
     strokeColor = ColorStateList.valueOf(Ge360Brand.Danger)
     strokeWidth = context.dp(1)
-    setTextColor(Ge360Brand.Danger)
     cornerRadius = context.dp(GeRadius.CONTROL)
     insetTop = 0
     insetBottom = 0

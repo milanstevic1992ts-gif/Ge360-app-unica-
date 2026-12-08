@@ -15,6 +15,7 @@ import com.google.android.material.card.MaterialCardView
 /** Signature components: one native visual vocabulary for operational screens. */
 fun Context.geSignatureText(value: String, size: Float = GeType.BODY,
                             emphasized: Boolean = false): TextView = TextView(this).apply {
+    Ge360Brand.sync(context)
     text = value
     textSize = size
     setTextColor(if (emphasized) Ge360Brand.Text else Ge360Brand.TextSecondary)
@@ -24,23 +25,27 @@ fun Context.geSignatureText(value: String, size: Float = GeType.BODY,
 fun Context.geCompactHeader(title: String, subtitle: String = "",
                             trailingLabel: String? = null, trailingAction: (() -> Unit)? = null): View =
     LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+        val stacked = GeVisualPolicy.stackedHeader(resources.configuration.screenWidthDp, resources.configuration.fontScale)
+        orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        gravity = if (stacked) Gravity.START else Gravity.CENTER_VERTICAL
         setPadding(0, 0, 0, dp(GeSpace.SM))
         addView(LinearLayout(this@geCompactHeader).apply {
             orientation = LinearLayout.VERTICAL
             addView(geSignatureText(title, GeType.TITLE, true))
             if (subtitle.isNotBlank()) addView(geSignatureText(subtitle, GeType.BODY_SM).apply {
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
+                if (!stacked) {
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                }
             })
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }, if (stacked) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f))
         if (trailingLabel != null && trailingAction != null) {
             addView(geSecondaryButton(trailingLabel, trailingAction).apply {
                 minimumHeight = dp(GeTouch.MINIMUM)
                 textSize = GeType.BODY
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(GeSpace.SM) })
+            }, LinearLayout.LayoutParams(if (stacked) -1 else -2, -2).apply {
+                if (stacked) topMargin = dp(GeSpace.XS) else marginStart = dp(GeSpace.SM)
+            })
         }
     }
 
@@ -52,10 +57,12 @@ fun Context.geActionTile(title: String, detail: String, iconRes: Int? = null,
         isClickable = true
         isFocusable = true
         contentDescription = if (detail.isBlank()) title else "$title · $detail"
+        // Announce the actionable tile once, not its decorative text children.
         setOnClickListener { action() }
         addView(LinearLayout(this@geActionTile).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             minimumHeight = dp(96)
             setPadding(dp(GeSpace.MD), dp(GeSpace.MD), dp(GeSpace.MD), dp(GeSpace.MD))
             if (iconRes != null) addView(ImageView(this@geActionTile).apply {
@@ -107,8 +114,7 @@ fun Context.geWorkRow(title: String, detail: String, amount: String, actionLabel
 /** Responsive grid: narrow screens and enlarged text use one column, no fixed card height. */
 fun Context.geResponsiveTiles(tiles: List<View>): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
-    val columns = if (resources.configuration.screenWidthDp >= 360 &&
-        resources.configuration.fontScale <= 1.25f) 2 else 1
+    val columns = GeVisualPolicy.tileColumns(resources.configuration.screenWidthDp, resources.configuration.fontScale)
     tiles.chunked(columns).forEachIndexed { index, group ->
         addView(LinearLayout(this@geResponsiveTiles).apply {
             orientation = LinearLayout.HORIZONTAL

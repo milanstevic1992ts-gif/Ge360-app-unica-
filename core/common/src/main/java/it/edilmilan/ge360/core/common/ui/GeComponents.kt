@@ -2,6 +2,7 @@ package it.edilmilan.ge360.core.common.ui
 
 import android.content.Context
 import android.graphics.Typeface
+import android.graphics.drawable.StateListDrawable
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -38,6 +39,7 @@ import com.google.android.material.card.MaterialCardView
  * ricopiato in ogni Activity con valori sempre un po' diversi.
  */
 fun Context.geScreen(): LinearLayout = LinearLayout(this).apply {
+    Ge360Brand.sync(context)
     orientation = LinearLayout.VERTICAL
     setBackgroundColor(Ge360Brand.Background)
     setPadding(dp(GeSpace.LG), dp(GeSpace.MD), dp(GeSpace.LG), dp(GeSpace.SM))
@@ -178,6 +180,7 @@ class GeFilterRow internal constructor(context: Context) : HorizontalScrollView(
         buttons.forEach { (option, button) ->
             button.isSelected = option == value
             if (button.isSelected) button.applyGe360Primary() else button.applyGe360Secondary()
+            button.cornerRadius = context.dp(GeRadius.PILL)
         }
     }
 }
@@ -197,7 +200,7 @@ fun Context.geFilterRow(
         clipToPadding = false
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(GeTouch.MINIMUM)
+            ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(GeSpace.SM) }
     }
     options.forEach { option ->
@@ -261,11 +264,14 @@ fun Context.geInput(
     textSize = GeType.BODY
     setTextColor(Ge360Brand.Text)
     setHintTextColor(Ge360Brand.TextSecondary)
-    background = brandRounded(
-        fill = Ge360Brand.Surface,
-        stroke = Ge360Brand.BorderStrong,
-        radiusDp = GeRadius.CONTROL
-    )
+    background = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_focused), brandRounded(
+            fill = Ge360Brand.Surface, stroke = Ge360Brand.Accent,
+            radiusDp = GeRadius.CONTROL, strokeDp = 2))
+        addState(intArrayOf(), brandRounded(
+            fill = Ge360Brand.Surface, stroke = Ge360Brand.BorderStrong,
+            radiusDp = GeRadius.CONTROL))
+    }
     setPadding(dp(GeSpace.MD), dp(GeSpace.SM), dp(GeSpace.MD), dp(GeSpace.SM))
     minimumHeight = dp(GeTouch.MINIMUM)
     if (!singleLine) gravity = Gravity.TOP
@@ -275,7 +281,7 @@ fun Context.geInput(
 fun Context.geSearchInput(hint: String): EditText = geInput(hint = hint).apply {
     layoutParams = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
-        dp(GeTouch.MINIMUM)
+        ViewGroup.LayoutParams.WRAP_CONTENT
     ).apply { topMargin = dp(GeSpace.SM) }
 }
 

@@ -3,7 +3,11 @@ package it.edilmilan.ge360.home
 import android.content.Intent
 import android.content.Context
 import it.edilmilan.ge360.core.common.ui.GeReadLoader
-import android.graphics.Color
+import it.edilmilan.ge360.core.common.ui.Ge360Brand
+import it.edilmilan.ge360.core.common.ui.GeVisualPolicy
+import it.edilmilan.ge360.core.common.ui.GeType
+import it.edilmilan.ge360.core.common.ui.geFeedbackColor
+import it.edilmilan.ge360.core.common.ui.GeSpace
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -108,13 +112,14 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
 
     private data class Health(
         val label: String,
-        val color: String,
-        val background: String,
+        val color: Int,
+        val background: Int,
         val reason: String
     )
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        Ge360Brand.sync(requireContext())
          view.findViewById<TextView>(R.id.homeDate).text =
             SimpleDateFormat("EEEE d MMMM", Locale.ITALY).format(Date())
                 .replaceFirstChar { it.uppercase() }
@@ -260,22 +265,22 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         daysLeft: Long?
     ): Health {
         if (job.status == JobsiteStore.STATUS_PAUSED) {
-            return Health("ATTENZIONE", "#A85A00", "#FFF4E8", "Cantiere sospeso")
+            return Health("ATTENZIONE", Ge360Brand.Warning, Ge360Brand.WarningSoft, "Cantiere sospeso")
         }
 
         if (job.status != JobsiteStore.STATUS_ACTIVE && job.status != JobsiteStore.STATUS_SCHEDULED) {
-            return Health("INFO", "#667078", "#F2F4F6", "Stato ${job.status}")
+            return Health("INFO", Ge360Brand.TextSecondary, Ge360Brand.SurfaceWarm, "Stato ${job.status}")
         }
 
         val budget = estimate?.finalTotal ?: 0.0
         if (budget > 0.0 && totalCost > budget) {
-            return Health("CRITICO", "#B42318", "#FFF0EE", "Costi oltre il valore del preventivo")
+            return Health("CRITICO", Ge360Brand.Danger, Ge360Brand.DangerSoft, "Costi oltre il valore del preventivo")
         }
         if (daysLeft != null && daysLeft < 0 && job.status == JobsiteStore.STATUS_ACTIVE) {
-            return Health("CRITICO", "#B42318", "#FFF0EE", "Data prevista superata")
+            return Health("CRITICO", Ge360Brand.Danger, Ge360Brand.DangerSoft, "Data prevista superata")
         }
         if (budget > 0.0 && totalCost >= budget * 0.85) {
-            return Health("ATTENZIONE", "#A85A00", "#FFF4E8", "Costi oltre l'85% del preventivo")
+            return Health("ATTENZIONE", Ge360Brand.Warning, Ge360Brand.WarningSoft, "Costi oltre l'85% del preventivo")
         }
 
         val daysSinceReport = lastReport?.workDate?.let { safeDate(it) }
@@ -285,14 +290,14 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             job.status == JobsiteStore.STATUS_ACTIVE &&
             (lastReport == null || (daysSinceReport != null && daysSinceReport >= 4))
         ) {
-            return Health("ATTENZIONE", "#A85A00", "#FFF4E8", "Rapportino non aggiornato")
+            return Health("ATTENZIONE", Ge360Brand.Warning, Ge360Brand.WarningSoft, "Rapportino non aggiornato")
         }
 
         if (estimate == null) {
-            return Health("DATI MANCANTI", "#667078", "#F2F4F6", "Manca un preventivo accettato collegato")
+            return Health("DATI MANCANTI", Ge360Brand.TextSecondary, Ge360Brand.SurfaceWarm, "Manca un preventivo accettato collegato")
         }
 
-        return Health("OK", "#277A49", "#EDF8F1", "Costi e scadenze sotto controllo")
+        return Health("OK", Ge360Brand.Success, Ge360Brand.SuccessSoft, "Costi e scadenze sotto controllo")
     }
 
     /** Optional summary in the full dashboard, never in the protected bootstrap Home. */
@@ -302,7 +307,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         val rows = agenda.getOrElse {
             container.addView(createAlertCard(
                 "Agenda da verificare", "I dati locali non sono stati modificati. Apri Note e Agenda per maggiori dettagli.",
-                "agenda", "#FFF4E8"))
+                "agenda", Ge360Brand.WarningSoft))
             return
         }
         val now = System.currentTimeMillis()
@@ -316,18 +321,18 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         if (due.isEmpty()) {
             container.addView(createAlertCard(
                 "Apri la tua agenda", "Nuove note, sopralluoghi e attività in un solo posto.",
-                "agenda", "#EEF5FF"))
+                "agenda", Ge360Brand.ForestSoft))
         } else {
             due.take(3).forEach { item ->
                 container.addView(createAlertCard(
                     if (item.scope == AgendaEntry.PRIVATE) "Promemoria privato" else item.title,
                     if (item.dueAt < now) "Da controllare · già in scadenza" else
                         SimpleDateFormat("HH:mm", Locale.ITALY).format(Date(item.dueAt)),
-                    "agenda", if (item.priority == AgendaEntry.HIGH) "#FFF4E8" else "#EEF5FF"))
+                    "agenda", if (item.priority == AgendaEntry.HIGH) Ge360Brand.WarningSoft else Ge360Brand.ForestSoft))
             }
             if (due.size > 3) container.addView(createAlertCard(
                 "Altri impegni", (due.size - 3).toString() + " attività o appuntamenti da vedere",
-                "agenda", "#EEF5FF"))
+                "agenda", Ge360Brand.ForestSoft))
         }
     }
 
@@ -343,16 +348,16 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         container.removeAllViews()
         val quotedJobs = activeSnapshots.count { it.estimate != null }
 
-        container.addView(createKpiCard("CANTIERI", active.toString(), "attivi adesso", "cantieri", "#FFF4E8"))
-        container.addView(createKpiCard("INCASSI", money(totalIncome), "movimenti aziendali", "spese", "#EEF8F1"))
-        container.addView(createKpiCard("USCITE MESE", money(monthExpense), "mese corrente", "spese", "#FFF0F0"))
+        container.addView(createKpiCard("CANTIERI", active.toString(), "attivi adesso", "cantieri", Ge360Brand.WarningSoft))
+        container.addView(createKpiCard("INCASSI", money(totalIncome), "movimenti aziendali", "spese", Ge360Brand.SuccessSoft))
+        container.addView(createKpiCard("USCITE MESE", money(monthExpense), "mese corrente", "spese", Ge360Brand.DangerSoft))
         container.addView(
             createKpiCard(
                 "MARGINE",
                 if (quotedJobs > 0) money(projectMargin) else "—",
                 if (quotedJobs > 0) "$quotedJobs cantieri con preventivo" else "collega preventivi accettati",
                 "preventivi",
-                if (projectMargin >= 0) "#EEF5FF" else "#FFF0F0"
+                if (projectMargin >= 0) Ge360Brand.ForestSoft else Ge360Brand.DangerSoft
             )
         )
     }
@@ -412,12 +417,12 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         var added = 0
 
         critical.take(2).forEach {
-            container.addView(createAlertCard("🔴  ${it.job.displayTitle()}", it.health.reason, "cantieri", "#FFF0EE"))
+            container.addView(createAlertCard("🔴  ${it.job.displayTitle()}", it.health.reason, "cantieri", Ge360Brand.DangerSoft))
             added++
         }
 
         warnings.take(max(0, 3 - added)).forEach {
-            container.addView(createAlertCard("🟠  ${it.job.displayTitle()}", it.health.reason, "cantieri", "#FFF4E8"))
+            container.addView(createAlertCard("🟠  ${it.job.displayTitle()}", it.health.reason, "cantieri", Ge360Brand.WarningSoft))
             added++
         }
 
@@ -427,7 +432,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                     "⚪  ${missing.size} cantier${if (missing.size == 1) "e" else "i"} senza preventivo accettato",
                     "Collega il preventivo per calcolare budget e margine reale.",
                     "preventivi",
-                    "#F2F4F6"
+                    Ge360Brand.SurfaceWarm
                 )
             )
             added++
@@ -439,14 +444,14 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                     "↗  $unassignedExpenses uscit${if (unassignedExpenses == 1) "a" else "e"} non associat${if (unassignedExpenses == 1) "a" else "e"}",
                     "Collegale ai cantieri: altrimenti il margine del lavoro risulta falsato.",
                     "spese",
-                    "#EEF5FF"
+                    Ge360Brand.ForestSoft
                 )
             )
             added++
         }
 
         if (added == 0) {
-            container.addView(createAlertCard("✓  Nessuna urgenza evidente", "I dati registrati non mostrano scadenze superate o costi fuori controllo.", "cantieri", "#EEF8F1"))
+            container.addView(createAlertCard("✓  Nessuna urgenza evidente", "I dati registrati non mostrano scadenze superate o costi fuori controllo.", "cantieri", Ge360Brand.SuccessSoft))
         }
     }
 
@@ -456,12 +461,12 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         container.addView(sectionLead("Portafoglio lavori", "$total cantieri registrati"))
 
         val states = listOf(
-            Triple(JobsiteStore.STATUS_ACTIVE, "#D96B00", "In lavorazione adesso"),
-            Triple(JobsiteStore.STATUS_SCHEDULED, "#4E78A0", "In partenza"),
-            Triple(JobsiteStore.STATUS_ESTIMATE, "#8A6A3F", "Preventivo aperto"),
-            Triple(JobsiteStore.STATUS_INSPECTION, "#7C7F85", "Da sopralluogo"),
-            Triple(JobsiteStore.STATUS_PAUSED, "#B54D4D", "Da sbloccare"),
-            Triple(JobsiteStore.STATUS_COMPLETED, "#44845B", "Conclusi")
+            Triple(JobsiteStore.STATUS_ACTIVE, Ge360Brand.Accent, "In lavorazione adesso"),
+            Triple(JobsiteStore.STATUS_SCHEDULED, Ge360Brand.TechnicalBlue, "In partenza"),
+            Triple(JobsiteStore.STATUS_ESTIMATE, Ge360Brand.Warning, "Preventivo aperto"),
+            Triple(JobsiteStore.STATUS_INSPECTION, Ge360Brand.TextSecondary, "Da sopralluogo"),
+            Triple(JobsiteStore.STATUS_PAUSED, Ge360Brand.Danger, "Da sbloccare"),
+            Triple(JobsiteStore.STATUS_COMPLETED, Ge360Brand.Success, "Conclusi")
         )
 
         states.forEachIndexed { index, (status, color, subtitle) ->
@@ -560,8 +565,9 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             radius = dp(16).toFloat()
             cardElevation = 0f
             strokeWidth = dp(1)
-            strokeColor = Color.parseColor("#E2E4E7")
-            setCardBackgroundColor(Color.WHITE)
+            strokeColor = (Ge360Brand.Border)
+            setCardBackgroundColor(Ge360Brand.Surface)
+            rippleColor = geFeedbackColor(Ge360Brand.Text)
             isClickable = true
             isFocusable = true
             setOnClickListener { openModule("cantieri") }
@@ -576,8 +582,8 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
 
                     addView(TextView(context).apply {
                         text = snapshot.health.label
-                        textSize = 11f
-                        setTextColor(Color.parseColor(snapshot.health.color))
+                        textSize = GeType.CAPTION
+                        setTextColor((snapshot.health.color))
                         setTypeface(typeface, Typeface.BOLD)
                         background = roundedBackground(snapshot.health.background, 10f)
                         setPadding(dp(9), dp(5), dp(9), dp(5))
@@ -585,8 +591,8 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
 
                     addView(TextView(context).apply {
                         text = snapshot.job.status
-                        textSize = 11f
-                        setTextColor(Color.parseColor("#71767C"))
+                        textSize = GeType.CAPTION
+                        setTextColor((Ge360Brand.TextSecondary))
                         gravity = Gravity.END
                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     })
@@ -595,7 +601,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                 addView(TextView(context).apply {
                     text = snapshot.job.displayTitle()
                     textSize = 18f
-                    setTextColor(Color.parseColor("#17191C"))
+                    setTextColor((Ge360Brand.Text))
                     setTypeface(typeface, Typeface.BOLD)
                     setPadding(0, dp(11), 0, 0)
                 })
@@ -604,8 +610,8 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                 if (subtitle.isNotBlank()) {
                     addView(TextView(context).apply {
                         text = subtitle
-                        textSize = 12f
-                        setTextColor(Color.parseColor("#71767C"))
+                        textSize = GeType.BODY_SM
+                        setTextColor((Ge360Brand.TextSecondary))
                         setPadding(0, dp(3), 0, 0)
                     })
                 }
@@ -621,7 +627,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                         margin?.let { money(it) } ?: "—",
                         "ORE LAVORATE",
                         formatMinutes(snapshot.laborMinutes),
-                        leftValueColor = if ((margin ?: 0.0) < 0.0) "#B42318" else "#277A49"
+                        leftValueColor = if ((margin ?: 0.0) < 0.0) Ge360Brand.Danger else Ge360Brand.Success
                     )
                 )
 
@@ -641,17 +647,17 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                                 )
                             }
                         }
-                        textSize = 11f
-                        setTextColor(Color.parseColor("#62676D"))
+                        textSize = GeType.CAPTION
+                        setTextColor((Ge360Brand.TextSecondary))
                         setTypeface(typeface, Typeface.BOLD)
                     })
-                    addView(progressBar(progress, if ((snapshot.daysLeft ?: 1) < 0) "#B42318" else "#D96B00"))
+                    addView(progressBar(progress, if ((snapshot.daysLeft ?: 1) < 0) Ge360Brand.Danger else Ge360Brand.Accent))
                 }
 
                 addView(TextView(context).apply {
                     text = snapshot.health.reason
-                    textSize = 12f
-                    setTextColor(Color.parseColor(snapshot.health.color))
+                    textSize = GeType.BODY_SM
+                    setTextColor((snapshot.health.color))
                     setPadding(0, dp(11), 0, 0)
                     setTypeface(typeface, Typeface.BOLD)
                 })
@@ -659,16 +665,16 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                 val reportText = snapshot.lastReport?.let { "Ultimo rapportino: ${formatIsoDate(it.workDate)}" } ?: "Nessun rapportino giornaliero"
                 addView(TextView(context).apply {
                     text = reportText
-                    textSize = 11f
-                    setTextColor(Color.parseColor("#7A7F85"))
+                    textSize = GeType.CAPTION
+                    setTextColor((Ge360Brand.TextSecondary))
                     setPadding(0, dp(3), 0, 0)
                 })
 
                 marginPercent?.let {
                     addView(TextView(context).apply {
                         text = "Margine teorico ${String.format(Locale.ITALY, "%.1f", it)}% sul preventivo"
-                        textSize = 11f
-                        setTextColor(Color.parseColor("#7A7F85"))
+                        textSize = GeType.CAPTION
+                        setTextColor((Ge360Brand.TextSecondary))
                         setPadding(0, dp(2), 0, 0)
                     })
                 }
@@ -681,49 +687,53 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         leftValue: String,
         rightLabel: String,
         rightValue: String,
-        leftValueColor: String = "#222529",
-        rightValueColor: String = "#222529"
+        leftValueColor: Int = Ge360Brand.Text,
+        rightValueColor: Int = Ge360Brand.Text
     ): View {
         val context = requireContext()
         return LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(metricCell(leftLabel, leftValue, leftValueColor), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(
-                metricCell(rightLabel, rightValue, rightValueColor),
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(14) }
-            )
+            val stacked = GeVisualPolicy.stackedHeader(resources.configuration.screenWidthDp, resources.configuration.fontScale)
+            orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            addView(metricCell(leftLabel, leftValue, leftValueColor),
+                if (stacked) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f))
+            addView(metricCell(rightLabel, rightValue, rightValueColor),
+                (if (stacked) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f)).apply {
+                    if (stacked) topMargin = dp(GeSpace.SM) else marginStart = dp(GeSpace.MD)
+                })
         }
     }
 
-    private fun metricCell(label: String, value: String, valueColor: String): View {
+    private fun metricCell(label: String, value: String, valueColor: Int): View {
         val context = requireContext()
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(TextView(context).apply {
                 text = label
-                textSize = 10f
-                setTextColor(Color.parseColor("#7A7F85"))
+                textSize = GeType.CAPTION
+                setTextColor((Ge360Brand.TextSecondary))
                 setTypeface(typeface, Typeface.BOLD)
             })
             addView(TextView(context).apply {
                 text = value
                 textSize = 16f
-                setTextColor(Color.parseColor(valueColor))
+                setTextColor((valueColor))
                 setTypeface(typeface, Typeface.BOLD)
                 setPadding(0, dp(3), 0, 0)
             })
         }
     }
 
-    private fun createKpiCard(label: String, value: String, subtitle: String, module: String, background: String): View {
+    private fun createKpiCard(label: String, value: String, subtitle: String, module: String, background: Int): View {
         val context = requireContext()
         return MaterialCardView(context).apply {
             radius = dp(18).toFloat()
             cardElevation = 0f
             strokeWidth = dp(1)
-            strokeColor = Color.parseColor("#E2E4E7")
-            setCardBackgroundColor(Color.parseColor(background))
-            layoutParams = LinearLayout.LayoutParams(dp(164), dp(116)).apply { marginEnd = dp(10) }
+            strokeColor = (Ge360Brand.Border)
+            setCardBackgroundColor((background))
+            layoutParams = LinearLayout.LayoutParams(dp(if (resources.configuration.fontScale > 1.25f) 232 else 180), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(GeSpace.SM) }
+            minimumHeight = dp(116)
+            rippleColor = geFeedbackColor(Ge360Brand.Text)
             isClickable = true
             isFocusable = true
             setOnClickListener { openModule(module) }
@@ -734,29 +744,28 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                 setPadding(dp(15))
                 addView(TextView(context).apply {
                     text = label
-                    textSize = 11f
-                    setTextColor(Color.parseColor("#6B7076"))
+                    textSize = GeType.CAPTION
+                    setTextColor((Ge360Brand.TextSecondary))
                     setTypeface(typeface, Typeface.BOLD)
                 })
                 addView(TextView(context).apply {
                     text = value
                     textSize = if (value.length > 10) 19f else 25f
-                    setTextColor(Color.parseColor("#15171A"))
+                    setTextColor((Ge360Brand.Text))
                     setTypeface(typeface, Typeface.BOLD)
                     setPadding(0, dp(7), 0, 0)
                 })
                 addView(TextView(context).apply {
                     text = subtitle
-                    textSize = 11f
-                    setTextColor(Color.parseColor("#60656B"))
+                    textSize = GeType.CAPTION
+                    setTextColor((Ge360Brand.TextSecondary))
                     setPadding(0, dp(3), 0, 0)
-                    maxLines = 2
                 })
             })
         }
     }
 
-    private fun createStatusRow(title: String, subtitle: String, count: Int, total: Int, color: String): View {
+    private fun createStatusRow(title: String, subtitle: String, count: Int, total: Int, color: Int): View {
         val context = requireContext()
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -771,20 +780,20 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                     addView(TextView(context).apply {
                         text = title
                         textSize = 14f
-                        setTextColor(Color.parseColor("#25282C"))
+                        setTextColor((Ge360Brand.Text))
                         setTypeface(typeface, Typeface.BOLD)
                     })
                     addView(TextView(context).apply {
                         text = subtitle
-                        textSize = 11f
-                        setTextColor(Color.parseColor("#777C82"))
+                        textSize = GeType.CAPTION
+                        setTextColor((Ge360Brand.TextSecondary))
                         setPadding(0, dp(2), 0, 0)
                     })
                 })
                 addView(TextView(context).apply {
                     text = count.toString()
                     textSize = 18f
-                    setTextColor(Color.parseColor(color))
+                    setTextColor((color))
                     setTypeface(typeface, Typeface.BOLD)
                 })
             })
@@ -805,19 +814,19 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                 addView(TextView(context).apply {
                     text = label
                     textSize = 13f
-                    setTextColor(Color.parseColor("#30343A"))
+                    setTextColor((Ge360Brand.Text))
                     setTypeface(typeface, Typeface.BOLD)
                     layoutParams = LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.WRAP_CONTENT)
                 })
                 addView(TextView(context).apply {
                     text = "Entrate ${money(income)} · Uscite ${money(expense)}"
-                    textSize = 11f
-                    setTextColor(Color.parseColor("#70757B"))
+                    textSize = GeType.CAPTION
+                    setTextColor((Ge360Brand.TextSecondary))
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
             })
-            addView(valueBar(income / maxValue, "#3E8B5B"))
-            addView(valueBar(expense / maxValue, "#C05757"))
+            addView(valueBar(income / maxValue, Ge360Brand.Success))
+            addView(valueBar(expense / maxValue, Ge360Brand.Danger))
         }
     }
 
@@ -832,18 +841,18 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                 addView(TextView(context).apply {
                     text = category
                     textSize = 13f
-                    setTextColor(Color.parseColor("#30343A"))
+                    setTextColor((Ge360Brand.Text))
                     setTypeface(typeface, Typeface.BOLD)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
                 addView(TextView(context).apply {
                     text = money(value)
                     textSize = 13f
-                    setTextColor(Color.parseColor("#30343A"))
+                    setTextColor((Ge360Brand.Text))
                     setTypeface(typeface, Typeface.BOLD)
                 })
             })
-            addView(valueBar(value / maxValue, "#D96B00"))
+            addView(valueBar(value / maxValue, Ge360Brand.Accent))
         }
     }
 
@@ -858,9 +867,9 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             addView(TextView(context).apply {
                 text = if (income) "↓" else "↑"
                 textSize = 18f
-                setTextColor(Color.parseColor(if (income) "#277A49" else "#B54D4D"))
+                setTextColor((if (income) Ge360Brand.Success else Ge360Brand.Danger))
                 gravity = Gravity.CENTER
-                background = roundedBackground(if (income) "#EEF8F1" else "#FFF0F0", 12f)
+                background = roundedBackground(if (income) Ge360Brand.SuccessSoft else Ge360Brand.DangerSoft, 12f)
                 layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
             })
 
@@ -870,13 +879,13 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                 addView(TextView(context).apply {
                     text = record.category.ifBlank { if (income) "Entrata" else "Uscita" }
                     textSize = 14f
-                    setTextColor(Color.parseColor("#25282C"))
+                    setTextColor((Ge360Brand.Text))
                     setTypeface(typeface, Typeface.BOLD)
                 })
                 addView(TextView(context).apply {
                     text = listOf(record.jobsiteTitle, record.note, formatIsoDate(record.date)).filter { it.isNotBlank() }.take(2).joinToString(" · ")
-                    textSize = 11f
-                    setTextColor(Color.parseColor("#777C82"))
+                    textSize = GeType.CAPTION
+                    setTextColor((Ge360Brand.TextSecondary))
                     setPadding(0, dp(2), 0, 0)
                     maxLines = 1
                 })
@@ -885,20 +894,21 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             addView(TextView(context).apply {
                 text = "${if (income) "+" else "-"}${money(record.amount)}"
                 textSize = 14f
-                setTextColor(Color.parseColor(if (income) "#277A49" else "#B54D4D"))
+                setTextColor((if (income) Ge360Brand.Success else Ge360Brand.Danger))
                 setTypeface(typeface, Typeface.BOLD)
             })
         }
     }
 
-    private fun createAlertCard(title: String, subtitle: String, module: String, background: String): View {
+    private fun createAlertCard(title: String, subtitle: String, module: String, background: Int): View {
         val context = requireContext()
         return MaterialCardView(context).apply {
             radius = dp(15).toFloat()
             cardElevation = 0f
             strokeWidth = 0
-            setCardBackgroundColor(Color.parseColor(background))
+            setCardBackgroundColor((background))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(9) }
+            rippleColor = geFeedbackColor(Ge360Brand.Text)
             isClickable = true
             isFocusable = true
             setOnClickListener { openModule(module) }
@@ -908,13 +918,13 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                 addView(TextView(context).apply {
                     text = title
                     textSize = 14f
-                    setTextColor(Color.parseColor("#25282C"))
+                    setTextColor((Ge360Brand.Text))
                     setTypeface(typeface, Typeface.BOLD)
                 })
                 addView(TextView(context).apply {
                     text = subtitle
-                    textSize = 12f
-                    setTextColor(Color.parseColor("#666B71"))
+                    textSize = GeType.BODY_SM
+                    setTextColor((Ge360Brand.TextSecondary))
                     setPadding(0, dp(4), 0, 0)
                 })
             })
@@ -929,13 +939,13 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             addView(TextView(context).apply {
                 text = title
                 textSize = 15f
-                setTextColor(Color.parseColor("#222529"))
+                setTextColor((Ge360Brand.Text))
                 setTypeface(typeface, Typeface.BOLD)
             })
             addView(TextView(context).apply {
                 text = subtitle
-                textSize = 11f
-                setTextColor(Color.parseColor("#777C82"))
+                textSize = GeType.CAPTION
+                setTextColor((Ge360Brand.TextSecondary))
                 setPadding(0, dp(2), 0, 0)
             })
         }
@@ -949,42 +959,42 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             addView(TextView(context).apply {
                 text = title
                 textSize = 14f
-                setTextColor(Color.parseColor("#35393E"))
+                setTextColor((Ge360Brand.Text))
                 setTypeface(typeface, Typeface.BOLD)
             })
             addView(TextView(context).apply {
                 text = subtitle
-                textSize = 12f
-                setTextColor(Color.parseColor("#777C82"))
+                textSize = GeType.BODY_SM
+                setTextColor((Ge360Brand.TextSecondary))
                 setPadding(0, dp(4), 0, 0)
             })
         }
     }
 
-    private fun progressBar(percent: Int, color: String): View {
+    private fun progressBar(percent: Int, color: Int): View {
         val context = requireContext()
         return LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(7), 0, 0)
             addView(View(context).apply { background = roundedBackground(color, 4f) }, LinearLayout.LayoutParams(0, dp(6), percent.coerceIn(0, 100).toFloat()))
-            addView(View(context).apply { background = roundedBackground("#ECEEF0", 4f) }, LinearLayout.LayoutParams(0, dp(6), (100 - percent.coerceIn(0, 100)).toFloat()))
+            addView(View(context).apply { background = roundedBackground(Ge360Brand.Border, 4f) }, LinearLayout.LayoutParams(0, dp(6), (100 - percent.coerceIn(0, 100)).toFloat()))
         }
     }
 
-    private fun valueBar(ratio: Double, color: String): View {
+    private fun valueBar(ratio: Double, color: Int): View {
         val context = requireContext()
         val percent = (ratio.coerceIn(0.0, 1.0) * 100).roundToInt()
         return LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(5), 0, 0)
             addView(View(context).apply { background = roundedBackground(color, 4f) }, LinearLayout.LayoutParams(0, dp(5), percent.coerceAtLeast(1).toFloat()))
-            addView(View(context).apply { background = roundedBackground("#ECEEF0", 4f) }, LinearLayout.LayoutParams(0, dp(5), (100 - percent.coerceAtLeast(1)).coerceAtLeast(0).toFloat()))
+            addView(View(context).apply { background = roundedBackground(Ge360Brand.Border, 4f) }, LinearLayout.LayoutParams(0, dp(5), (100 - percent.coerceAtLeast(1)).coerceAtLeast(0).toFloat()))
         }
     }
 
     private fun divider(): View = View(requireContext()).apply {
-        setBackgroundColor(Color.parseColor("#ECEEF0"))
+        setBackgroundColor((Ge360Brand.Border))
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
     }
 
@@ -992,10 +1002,10 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         layoutParams = LinearLayout.LayoutParams(1, height)
     }
 
-    private fun roundedBackground(color: String, radiusDp: Float): GradientDrawable = GradientDrawable().apply {
+    private fun roundedBackground(color: Int, radiusDp: Float): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = dp(radiusDp.toInt()).toFloat()
-        setColor(Color.parseColor(color))
+        setColor((color))
     }
 
     private fun renderModules(root: View) {
@@ -1010,9 +1020,10 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             radius = dp(16).toFloat()
             cardElevation = 0f
             strokeWidth = dp(1)
-            strokeColor = Color.parseColor("#E4E6E8")
-            setCardBackgroundColor(Color.WHITE)
+            strokeColor = (Ge360Brand.Border)
+            setCardBackgroundColor(Ge360Brand.Surface)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(9) }
+            rippleColor = geFeedbackColor(Ge360Brand.Text)
             isClickable = module.enabled
             isFocusable = module.enabled
             setOnClickListener { if (module.enabled) openModule(module.id) }
@@ -1026,21 +1037,20 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                     addView(TextView(context).apply {
                         text = module.title
                         textSize = 15f
-                        setTextColor(Color.parseColor("#202327"))
+                        setTextColor((Ge360Brand.Text))
                         setTypeface(typeface, Typeface.BOLD)
                     })
                     addView(TextView(context).apply {
                         text = module.subtitle
-                        textSize = 12f
-                        setTextColor(Color.parseColor("#74797F"))
+                        textSize = GeType.BODY_SM
+                        setTextColor((Ge360Brand.TextSecondary))
                         setPadding(0, dp(3), 0, 0)
-                        maxLines = 2
-                    })
+                        })
                 })
                 addView(TextView(context).apply {
                     text = "›"
                     textSize = 24f
-                    setTextColor(Color.parseColor("#B85700"))
+                    setTextColor((Ge360Brand.Accent))
                     setPadding(dp(10), 0, 0, 0)
                 })
             })

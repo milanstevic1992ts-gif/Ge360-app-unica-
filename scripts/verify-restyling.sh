@@ -115,7 +115,6 @@ fi
 # che si inverte con sopra un testo che non si inverte.
 ALLOWED_HARDCODED_COLORS="
 core/common/src/main/java/it/edilmilan/ge360/core/common/ui/Ge360Brand.kt
-feature/home/src/main/java/it/edilmilan/ge360/home/HomeFragment.kt
 feature/cantieri/src/main/java/it/edilmilan/ge360/cantieri/JobsiteProgressActivity.kt
 feature/centrocantiere/src/main/java/it/edilmilan/ge360/centrocantiere/JobsiteTaskPlanActivity.kt
 feature/centrocantiere/src/main/java/it/edilmilan/ge360/centrocantiere/JobsiteCostAnalyticsActivity.kt

@@ -1,0 +1,14 @@
+package it.edilmilan.ge360.core.common.ui
+
+/** Pure layout and motion decisions; no runtime configuration cache. */
+object GeVisualPolicy {
+    fun stackedHeader(widthDp: Int, fontScale: Float): Boolean = widthDp < 360 || fontScale > 1.25f
+    fun tileColumns(widthDp: Int, fontScale: Float): Int = if (stackedHeader(widthDp, fontScale)) 1 else 2
+    fun navigationHeight(fontScale: Float): Int = when {
+        fontScale >= 1.75f -> 108
+        fontScale > 1.25f -> 92
+        else -> 72
+    }
+    fun animateNavigation(userInitiated: Boolean, systemEnabled: Boolean): Boolean =
+        userInitiated && systemEnabled
+}
