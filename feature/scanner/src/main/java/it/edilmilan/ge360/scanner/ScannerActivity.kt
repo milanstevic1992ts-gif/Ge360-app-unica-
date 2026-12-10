@@ -104,7 +104,7 @@ class ScannerActivity : AppCompatActivity() {
 
         // Arrivo diretto da "Oggi": parte subito la scansione, perche' il gesto
         // quotidiano e' inquadrare uno scontrino, non sfogliare l'archivio.
-        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_SCAN_NOW, false)) {
+        if (savedInstanceState == null && (intent.getBooleanExtra(EXTRA_SCAN_NOW, false) || intent.action == Ge360Contracts.ACTION_SCAN_EXPENSE)) {
             startScan()
         }
     }
@@ -241,11 +241,12 @@ class ScannerActivity : AppCompatActivity() {
         if (record.jobsiteId.isBlank()) {
             val suggested = parsed.suggestedJob?.lowercase(Locale.ITALY).orEmpty()
             if (suggested.isNotBlank()) {
-                jobsiteStore.list().firstOrNull {
-                    it.address.lowercase(Locale.ITALY) in suggested ||
-                        it.displayTitle().lowercase(Locale.ITALY) in suggested ||
-                        suggested in it.address.lowercase(Locale.ITALY)
-                }?.let { applyJobsite(record, it) }
+                jobsiteStore.list().filter {
+                    val address = it.address.lowercase(Locale.ITALY).trim()
+                    val title = it.displayTitle().lowercase(Locale.ITALY).trim()
+                    (address.isNotBlank() && (address in suggested || suggested in address)) ||
+                        (title.isNotBlank() && title in suggested)
+                }.singleOrNull()?.let { applyJobsite(record, it) }
             }
         }
         setProcessing(false, "OCR completato · controlla i dati")
@@ -316,7 +317,7 @@ class ScannerActivity : AppCompatActivity() {
                 staleExpenseLink -> "Ricrea la voce Uscita mancante in Spese"
                 else -> "Crea anche una voce Uscita in Spese"
             }
-            isChecked = linkedExpense != null || (record.totalAmount != null && record.type !in setOf("DDT", "FIR"))
+            isChecked = linkedExpense != null || (intent.action != Ge360Contracts.ACTION_SCAN_EXPENSE && record.totalAmount != null && record.type !in setOf("DDT", "FIR"))
             setPadding(0, dp(10), 0, dp(4))
         }
         content.addView(createExpense)
@@ -348,7 +349,7 @@ class ScannerActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
                 val amount = total.text.toString().replace(',', '.').toDoubleOrNull()
-                if (createExpense.isChecked && (amount == null || amount <= 0.0)) {
+                if (createExpense.isChecked && (amount == null || !amount.isFinite() || amount <= 0.0)) {
                     total.error = "Serve un totale valido per creare/aggiornare la Spesa"
                     return@setOnClickListener
                 }
@@ -364,10 +365,16 @@ class ScannerActivity : AppCompatActivity() {
                     record.expenseGe360Id = ""
                     record.status = ScannerDocument.STATUS_REVIEWED
                 }
+                var documentSaved = false
+                var movementSaved = false
+                try {
                 store.save(record)
+                documentSaved = true
 
                 if (createExpense.isChecked && amount != null && amount > 0.0) {
-                    val tx = linkedExpense?.copy() ?: FinanceRecord(type = FinanceType.EXPENSE)
+                    val stableId = ReceiptExpenseIdentity.forDocument(record.ge360Id)
+                    val recovered = if (linkedExpense == null) financeStore.getByGe360Id(stableId) else null
+                    val tx = linkedExpense?.copy() ?: FinanceRecord(ge360Id = stableId, type = FinanceType.EXPENSE)
                     tx.type = FinanceType.EXPENSE
                     tx.amount = amount
                     tx.category = record.category.ifBlank { "Altro" }
@@ -377,12 +384,30 @@ class ScannerActivity : AppCompatActivity() {
                     tx.jobsiteId = record.jobsiteId
                     tx.jobsiteCode = record.jobsiteCode
                     tx.jobsiteTitle = record.jobsiteTitle
-                    financeStore.save(tx)
-                    store.markExpenseCreated(record.id, tx.ge360Id)
+                    if (recovered != null) {
+                        require(ReceiptExpenseIdentity.sameMovement(recovered, tx)) {
+                            "Spesa già presente con dati diversi: verifica il registro"
+                        }
+                        movementSaved = true
+                        store.markExpenseCreated(record.id, recovered.ge360Id)
+                    } else {
+                        financeStore.save(tx)
+                        movementSaved = true
+                        store.markExpenseCreated(record.id, tx.ge360Id)
+                    }
                 }
                 dialog.dismiss()
                 loadDocuments()
-                Toast.makeText(this, "Documento salvato", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, if (createExpense.isChecked) "Documento e spesa salvati" else "Documento salvato", Toast.LENGTH_SHORT).show()
+                } catch (error: Exception) {
+                    if (documentSaved) {
+                        dialog.dismiss()
+                        loadDocuments()
+                        val message = if (movementSaved) "Spesa registrata, collegamento da riprovare riaprendo il documento."
+                            else "Documento archiviato. Spesa non registrata: " + (error.message ?: "controlla i dati")
+                        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                    } else Toast.makeText(this, "Documento non salvato: " + (error.message ?: "riprova"), Toast.LENGTH_LONG).show()
+                }
             }
         }
         dialog.show()

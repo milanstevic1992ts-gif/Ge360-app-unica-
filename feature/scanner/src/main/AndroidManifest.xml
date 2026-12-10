@@ -3,7 +3,12 @@
     <application>
         <activity
             android:name=".ScannerActivity"
-            android:exported="false" />
+            android:exported="false">
+            <intent-filter>
+                <action android:name="it.edilmilan.ge360.action.SCAN_EXPENSE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".FirActivity"
             android:exported="false" />
