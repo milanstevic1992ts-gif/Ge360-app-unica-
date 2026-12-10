@@ -21,6 +21,7 @@ import com.google.android.material.card.MaterialCardView
 import it.edilmilan.ge360.clienti.ClientRecord
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.common.Ge360Contracts
+import it.edilmilan.ge360.core.common.JobsiteContextPolicy
 import it.edilmilan.ge360.core.common.ui.GeReadLoader
 import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.GeSpace
@@ -121,7 +122,7 @@ class JobsitesActivity : AppCompatActivity() {
             override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup?): View {
                 val job = getItem(position)
                 val title = job.displayTitle()
-                val detail = listOf(job.clientName, job.address, job.workType)
+                val detail = listOf(job.clientName, job.address, job.workType, job.code)
                     .filter { it.isNotBlank() && !it.equals(title,true) }.distinct().joinToString(" · ")
                 return geWorkRow(title, detail, job.status, "⋮",
                     "Opzioni ${job.displayTitle()}") { showJobsiteActions(job) }
@@ -150,6 +151,9 @@ class JobsitesActivity : AppCompatActivity() {
     private fun loadJobsites() {
         if (!::list.isInitialized) return
         ready = false
+        visibleRows = emptyList()
+        adapter.notifyDataSetChanged()
+        empty.text = "Aggiornamento cantieri…"
         countLabel.text = "Aggiornamento cantieri…"
         val app = applicationContext
         loader.submit(work = { JobsiteStore(app).use { it.list() } }) { result ->
@@ -180,8 +184,9 @@ class JobsitesActivity : AppCompatActivity() {
             val state = if (activeStatus == "Tutti") job.status != JobsiteStore.STATUS_ARCHIVED
                 else job.status == activeStatus
             state && words.all { it in haystack }
-        }
-        countLabel.text = "${visibleRows.size} cantieri · ${activeStatus}"
+        }.sortedWith(compareBy<JobsiteRecord> { JobsiteContextPolicy.priority(it.status) }
+            .thenByDescending { it.updatedAt }.thenBy { it.id })
+        countLabel.text = "${visibleRows.size} cantieri · ${if (activeStatus == "Tutti") "Non archiviati" else activeStatus}"
         countLabel.setOnClickListener(null)
         empty.text = if (activeStatus == JobsiteStore.STATUS_ARCHIVED) "Nessun cantiere archiviato per questo filtro."
             else "Nessun risultato. Cambia filtro o crea un cantiere."

@@ -23,6 +23,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.card.MaterialCardView
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
+import it.edilmilan.ge360.core.common.Ge360Contracts
 import it.edilmilan.ge360.core.common.ui.BaseGeActivity
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.GeFilterRow
@@ -111,7 +112,16 @@ class ExpensesActivity : BaseGeActivity() {
             } else {
                 FinanceType.EXPENSE
             }
-            showEditor(FinanceRecord(date = LocalDate.now().toString(), type = type), type)
+            val uuid = intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty()
+            val job = if (uuid.isBlank()) null else jobsiteStore.getByGe360Id(uuid)
+            if (uuid.isNotBlank() && job == null) {
+                toast("Cantiere non disponibile: movimento non avviato")
+                finish()
+                return
+            }
+            showEditor(FinanceRecord(date = LocalDate.now().toString(), type = type,
+                jobsiteId = job?.ge360Id.orEmpty(), jobsiteCode = job?.code.orEmpty(),
+                jobsiteTitle = job?.displayTitle().orEmpty()), type)
         }
     }
 

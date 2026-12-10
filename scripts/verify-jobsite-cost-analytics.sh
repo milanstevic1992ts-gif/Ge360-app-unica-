@@ -33,7 +33,7 @@ grep -Fq 'EXTERNAL_ROLE_PREFIX' "$activity"
 grep -Fq 'unitCost = stock.avgUnitCost' "$materials"
 grep -Fq 'defaultType == MaterialStockMovement.TYPE_CONSUME' "$materials"
 
-grep -Fq 'Costi / statistiche' "$hub"
+grep -Fq 'Costi e statistiche' "$hub"
 grep -Fq 'JobsiteCostAnalyticsActivity::class.java' "$hub"
 grep -Fq 'android:name=".JobsiteCostAnalyticsActivity"' "$manifest"
 grep -Fq 'versionCode = 2126' "$gradle"

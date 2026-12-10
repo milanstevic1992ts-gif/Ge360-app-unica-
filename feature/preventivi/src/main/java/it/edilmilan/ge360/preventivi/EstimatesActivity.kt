@@ -35,6 +35,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
+import it.edilmilan.ge360.core.common.Ge360Contracts
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
@@ -72,6 +73,7 @@ class EstimatesActivity : AppCompatActivity() {
     private lateinit var search: EditText
     private lateinit var adapter: EstimateAdapter
     private lateinit var statusText: TextView
+    private val requestedJobId by lazy { intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty() }
     private var filter = "Tutti"
     private var archiveRows: List<EstimateArchiveRow> = emptyList()
     private val archiveLoader = GeReadLoader<List<EstimateArchiveRow>>()
@@ -115,6 +117,11 @@ class EstimatesActivity : AppCompatActivity() {
         jobsites = JobsiteStore(this)
         finances = FinanceStore(this)
         daily = DailyStore(this)
+        if (requestedJobId.isNotBlank() && jobsites.getByGe360Id(requestedJobId) == null) {
+            toast("Cantiere non disponibile")
+            finish()
+            return
+        }
         pendingEvidenceEstimate = savedInstanceState?.getString("pending_evidence_estimate").orEmpty()
         pendingEvidenceEconomics = savedInstanceState?.getString("pending_evidence_economics").orEmpty()
         pendingEvidenceCorrection = savedInstanceState?.getString("pending_evidence_correction").orEmpty()
@@ -125,10 +132,12 @@ class EstimatesActivity : AppCompatActivity() {
             val existingId = intent.getStringExtra(EXTRA_ESTIMATE_ID)?.takeIf { it.isNotBlank() }
             if (existingId != null) {
                 store.getByGe360Id(existingId)?.let { current ->
-                    if (store.isProtected(current)) actions(current) else editItems(current)
+                    if (requestedJobId.isNotBlank() && current.jobsiteId != requestedJobId) {
+                        toast("Preventivo non collegato a questo cantiere")
+                    } else if (store.isProtected(current)) actions(current) else editItems(current)
                 }
             } else if (intent.getBooleanExtra(EXTRA_CREATE_NEW, false)) {
-                editHeader(EstimateRecord())
+                newEstimateFromContext()
             }
         }
     }
@@ -167,7 +176,8 @@ class EstimatesActivity : AppCompatActivity() {
     private fun buildScreen(): View {
         val root = geScreen()
         root.addView(buildScreenHeaderWithSubtitle(
-            context = this, title = "Preventivi", subtitle = "Cerca, apri, prepara.",
+            context = this, title = "Preventivi", subtitle = if (requestedJobId.isBlank()) "Cerca, apri, prepara."
+                else "Cantiere: " + (jobsites.getByGe360Id(requestedJobId)?.displayTitle() ?: "non disponibile"),
             onBack = { finish() }, trailingLabel = "Dati", onTrailingClick = { dataMenu() }
         ))
         statusText = geSignatureText("Caricamento preventivi…", GeType.BODY_SM)
@@ -203,7 +213,7 @@ class EstimatesActivity : AppCompatActivity() {
             addView(archiveEmpty, android.widget.FrameLayout.LayoutParams(-1, -1))
             list.emptyView = archiveEmpty
         }, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(gePrimaryButton("+ Nuovo preventivo") { editHeader(EstimateRecord()) },
+        root.addView(gePrimaryButton("+ Nuovo preventivo") { newEstimateFromContext() },
             LinearLayout.LayoutParams(-1, dp(GeTouch.COMFORTABLE)))
         root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -223,7 +233,7 @@ class EstimatesActivity : AppCompatActivity() {
         statusText.text = "Aggiornamento preventivi…"
         archiveLoader.submit(work = {
             val reader = EstimateStore(app)
-            try { reader.archiveRows() } finally { reader.close() }
+            try { reader.archiveRows(requestedJobId) } finally { reader.close() }
         }) { result ->
             if (isFinishing || isDestroyed) return@submit
             result.onSuccess {
@@ -257,6 +267,7 @@ class EstimatesActivity : AppCompatActivity() {
         runCatching {
             val fresh = store.getByGe360Id(row.uuid) ?: error("Preventivo non disponibile")
             require(fresh.id == row.localId) { "Identità preventivo cambiata" }
+            require(requestedJobId.isBlank() || fresh.jobsiteId == requestedJobId) { "Preventivo non più collegato a questo cantiere" }
             if (menu || store.isProtected(fresh)) actions(fresh)
             else editItems(fresh)
         }.onFailure { toast(it.message ?: "Apertura non disponibile"); refresh() }
@@ -815,6 +826,21 @@ class EstimatesActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun newEstimateFromContext() {
+        if (requestedJobId.isBlank()) { editHeader(EstimateRecord()); return }
+        val job = jobsites.getByGe360Id(requestedJobId) ?: run {
+            toast("Cantiere non disponibile"); return
+        }
+        // Match client via UUID, not a possibly reused local ID.
+        val client = clients.search().firstOrNull {
+            job.clientGe360Id.isNotBlank() && it.ge360Id == job.clientGe360Id
+        }
+        editHeader(EstimateRecord(clientId = client?.id ?: 0L,
+            clientGe360Id = client?.ge360Id.orEmpty(), clientName = job.clientName,
+            jobsiteId = job.ge360Id, jobsiteCode = job.code, jobsiteTitle = job.displayTitle(),
+            workType = job.workType))
+    }
+
     private fun editHeader(source: EstimateRecord) {
         if (source.id > 0 && store.isProtected(store.get(source.id) ?: return)) {
             showIntegrity(source)
@@ -858,7 +884,10 @@ class EstimatesActivity : AppCompatActivity() {
             jobSpin.setSelection(if (index >= 0) index + 1 else 0)
         }
         loadJobs()
-        clientSpin.onItemSelectedListener = Selected { loadJobs(if (r.id > 0) r.jobsiteId else "") }
+        clientSpin.onItemSelectedListener = Selected {
+            val keep = visibleJobs.getOrNull(jobSpin.selectedItemPosition - 1)?.ge360Id ?: r.jobsiteId
+            loadJobs(keep)
+        }
         box.addView(jobSpin, lp52())
 
         val title = input(r.title, "Titolo preventivo")

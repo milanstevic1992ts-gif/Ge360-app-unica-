@@ -22,6 +22,7 @@ import com.google.android.material.card.MaterialCardView
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.core.common.Ge360Contracts
+import it.edilmilan.ge360.core.common.JobsiteContextPolicy
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.applyGe360Card
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
@@ -364,9 +365,7 @@ class JobsiteLaborActivity : AppCompatActivity() {
     private fun resolveJobsite(): JobsiteRecord? {
         val uuid = intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty()
         val localId = intent.getLongExtra(Ge360Contracts.EXTRA_JOBSITE_LOCAL_ID, 0L)
-        return jobsiteStore.list().firstOrNull {
-            (uuid.isNotBlank() && it.ge360Id == uuid) || (localId > 0L && it.id == localId)
-        }
+        return JobsiteContextPolicy.resolve(uuid, localId, jobsiteStore::getByGe360Id, jobsiteStore::get)
     }
 
     private fun infoCard(title: String, text: String): View = MaterialCardView(this).apply {

@@ -23,7 +23,16 @@ import it.edilmilan.ge360.attrezzi.WorkPreparationActivity
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.core.common.Ge360Contracts
+import it.edilmilan.ge360.core.common.JobsiteContextPolicy
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
+import it.edilmilan.ge360.core.common.ui.geScreen
+import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
+import it.edilmilan.ge360.core.common.ui.geActionBar
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.gePrimaryButton
+import it.edilmilan.ge360.core.common.ui.geResponsiveTiles
+import it.edilmilan.ge360.core.common.ui.geActionTile
+import it.edilmilan.ge360.core.common.ui.geStatRow
 import it.edilmilan.ge360.galleria.GalleryActivity
 import it.edilmilan.ge360.galleria.GalleryStore
 import it.edilmilan.ge360.giornata.DailyStore
@@ -68,9 +77,8 @@ class JobsiteCenterActivity : AppCompatActivity() {
 
         val requestedId = intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty()
         val requestedLocalId = intent.getLongExtra(Ge360Contracts.EXTRA_JOBSITE_LOCAL_ID, 0L)
-        jobsite = jobsiteStore.list().firstOrNull {
-            (requestedId.isNotBlank() && it.ge360Id == requestedId) || (requestedLocalId > 0 && it.id == requestedLocalId)
-        } ?: run {
+        jobsite = JobsiteContextPolicy.resolve(requestedId, requestedLocalId,
+            jobsiteStore::getByGe360Id, jobsiteStore::get) ?: run {
             Toast.makeText(this, "Cantiere non trovato", Toast.LENGTH_LONG).show()
             finish()
             return
@@ -98,34 +106,9 @@ class JobsiteCenterActivity : AppCompatActivity() {
     }
 
     private fun buildScreen(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(22))
-            setBackgroundColor(Ge360Brand.Surface)
-        }
-
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(MaterialButton(this@JobsiteCenterActivity).apply {
-                text = "←"
-                setOnClickListener { finish() }
-            }, LinearLayout.LayoutParams(dp(54), dp(48)))
-            addView(LinearLayout(this@JobsiteCenterActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(TextView(this@JobsiteCenterActivity).apply {
-                    text = jobsite.displayTitle()
-                    textSize = 23f
-                    setTextColor(Ge360Brand.Text)
-                    setTypeface(typeface, Typeface.BOLD)
-                })
-                addView(TextView(this@JobsiteCenterActivity).apply {
-                    text = listOf(jobsite.code, jobsite.workType, jobsite.status).filter { it.isNotBlank() }.joinToString(" · ")
-                    textSize = 12f
-                    setTextColor(Ge360Brand.TextSecondary)
-                })
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        })
+        val root = geScreen()
+        root.addView(buildScreenHeaderWithSubtitle(this, "Lavori e cronologia",
+            jobsite.displayTitle() + " · " + jobsite.status, onBack = { finish() }))
 
         val scroll = ScrollView(this)
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -145,12 +128,11 @@ class JobsiteCenterActivity : AppCompatActivity() {
             setPadding(dp(4), 0, dp(4), dp(8))
         }
         body.addView(checklistSubtitle)
-        body.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(actionButton("＋ ATTIVITÀ") { showAddTaskDialog() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(5) })
-            addView(actionButton("MODELLO") { showTemplateDialog() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(5); marginEnd = dp(5) })
-            addView(actionButton("PREVENTIVO") { showEstimateImport() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(5) })
-        })
+        body.addView(gePrimaryButton("+ Attività") { showAddTaskDialog() })
+        body.addView(geActionBar(
+            geSecondaryButton("Da modello") { showTemplateDialog() },
+            geSecondaryButton("Da preventivo") { showEstimateImport() }
+        ))
         body.addView(actionButton("🗓 PIANO LAVORAZIONI · DURATE E DIPENDENZE") {
             openContext(JobsiteTaskPlanActivity::class.java)
         }, full(dp(50)))
@@ -182,34 +164,14 @@ class JobsiteCenterActivity : AppCompatActivity() {
         ))
         addView(actionRow(
             "🧾 Preventivi" to { openContext(EstimatesActivity::class.java) },
-            "💶 Spese" to { openContext(ExpensesActivity::class.java) }
+            "Registro spese · generale" to { openContext(ExpensesActivity::class.java) }
         ))
     }
 
-    private fun actionRow(left: Pair<String, () -> Unit>, right: Pair<String, () -> Unit>): View = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        addView(quickCard(left.first, left.second), LinearLayout.LayoutParams(0, dp(66), 1f).apply { marginEnd = dp(5); bottomMargin = dp(10) })
-        addView(quickCard(right.first, right.second), LinearLayout.LayoutParams(0, dp(66), 1f).apply { marginStart = dp(5); bottomMargin = dp(10) })
-    }
-
-    private fun quickCard(title: String, action: () -> Unit): View = MaterialCardView(this).apply {
-        radius = dp(15).toFloat()
-        cardElevation = 0f
-        strokeWidth = dp(1)
-        strokeColor = Ge360Brand.Border
-        setCardBackgroundColor(Ge360Brand.Surface)
-        isClickable = true
-        isFocusable = true
-        setOnClickListener { action() }
-        addView(TextView(this@JobsiteCenterActivity).apply {
-            text = title
-            textSize = 13f
-            setTextColor(Ge360Brand.Text)
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(13), 0, dp(10), 0)
+    private fun actionRow(left: Pair<String, () -> Unit>, right: Pair<String, () -> Unit>): View =
+        geResponsiveTiles(listOf(left, right).map { (title, action) ->
+            geActionTile(title, "", action = action)
         })
-    }
 
     private fun refreshAll() {
         refreshSummary()
@@ -627,12 +589,8 @@ class JobsiteCenterActivity : AppCompatActivity() {
         })
     }
 
-    private fun metricRow(l1: String, v1: String, l2: String, v2: String, l3: String, v3: String): View = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        addView(metric(l1, v1), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(metric(l2, v2), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(metric(l3, v3), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    }
+    private fun metricRow(l1: String, v1: String, l2: String, v2: String, l3: String, v3: String): View =
+        geStatRow(metric(l1, v1), metric(l2, v2), metric(l3, v3))
 
     private fun metric(label: String, value: String): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL

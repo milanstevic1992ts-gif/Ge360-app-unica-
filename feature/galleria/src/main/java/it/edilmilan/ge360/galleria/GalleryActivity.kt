@@ -26,6 +26,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.card.MaterialCardView
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
+import it.edilmilan.ge360.core.common.Ge360Contracts
 import it.edilmilan.ge360.core.common.ui.BaseGeActivity
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.GeFilterRow
@@ -77,6 +78,7 @@ class GalleryActivity : BaseGeActivity() {
 
     private val adapter = PhotoAdapter()
     private var jobRows: List<JobsiteRecord> = emptyList()
+    private val requestedJobId by lazy { intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty() }
     private var favoritesOnly = false
     private var replaceOnImport = false
     private var selectedPhase = PHASE_ALL
@@ -198,8 +200,8 @@ class GalleryActivity : BaseGeActivity() {
         val context = applicationContext
         jobLoader.submit(work = { JobsiteStore(context).use { it.list() } }) { outcome ->
             outcome.onSuccess { rows ->
-                jobRows = rows
-                installJobSpinner(keepId)
+                jobRows = if (requestedJobId.isBlank()) rows else rows.filter { it.ge360Id == requestedJobId }
+                installJobSpinner(requestedJobId.ifBlank { keepId.orEmpty() })
                 refresh()
             }.onFailure {
                 jobRows = emptyList()
@@ -210,13 +212,14 @@ class GalleryActivity : BaseGeActivity() {
     }
 
     private fun installJobSpinner(keepId: String?) {
-        val labels = mutableListOf("Tutti i cantieri").apply {
+        val labels = mutableListOf(if (requestedJobId.isBlank()) "Tutti i cantieri" else "Cantiere non disponibile").apply {
             addAll(jobRows.map { "${it.code} · ${it.displayTitle()}" })
         }
         jobSpinner.onItemSelectedListener = null
         jobSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
         val index = jobRows.indexOfFirst { it.ge360Id == keepId }
         jobSpinner.setSelection(if (index >= 0) index + 1 else 0)
+        jobSpinner.isEnabled = requestedJobId.isBlank()
         jobSpinner.onItemSelectedListener = Selected { refresh() }
     }
 
@@ -230,6 +233,12 @@ class GalleryActivity : BaseGeActivity() {
         if (!::listContainer.isInitialized) return
 
         val job = selectedJob()
+        if (requestedJobId.isNotBlank() && job?.ge360Id != requestedJobId) {
+            galleryLoader.cancel()
+            status.text = "Cantiere non disponibile o in caricamento"
+            listContainer.showMessage(geEmptyState("Foto non disponibili", "Riapri il cantiere per riprovare."))
+            return
+        }
         val jobId = job?.ge360Id.orEmpty()
         val phase = selectedPhase
         val query = if (::search.isInitialized) search.text.toString() else ""

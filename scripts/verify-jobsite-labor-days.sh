@@ -30,7 +30,7 @@ grep -Fq 'Slobodan parte da 92 €/giorno' "$activity"
 grep -Fq 'dailyStore.laborCostForJobsite' "$activity"
 
 grep -Fq 'android:name=".JobsiteLaborActivity"' "$manifest"
-grep -Fq 'Ore / manodopera' "$hub"
+grep -Fq 'Ore e squadra' "$hub"
 grep -Fq 'JobsiteLaborActivity::class.java' "$hub"
 grep -Fq 'MANODOPERA' "$hub"
 grep -Fq 'laborCostForJobsite' "$hub"
