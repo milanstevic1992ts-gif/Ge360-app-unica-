@@ -107,11 +107,18 @@ internal object WorkforceMonthlyReport {
         // Overlaps are signalled, not silently deleted or repaired. Hours remain
         // the recorded totals, and no productivity ratio is shown for these rows.
         current.filter { !it.isRunning() && resolve(it).isNotBlank() }.groupBy { resolve(it) }.forEach { (id, rows) ->
-            var lastEnd = Long.MIN_VALUE
+            var furthest: WorkSession? = null
+            val overlapping = linkedMapOf<String,WorkSession>()
             rows.sortedBy { it.startedAt }.forEach { row ->
-                if (row.startedAt < lastEnd) { person(id).overlap++; site(row.jobsiteId).overlap++ }
-                lastEnd = maxOf(lastEnd,row.endedAt)
+                val prior = furthest
+                if (prior != null && row.startedAt < prior.endedAt) {
+                    overlapping[prior.ge360Id] = prior
+                    overlapping[row.ge360Id] = row
+                }
+                if (prior == null || row.endedAt > prior.endedAt) furthest = row
             }
+            person(id).overlap += overlapping.size
+            overlapping.values.forEach { site(it.jobsiteId).overlap++ }
         }
         assignments.filter { it.status != PersonnelAssignment.STATUS_CANCELLED && inPeriod(LocalDate.parse(it.workDate)) }.forEach { row ->
             require(row.plannedMinutes >= 0)

@@ -59,11 +59,13 @@ class WorkforceMonthlyReportTest {
     @Test fun actualTimeAndPlanningSeparateAndOverlapSuppressesRatio() {
         val rows=listOf(time("s1","a",60000,3660000),time("s2","b",1800000,5400000),time("s3","a",6000000,0))
         val plan=PersonnelAssignment(ge360Id="plan",personnelId="p",jobsiteId="a",workDate=day.toString(),plannedMinutes=480)
-        val r=report(times=rows,plans=listOf(plan)).people.single()
+        val result=report(times=rows,plans=listOf(plan))
+        val r=result.people.single()
         assertEquals(120L,r.closedMinutes)
         assertEquals(480L,r.plannedMinutes)
         assertEquals(1,r.openSessions)
-        assertEquals(1,r.overlappingSessions)
+        assertEquals(2,r.overlappingSessions)
+        assertTrue(result.sites.filter { it.id in setOf("a","b") }.all { it.overlappingSessions == 1 })
         assertNull(WorkforceMonthlyReport.indicativeCostPerHour(r))
     }
 
