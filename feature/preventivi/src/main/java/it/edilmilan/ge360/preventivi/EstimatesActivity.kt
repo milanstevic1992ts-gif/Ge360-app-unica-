@@ -946,12 +946,29 @@ class EstimatesActivity : AppCompatActivity() {
                 .setNegativeButton("Continua", null)
                 .setPositiveButton("Esci") { _, _ -> dialog.dismiss() }.show()
         }
-        root.addView(quickHeader("Preventivo", heading, "Chiudi", ::confirmClose))
+        root.addView(quickHeader("Carrello preventivo", heading, "Chiudi", ::confirmClose))
         val subtitle = quickText("", 13).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
         root.addView(subtitle)
         lateinit var changed: () -> Unit
-        val itemAdapter = ItemAdapter(r.items) { item -> showQuickItemActions(item, r, metricConfirmations, changed) }
-        val empty = quickText("Nessuna lavorazione\nTocca + Aggiungi per iniziare.", 16).apply {
+        var roomFilter: String? = null
+        val activePriceCodes = store.priceList().map { it.code }.toSet()
+        val itemAdapter = ItemAdapter(
+            edit = { item -> editQuickItem(item, r, metricConfirmations, done = changed) },
+            actions = { item -> showQuickItemActions(item, r, metricConfirmations, activePriceCodes, changed) }
+        )
+        val roomButton = quickButton("Tutti gli ambienti", secondary = true) {
+            val rooms = EstimateCart.rooms(r.items)
+            val labels = listOf("Tutti gli ambienti") + rooms.map(EstimateCart::roomLabel)
+            AlertDialog.Builder(this).setTitle("Mostra lavorazioni per ambiente")
+                .setSingleChoiceItems(labels.toTypedArray(), if (roomFilter == null) 0 else
+                    rooms.indexOf(roomFilter).let { if (it < 0) 0 else it + 1 }) { picker, index ->
+                    roomFilter = rooms.getOrNull(index - 1)
+                    picker.dismiss()
+                    changed()
+                }.setNegativeButton("Annulla", null).show()
+        }
+        root.addView(roomButton, LinearLayout.LayoutParams(-1, -2))
+        val empty = quickText("Nessuna lavorazione\nTocca + Aggiungi lavorazione.", 16).apply {
             gravity = Gravity.CENTER
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
@@ -962,10 +979,10 @@ class EstimatesActivity : AppCompatActivity() {
             clipToPadding = false
             setPadding(0, dp(8), 0, dp(8))
             setOnItemClickListener { _, _, p, _ ->
-                editQuickItem(r.items[p], r, metricConfirmations, done = changed)
+                itemAdapter.itemAt(p)?.let { editQuickItem(it, r, metricConfirmations, done = changed) }
             }
             setOnItemLongClickListener { _, _, p, _ ->
-                showQuickItemActions(r.items[p], r, metricConfirmations, changed)
+                itemAdapter.itemAt(p)?.let { showQuickItemActions(it, r, metricConfirmations, activePriceCodes, changed) }
                 true
             }
         }
@@ -979,8 +996,15 @@ class EstimatesActivity : AppCompatActivity() {
             gravity = Gravity.END
         }
         changed = {
+            if (roomFilter != null && roomFilter !in EstimateCart.rooms(r.items)) roomFilter = null
+            val visible = EstimateCart.visible(r.items, roomFilter)
+            roomButton.text = roomFilter?.let { "Ambiente: ${EstimateCart.roomLabel(it)}" } ?: "Tutti gli ambienti"
+            roomButton.visibility = if (r.items.isEmpty()) View.GONE else View.VISIBLE
+            empty.text = if (r.items.isEmpty()) "Nessuna lavorazione\nTocca + Aggiungi lavorazione."
+                else "Nessuna lavorazione in questo ambiente."
             updateQuickSummary(r, subtitle, total)
-            itemAdapter.notifyDataSetChanged()
+            if (roomFilter != null) subtitle.append(" · ${visible.size} visibili")
+            itemAdapter.submit(visible)
         }
         val footer = MaterialCardView(this).apply { applyGe360Card() }
         val controls = LinearLayout(this).apply {
@@ -992,7 +1016,12 @@ class EstimatesActivity : AppCompatActivity() {
             addView(quickText("Totale preventivo", 13, true), LinearLayout.LayoutParams(0, -2, 1f))
             addView(total, LinearLayout.LayoutParams(-2, -2))
         })
-        controls.addView(quickButton("+ Aggiungi lavorazione") { pickQuickWork(r, metricConfirmations, changed) },
+        controls.addView(quickButton("+ Aggiungi lavorazione") {
+            pickQuickWork(r, metricConfirmations) {
+                roomFilter = null
+                changed()
+            }
+        },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         controls.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1008,11 +1037,13 @@ class EstimatesActivity : AppCompatActivity() {
                             "Lavorazione libera" -> {
                                 val item = EstimateItem(ge360Id = UUID.randomUUID().toString(), name = "")
                                 editQuickItem(item, r, metricConfirmations, isNew = true, priceMissing = true) {
-                                    r.items += item; changed()
+                                    r.items += item; roomFilter = null; changed()
                                 }
                             }
-                            "Configuratori guidati" -> GuidedWorkConfigurator.openForEstimate(this@EstimatesActivity, r, changed)
-                            "Capitolato multiplo" -> pickStandardWorks(r, changed)
+                            "Configuratori guidati" -> GuidedWorkConfigurator.openForEstimate(this@EstimatesActivity, r) {
+                                roomFilter = null; changed()
+                            }
+                            "Capitolato multiplo" -> pickStandardWorks(r) { roomFilter = null; changed() }
                             "Sconto, maggiorazione, arrotondamento" -> editQuickAdjustments(r, changed)
                             "Storico conferme metriche" -> textDialog("Registro verifiche metriche", history.joinToString("\n\n") { event ->
                                 "${event.action} · ${event.itemGe360Id.take(8)} · " +
@@ -1024,7 +1055,7 @@ class EstimatesActivity : AppCompatActivity() {
                         }
                     }.setNegativeButton("Chiudi", null).show()
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
-            addView(quickButton("Salva") {
+            addView(quickButton("Salva preventivo") {
                 runCatching { store.save(r, metricConfirmations) }
                     .onSuccess { dialog.dismiss(); refresh(); afterSave?.invoke(); toast("Preventivo salvato") }
                     .onFailure { toast(it.message ?: "Salvataggio non consentito") }
@@ -1083,14 +1114,57 @@ class EstimatesActivity : AppCompatActivity() {
     }
 
     private fun showQuickItemActions(item: EstimateItem, record: EstimateRecord,
-                                     confirmations: MutableMap<String, String>, done: () -> Unit) {
+                                     confirmations: MutableMap<String, String>, activePriceCodes: Set<String>,
+                                     done: () -> Unit) {
         val measured = isMeasuredItem(item)
-        val actions = if (measured) arrayOf("Apri voce collegata") else arrayOf("Quantità e prezzo", "Dettagli", "Rimuovi")
-        AlertDialog.Builder(this).setTitle(item.name).setItems(actions) { _, position ->
-            when (position) {
-                0 -> editQuickItem(item, record, confirmations, done = done)
-                1 -> editItem(item, confirmations, done = done)
-                2 -> AlertDialog.Builder(this).setTitle("Rimuovere la lavorazione?")
+        val ordinary = EstimateCart.canOrganize(item, activePriceCodes, measured)
+        val actions = mutableListOf("Quantità e prezzo")
+        if (measured) {
+            actions[0] = "Apri voce collegata"
+        } else {
+            actions += "Dettagli"
+            if (ordinary) {
+                actions += "Duplica lavorazione"
+                actions += "Assegna ambiente"
+                val index = record.items.indexOfFirst { it.ge360Id == item.ge360Id }
+                if (index > 0) actions += "Sposta prima"
+                if (index in 0 until record.items.lastIndex) actions += "Sposta dopo"
+            }
+            // Linked configurator rows retain the existing editing flow, but cannot
+            // be removed or copied here: their source owns their membership.
+            if (ordinary || EstimateCart.isStandaloneTechnical(item)) actions += "Rimuovi"
+        }
+        AlertDialog.Builder(this).setTitle(item.name).setItems(actions.toTypedArray()) { _, position ->
+            when (actions[position]) {
+                "Quantità e prezzo", "Apri voce collegata" -> editQuickItem(item, record, confirmations, done = done)
+                "Dettagli" -> editQuickItem(item, record, confirmations, done = done, openDetails = true)
+                "Duplica lavorazione" -> {
+                    val copy = EstimateCart.duplicate(item, activePriceCodes, isMeasuredItem(item))
+                    if (copy == null) toast("Voce collegata: usa la gestione originale")
+                    else editQuickItem(copy, record, confirmations, isNew = true, done = {
+                        record.items.add(copy); done()
+                    })
+                }
+                "Assegna ambiente" -> {
+                    val input = EditText(this).apply {
+                        hint = "Es. Bagno, Cucina, Camera"
+                        setText(item.room)
+                        isSingleLine = true
+                    }
+                    val wrapper = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(18), dp(8), dp(18), dp(8))
+                        addView(quickText("Organizza la voce senza cambiare la sezione del documento.", 13))
+                        addView(input, lp52())
+                    }
+                    AlertDialog.Builder(this).setTitle("Ambiente della lavorazione")
+                        .setView(wrapper).setNegativeButton("Annulla", null)
+                        .setNeutralButton("Nessun ambiente") { _, _ -> item.room = ""; done() }
+                        .setPositiveButton("Applica") { _, _ -> item.room = input.text.toString().trim(); done() }.show()
+                }
+                "Sposta prima" -> { EstimateCart.move(record.items, item.ge360Id, -1); done() }
+                "Sposta dopo" -> { EstimateCart.move(record.items, item.ge360Id, 1); done() }
+                "Rimuovi" -> AlertDialog.Builder(this).setTitle("Rimuovere la lavorazione?")
                     .setMessage(item.name).setNegativeButton("Annulla", null)
                     .setPositiveButton("Rimuovi") { _, _ -> record.items.remove(item); done() }.show()
             }
@@ -1263,10 +1337,36 @@ class EstimatesActivity : AppCompatActivity() {
 
     private fun editQuickItem(
         item: EstimateItem, record: EstimateRecord, confirmations: MutableMap<String, String>,
-        isNew: Boolean = false, priceMissing: Boolean = false, done: () -> Unit
+        isNew: Boolean = false, priceMissing: Boolean = false, openDetails: Boolean = false,
+        done: () -> Unit
     ) {
         if (isMeasuredItem(item)) {
             editItem(item, confirmations, done = done)
+            return
+        }
+        fun validTrial(value: EstimateItem): Boolean {
+            val trial = record.copy(items = record.items.map {
+                if (it.ge360Id == item.ge360Id) value.copy() else it.copy()
+            }.toMutableList().apply { if (isNew) add(value.copy()) })
+            return runCatching { recalculateEstimate(trial) }.isSuccess
+        }
+        fun applyDetails(draft: EstimateItem): Boolean {
+            if (!validTrial(draft)) {
+                toast("Importi non validi: controlla quantità e prezzo")
+                return false
+            }
+            item.name = draft.name; item.unit = draft.unit; item.quantity = draft.quantity
+            item.unitPrice = draft.unitPrice; item.priceMode = draft.priceMode
+            item.category = draft.category; item.room = draft.room; item.section = draft.section
+            item.description = draft.description; item.internalNote = draft.internalNote
+            item.included = draft.included; item.optional = draft.optional
+            return true
+        }
+        if (openDetails) {
+            val draft = item.copy()
+            editItem(draft, confirmations, priceMissing = priceMissing) {
+                if (applyDetails(draft)) done()
+            }
             return
         }
         val root = LinearLayout(this).apply {
@@ -1368,10 +1468,7 @@ class EstimatesActivity : AppCompatActivity() {
                 if (value == null || value.name.isBlank()) {
                     toast("Inserisci nome, quantità e prezzo validi (anche zero esplicito)"); return@setOnClickListener
                 }
-                val trial = record.copy(items = record.items.map {
-                    if (it.ge360Id == item.ge360Id) value.copy() else it.copy()
-                }.toMutableList().apply { if (isNew) add(value.copy()) })
-                if (runCatching { recalculateEstimate(trial) }.isFailure) {
+                if (!validTrial(value)) {
                     toast("Importi non validi: controlla quantità e prezzo"); return@setOnClickListener
                 }
                 applyCandidate(value)
@@ -1382,11 +1479,7 @@ class EstimatesActivity : AppCompatActivity() {
                 val draft = candidate() ?: item.copy()
                 // Detailed editor works on a copy: cancel never changes the estimate.
                 editItem(draft, confirmations, priceMissing = priceMissing && QuickEstimateInput.number(price.text.toString()) == null) {
-                    applyCandidate(draft)
-                    item.category = draft.category; item.room = draft.room; item.section = draft.section
-                    item.description = draft.description; item.internalNote = draft.internalNote
-                    item.included = draft.included; item.optional = draft.optional
-                    dialog.dismiss(); done()
+                    if (applyDetails(draft)) { dialog.dismiss(); done() }
                 }
             }
         }
@@ -2058,8 +2151,13 @@ class EstimatesActivity : AppCompatActivity() {
                               actionDescription: String, onAction: (() -> Unit)?): View =
         geWorkRow(name, detail, amount, actionLabel, actionDescription, onAction)
 
-    private inner class ItemAdapter(private val rows: List<EstimateItem>,
-                                    private val actions: (EstimateItem) -> Unit) : BaseAdapter() {
+    private inner class ItemAdapter(
+        private val edit: (EstimateItem) -> Unit,
+        private val actions: (EstimateItem) -> Unit
+    ) : BaseAdapter() {
+        private var rows: List<EstimateItem> = emptyList()
+        fun submit(values: List<EstimateItem>) { rows = values.toList(); notifyDataSetChanged() }
+        fun itemAt(position: Int): EstimateItem? = rows.getOrNull(position)
         override fun getCount() = rows.size
         override fun getItem(position: Int) = rows[position]
         override fun getItemId(position: Int) = position.toLong()
@@ -2067,14 +2165,45 @@ class EstimatesActivity : AppCompatActivity() {
             val item = rows[position]
             val body = item.priceMode == "body" || item.unit in listOf("corpo", "forfait")
             val detail = buildString {
-                if (item.room.isNotBlank()) append("${item.room} · ")
+                append(EstimateCart.roomLabel(item.room))
+                append(" · ")
                 append(if (body) "A corpo · ${euro(item.unitPrice)}"
                     else "${qty(item.quantity)} ${item.unit} × ${euro(item.unitPrice)}")
-                if (item.internalNote.contains(MeasuredEstimateDraftV1.SOURCE_MARKER)) append(" · Da rilievo")
+                if (isMeasuredItem(item)) append(" · Da rilievo")
             }
-            return quickWorkCard(item.name, detail,
-                if (item.optional || !item.included) "Fuori totale" else euro(item.total),
-                "⋮", "Azioni per ${item.name}") { actions(item) }
+            return LinearLayout(this@EstimatesActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(4), 0, dp(4))
+                addView(MaterialCardView(this@EstimatesActivity).apply {
+                    applyGe360Card()
+                    addView(LinearLayout(this@EstimatesActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(12), dp(10), dp(12), dp(8))
+                        addView(quickText(item.name, 17, true))
+                        addView(quickText(detail, 13))
+                        addView(quickText(if (item.optional || !item.included) "Fuori totale" else euro(item.total), 22, true))
+                        addView(LinearLayout(this@EstimatesActivity).apply {
+                            orientation = if (resources.configuration.screenWidthDp >= 360 &&
+                                resources.configuration.fontScale <= 1.25f) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                            val editButton = quickButton("Modifica", secondary = true) { edit(item) }.apply {
+                                contentDescription = "Modifica ${item.name}"
+                                isFocusable = false
+                            }
+                            val moreButton = quickButton("Azioni", secondary = true) { actions(item) }.apply {
+                                contentDescription = "Azioni per ${item.name}"
+                                isFocusable = false
+                            }
+                            if (orientation == LinearLayout.HORIZONTAL) {
+                                addView(editButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
+                                addView(moreButton, LinearLayout.LayoutParams(0, -2, 1f))
+                            } else {
+                                addView(editButton, LinearLayout.LayoutParams(-1, -2))
+                                addView(moreButton, LinearLayout.LayoutParams(-1, -2))
+                            }
+                        })
+                    })
+                }, LinearLayout.LayoutParams(-1, -2))
+            }
         }
     }
 
