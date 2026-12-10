@@ -321,7 +321,7 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
     private fun recordMovementLocked(
         item: MaterialStockItem, type: String, quantity: Double, unitCost: Double,
         jobsiteId: String, jobsiteCode: String, jobsiteTitle: String, note: String,
-        requestId: String, reversal: MaterialStockMovement?
+        requestId: String, reversal: MaterialStockMovement?, deliveryMovementId: String = ""
     ): MaterialStockMovement {
         require(item.ge360Id.isNotBlank() && quantity.isFinite() && quantity > 0 &&
             unitCost.isFinite() && unitCost >= 0 && type in MaterialStockMovement.TYPES)
@@ -332,7 +332,9 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
             MaterialStockMovement.TYPE_RETURN) || note.trim().length >= 8) { "Indica il motivo della rettifica o del reso" }
         require(requestId.isBlank() || (type == MaterialStockMovement.TYPE_CONSUME && reversal == null))
         val signed = if (type in listOf(MaterialStockMovement.TYPE_CONSUME,MaterialStockMovement.TYPE_ADJUST_MINUS)) -quantity else quantity
+        require(deliveryMovementId.isBlank() || (type == MaterialStockMovement.TYPE_LOAD && requestId.isBlank() && reversal == null))
         val id = when {
+            deliveryMovementId.isNotBlank() -> deliveryMovementId
             reversal != null -> InventoryMovementPolicy.reversalMovementId(reversal.ge360Id)
             requestId.isNotBlank() -> InventoryMovementPolicy.requestMovementId(requestId)
             else -> UUID.randomUUID().toString()
@@ -368,6 +370,30 @@ class MaterialInventoryStore(context: Context) : PreservingSQLiteOpenHelper(cont
         movement.id=db.insertOrThrow("material_movements",null,movementValues(movement))
         return movement
     }
+
+    /** Explicit single-batch physical receipt; existing atomic ledger, no expense. */
+    internal fun recordDdtDelivery(identity: DdtDeliveryPolicy.Identity, lines: List<DdtDeliveryPolicy.Line>,
+                                   jobsiteId: String, jobsiteCode: String, jobsiteTitle: String): List<MaterialStockMovement> =
+        writableDatabase.atomicWrite {
+            require(hasCompleteMovementHistory()) { "Storico movimenti incompleto: carico DDT non sicuro" }
+            val key = identity.key()
+            val db = writableDatabase
+            db.rawQuery("SELECT note FROM material_movements WHERE note LIKE ?", arrayOf("[GE360-DDT:%")).use { cursor ->
+                while (cursor.moveToNext()) require(!DdtDeliveryPolicy.matchesMarker(cursor.getString(0), identity)) {
+                    "DDT già caricato: controlla lo storico"
+                }
+            }
+            DdtDeliveryPolicy.grouped(lines).map { line ->
+                val item = findByGe360(line.materialId) ?: error("Articolo non disponibile")
+                require(item.active && DdtDeliveryPolicy.sameUnit(item.unit, line.unit)) { "Unità o materiale cambiati" }
+                val id = DdtDeliveryPolicy.movementId(key, item.ge360Id)
+                require(findMovementByGe360(id) == null) { "Carico DDT già presente" }
+                recordMovementLocked(item, MaterialStockMovement.TYPE_LOAD, line.quantity.toDouble(), 0.0,
+                    jobsiteId, jobsiteCode, jobsiteTitle,
+                    identity.marker() + " · DDT " + identity.number + " · " + identity.supplier,
+                    "", null, id)
+            }
+        }
 
     /** Full return of a recorded consumption, linked and never deleting the original.
      * Legacy unknown costs cannot be silently revalued. */
