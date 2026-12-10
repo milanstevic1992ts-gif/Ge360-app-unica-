@@ -2,6 +2,11 @@ package it.edilmilan.ge360.clienti
 
 import android.Manifest
 import androidx.appcompat.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import it.edilmilan.ge360.core.common.ui.geAdvancedSection
+import it.edilmilan.ge360.core.common.ui.geInput
+import it.edilmilan.ge360.core.common.ui.geFieldLabel
+import it.edilmilan.ge360.core.common.ui.GeSmartEntryPolicy
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
@@ -160,38 +165,39 @@ class ClientsActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(8))
         }
-        fun field(label: String, value: String, inputType: Int = InputType.TYPE_CLASS_TEXT, lines: Int = 1): EditText {
-            content.addView(TextView(this).apply { text = label; setTypeface(typeface, Typeface.BOLD); setPadding(0, dp(8), 0, 0) })
-            return EditText(this).apply {
-                setText(value)
-                this.inputType = inputType
-                minLines = lines
-                if (lines > 1) gravity = Gravity.TOP
-                content.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, if (lines > 1) dp(90) else dp(52)))
-            }
+        val advanced = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun field(label: String, value: String, inputType: Int = InputType.TYPE_CLASS_TEXT,
+                  lines: Int = 1, parent: LinearLayout = content): EditText {
+            val input = geInput(hint = label, singleLine = lines == 1, inputType = inputType, initial = value)
+            input.id = View.generateViewId()
+            parent.addView(geFieldLabel(label).apply { labelFor = input.id })
+            if (lines > 1) input.minLines = lines
+            parent.addView(input, LinearLayout.LayoutParams(-1, -2))
+            return input
         }
-
         val first = field("Nome", client.firstName)
         val last = field("Cognome", client.lastName)
         val phone = field("Telefono", client.phone, InputType.TYPE_CLASS_PHONE)
-        val email = field("Email", client.email, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
         val address = field("Indirizzo / cantiere", client.address)
-        val birthday = field("Compleanno", client.birthday)
-        val followUp = field("Follow-up", client.followUp)
-        val phase = field("Fase relazione", client.relationshipPhase)
-        val notes = field("Note", client.notes, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE, 3)
+        val email = field("Email", client.email, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, parent = advanced)
+        val birthday = field("Compleanno", client.birthday, parent = advanced)
+        val followUp = field("Follow-up", client.followUp, parent = advanced)
+        val phase = field("Fase relazione", client.relationshipPhase, parent = advanced)
+        val notes = field("Note", client.notes, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE, 3, advanced)
 
-        content.addView(TextView(this).apply { text = "Temperatura"; setTypeface(typeface, Typeface.BOLD); setPadding(0, dp(8), 0, 0) })
+        advanced.addView(geFieldLabel("Temperatura"))
         val temperature = Spinner(this)
-        val temps = listOf("Caldo", "Da coltivare", "Freddo", "Dormiente")
+        val temps = listOf("Caldo", "Da coltivare", "Freddo", "Dormiente").let {
+            if (client.temperature.isNotBlank() && client.temperature !in it) it + client.temperature else it
+        }
         temperature.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, temps)
         temperature.setSelection(temps.indexOf(client.temperature).takeIf { it >= 0 } ?: 1)
-        content.addView(temperature, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
-
-        val pulse = field("Polso 0–100", client.pulse.toString(), InputType.TYPE_CLASS_NUMBER)
+        advanced.addView(temperature, LinearLayout.LayoutParams(-1, -2))
+        val pulse = field("Polso 0–100", client.pulse.toString(), InputType.TYPE_CLASS_NUMBER, parent = advanced)
+        geAdvancedSection(content, advanced, false, "Email, note e relazione")
 
         val scroll = ScrollView(this).apply { addView(content) }
-        val dialog = AlertDialog.Builder(this)
+        val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(if (client.id > 0) "Modifica cliente" else "Nuovo cliente")
             .setView(scroll)
             .setPositiveButton("Salva", null)
@@ -201,6 +207,17 @@ class ClientsActivity : AppCompatActivity() {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 if (first.text.toString().trim().isEmpty() && last.text.toString().trim().isEmpty()) {
                     first.error = "Inserisci almeno nome o cognome"
+                    return@setOnClickListener
+                }
+                val validPulse = GeSmartEntryPolicy.validPulse(pulse.text.toString())
+                if (validPulse == null) {
+                    // Reveal the offending field without losing other entered values.
+                    if (advanced.visibility != View.VISIBLE) {
+                        val toggle = content.getChildAt(content.indexOfChild(advanced) - 1)
+                        toggle.performClick()
+                    }
+                    pulse.error = "Inserisci un valore da 0 a 100"
+                    pulse.requestFocus()
                     return@setOnClickListener
                 }
                 client.firstName = first.text.toString()
@@ -213,20 +230,19 @@ class ClientsActivity : AppCompatActivity() {
                 client.relationshipPhase = phase.text.toString().ifBlank { "Nuovo contatto" }
                 client.notes = notes.text.toString()
                 client.temperature = temperature.selectedItem.toString()
-                val oldPulse = client.pulse
-                client.pulse = pulse.text.toString().toIntOrNull()?.coerceIn(0, 100) ?: 50
+                client.pulse = validPulse
                 val duplicate = if (client.id == 0L) store.findDuplicate(client.phone, client.email) else null
                 if (duplicate != null) {
                     Toast.makeText(this, "Cliente già presente: ${duplicate.fullName()}", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
-                store.save(client)
-                if (client.id > 0 && oldPulse != client.pulse) {
-                    // Il nuovo valore resta salvato; la correzione manuale non altera ulteriormente il polso.
+                runCatching { store.save(client) }.onSuccess {
+                    dialog.dismiss()
+                    loadClients()
+                    backupAfterChange()
+                }.onFailure {
+                    Toast.makeText(this, "Salvataggio non riuscito: riprova", Toast.LENGTH_LONG).show()
                 }
-                dialog.dismiss()
-                loadClients()
-                backupAfterChange()
             }
         }
         dialog.show()
