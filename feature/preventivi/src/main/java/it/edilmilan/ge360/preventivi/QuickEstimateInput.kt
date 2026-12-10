@@ -20,7 +20,7 @@ internal object QuickEstimateInput {
         }
     }
 
-    enum class Scope { ALL, FAVORITES, RECENT }
+    enum class Scope { ALL, FAVORITES, RECENT, RELATED }
 
     internal fun normalized(text: String): String = Normalizer.normalize(text.lowercase(Locale.ROOT),
         Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
@@ -57,7 +57,7 @@ internal object QuickEstimateInput {
 
     fun search(rows: List<QuickWorkChoice>, query: String, category: String,
                recent: List<String>, favorites: Set<String> = emptySet(),
-               scope: Scope = Scope.ALL): List<QuickWorkChoice> {
+               scope: Scope = Scope.ALL, related: Set<String> = emptySet()): List<QuickWorkChoice> {
         val words = words(query)
         val ranks = recent.withIndex().associate { it.value to it.index }
         return rows.filter { row ->
@@ -66,6 +66,7 @@ internal object QuickEstimateInput {
                 Scope.ALL -> true
                 Scope.FAVORITES -> row.code in favorites
                 Scope.RECENT -> row.code in ranks
+                Scope.RELATED -> row.code in related
             }
             inScope && (category == "Tutte" || row.category == category) && words.all { it in haystack }
         }.sortedWith(compareBy<QuickWorkChoice> {

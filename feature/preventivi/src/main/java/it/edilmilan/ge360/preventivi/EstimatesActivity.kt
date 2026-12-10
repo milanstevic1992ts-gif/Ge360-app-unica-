@@ -1127,6 +1127,7 @@ class EstimatesActivity : AppCompatActivity() {
             if (ordinary) {
                 actions += "Duplica lavorazione"
                 actions += "Assegna ambiente"
+                actions += if (item.priceListCode.isBlank()) "Salva nel listino" else "Aggiorna prezzo nel listino"
                 val index = record.items.indexOfFirst { it.ge360Id == item.ge360Id }
                 if (index > 0) actions += "Sposta prima"
                 if (index in 0 until record.items.lastIndex) actions += "Sposta dopo"
@@ -1146,6 +1147,7 @@ class EstimatesActivity : AppCompatActivity() {
                         record.items.add(copy); done()
                     })
                 }
+                "Salva nel listino", "Aggiorna prezzo nel listino" -> confirmListPrice(item)
                 "Assegna ambiente" -> {
                     val input = EditText(this).apply {
                         hint = "Es. Bagno, Cucina, Camera"
@@ -1172,12 +1174,47 @@ class EstimatesActivity : AppCompatActivity() {
         }.setNegativeButton("Chiudi", null).show()
     }
 
+    private fun confirmListPrice(item: EstimateItem) {
+        val prices = store.priceList()
+        if (!EstimateCart.canOrganize(item, prices.map { it.code }.toSet(), isMeasuredItem(item))) {
+            toast("Voce collegata o non disponibile nel listino"); return
+        }
+        if (!item.unitPrice.isFinite() || item.unitPrice < 0 || item.name.isBlank()) {
+            toast("Controlla nome e prezzo"); return
+        }
+        val previous = prices.firstOrNull { it.code == item.priceListCode }
+        if (previous != null && (previous.unit != item.unit ||
+                SmartPricing.body(EstimateItem(unit = previous.unit, priceMode = previous.priceMode)) != SmartPricing.body(item) ||
+                previous.name != item.name)) {
+            toast("Nome o unità diversi: crea una nuova voce di listino"); return
+        }
+        if (previous == null && prices.any { it.name.trim().equals(item.name.trim(), true) &&
+                it.unit == item.unit && SmartPricing.body(EstimateItem(unit = it.unit, priceMode = it.priceMode)) == SmartPricing.body(item) }) {
+            toast("Una voce con questo nome e unità è già nel listino"); return
+        }
+        val message = if (previous == null)
+            "${item.name} · ${euro(item.unitPrice)}/${item.unit}\nSalva nome, categoria, unità e prezzo. Descrizione e note restano nel preventivo."
+        else "${item.name}\nPrima: ${previous.suggestedPrice?.let(::euro) ?: "non impostato"}\nNuovo: ${euro(item.unitPrice)}/${item.unit}"
+        AlertDialog.Builder(this).setTitle("Conferma modifica listino")
+            .setMessage(message + "\n\nModifica indipendente dal carrello, valida anche se annulli il preventivo. I preventivi esistenti non cambiano.")
+            .setNegativeButton("Annulla", null)
+            .setPositiveButton("Conferma") { _, _ ->
+                runCatching {
+                    if (previous == null) store.insertSmartListWork(item) else store.confirmSmartListPrice(previous, item.unitPrice)
+                }.onSuccess { toast("Listino aggiornato") }
+                    .onFailure { toast(it.message ?: "Listino non aggiornato") }
+            }.show()
+    }
+
     private fun isMeasuredItem(item: EstimateItem): Boolean =
         item.internalNote.contains(MeasuredEstimateDraftV1.SOURCE_MARKER) ||
             store.metricProvenance(item.ge360Id) != null
 
     private fun pickQuickWork(r: EstimateRecord, confirmations: MutableMap<String, String>, done: () -> Unit) {
         val prices = store.priceList()
+        val history = SmartPricing(runCatching { store.smartPricingHistory(r.id) }.getOrElse { emptyList() })
+        val custom = history.customWorks()
+        val related = SmartPricing.relatedCodes(r.items)
         val pricedCodes = prices.map { it.code }.toSet()
         val technical = StandardWorkCatalog.entries.associateBy { it.code }
         val entries = prices.map {
@@ -1187,7 +1224,11 @@ class EstimatesActivity : AppCompatActivity() {
             QuickWorkChoice(it.code, it.title, QuickEstimateInput.catalogCategory(it.code, it.group),
                 it.unit, null, it.searchableText())
         }
-        val categoryCards = QuickEstimateInput.categoryCounts(entries)
+        val allEntries = entries + custom.map { (code, saved) ->
+            QuickWorkChoice(code, saved.item.name, QuickEstimateInput.catalogCategory("", saved.item.category),
+                saved.item.unit, null, saved.item.description)
+        }
+        val categoryCards = QuickEstimateInput.categoryCounts(allEntries)
         var selectedCategory: String? = null
         var browsing = true
         val preferences = getSharedPreferences("quick_estimate_ui", MODE_PRIVATE)
@@ -1204,10 +1245,12 @@ class EstimatesActivity : AppCompatActivity() {
         }
         root.addView(query, lp52())
         lateinit var redraw: () -> Unit
-        root.addView(geFilterRow(listOf("Tutte", "Preferiti", "Recenti"), "Tutte") { selected ->
+        val scopes = listOf("Tutte", "Preferiti", "Recenti") + if (related.isNotEmpty()) listOf("Abbinati") else emptyList()
+        root.addView(geFilterRow(scopes, "Tutte") { selected ->
             scope = when (selected) {
                 "Preferiti" -> QuickEstimateInput.Scope.FAVORITES
                 "Recenti" -> QuickEstimateInput.Scope.RECENT
+                "Abbinati" -> QuickEstimateInput.Scope.RELATED
                 else -> QuickEstimateInput.Scope.ALL
             }
             selectedCategory = null
@@ -1233,8 +1276,9 @@ class EstimatesActivity : AppCompatActivity() {
                 val choice = visible[position]
                 val starred = choice.code in favorites
                 return quickWorkCard(choice.name,
-                    choice.category + " · " + choice.unit + if (choice.code in recent) " · Recente" else "",
-                    choice.price?.let { "${euro(it)}/${choice.unit} · Listino" } ?: "Prezzo da inserire",
+                    choice.category + " · " + choice.unit + if (choice.code in custom) " · Da storico" else if (choice.code in recent) " · Recente" else "",
+                    choice.price?.let { "${euro(it)}/${choice.unit} · Listino" }
+                        ?: custom[choice.code]?.let { "Storico: ${euro(it.item.unitPrice)}/${choice.unit}" } ?: "Prezzo da inserire",
                     if (starred) "★" else "☆",
                     if (starred) "Rimuovi ${choice.name} dai preferiti" else "Salva ${choice.name} nei preferiti") {
                     favorites = QuickEstimateInput.toggleFavorite(favorites, choice.code)
@@ -1266,13 +1310,14 @@ class EstimatesActivity : AppCompatActivity() {
         redraw = {
             val searchText = query.text.toString()
             browsing = QuickEstimateInput.browsingCategories(searchText, selectedCategory, scope)
-            visible = QuickEstimateInput.search(entries, searchText,
-                selectedCategory ?: "Tutte", recent, favorites, scope)
+            visible = QuickEstimateInput.search(allEntries, searchText,
+                selectedCategory ?: "Tutte", recent, favorites, scope, related - r.items.map { it.priceListCode }.toSet())
             categoryBack.visibility = if (selectedCategory == null) View.GONE else View.VISIBLE
             query.hint = selectedCategory?.let { "Cerca in $it…" } ?: "Cerca qualsiasi lavorazione…"
             empty.text = when (scope) {
                 QuickEstimateInput.Scope.FAVORITES -> "Nessun preferito qui.\nTocca la stella in Tutte per aggiungerne."
                 QuickEstimateInput.Scope.RECENT -> "Nessuna lavorazione recente per questo filtro."
+                QuickEstimateInput.Scope.RELATED -> "Nessun abbinamento disponibile."
                 else -> "Nessun risultato.\nProva un altro termine o una voce libera."
             }
             summary.text = if (browsing) "${categoryCards.size} categorie · $added aggiunte"
@@ -1305,7 +1350,11 @@ class EstimatesActivity : AppCompatActivity() {
                 return@setOnItemClickListener
             }
             val price = prices.firstOrNull { it.code == choice.code }
-            val item = standard?.toEstimateItem() ?: EstimateItem(
+            val saved = custom[choice.code]
+            val item = saved?.item?.let {
+                EstimateItem(ge360Id = UUID.randomUUID().toString(), name = it.name, category = it.category,
+                    unit = it.unit, priceMode = it.priceMode, description = it.description)
+            } ?: standard?.toEstimateItem() ?: EstimateItem(
                 ge360Id = UUID.randomUUID().toString(), priceListCode = choice.code,
                 category = price?.category ?: choice.category, name = choice.name, unit = choice.unit,
                 priceMode = price?.priceMode ?: "unit")
@@ -1316,7 +1365,8 @@ class EstimatesActivity : AppCompatActivity() {
             }
             (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
                 .hideSoftInputFromWindow(query.windowToken, 0)
-            editQuickItem(item, r, confirmations, isNew = true, priceMissing = choice.price == null) {
+            editQuickItem(item, r, confirmations, isNew = true, priceMissing = choice.price == null,
+                historical = saved ?: history.latest(item)) {
                 r.items += item
                 recent = (listOf(choice.code) + recent).filter { it.isNotBlank() }.distinct().take(20)
                 preferences.edit().putString("recent_codes", recent.joinToString("|")).apply()
@@ -1339,7 +1389,7 @@ class EstimatesActivity : AppCompatActivity() {
     private fun editQuickItem(
         item: EstimateItem, record: EstimateRecord, confirmations: MutableMap<String, String>,
         isNew: Boolean = false, priceMissing: Boolean = false, openDetails: Boolean = false,
-        done: () -> Unit
+        historical: SavedWorkPrice? = null, done: () -> Unit
     ) {
         if (isMeasuredItem(item)) {
             editItem(item, confirmations, done = done)
@@ -1377,18 +1427,34 @@ class EstimatesActivity : AppCompatActivity() {
         val name = EditText(this).apply {
             hint = "Nome lavorazione"; isSingleLine = true; setText(item.name)
         }
-        if (item.priceListCode.isBlank()) root.addView(name, lp52())
-        else root.addView(TextView(this).apply { text = item.name; setTypeface(typeface, Typeface.BOLD) })
+        if (item.priceListCode.isBlank()) {
+            root.addView(name, lp52())
+            root.addView(quickText("Specifica nel nome: solo manodopera, sola fornitura o fornitura e posa, se pertinente.", 12))
+        } else root.addView(TextView(this).apply { text = item.name; setTypeface(typeface, Typeface.BOLD) })
         val quantity = amountField(item.quantity, "Quantità")
         val price = amountField(if (priceMissing) null else item.unitPrice, "Prezzo €")
         if (isNew && item.priceListCode.isNotBlank()) root.addView(geSignatureText(
-            if (priceMissing) "Prezzo non impostato: inseriscilo tu." else "Prezzo dal listino · modificabile per questo preventivo.",
+            if (priceMissing) "Prezzo non impostato: inseriscilo tu." else "Prezzo iniziale · modificabile per questo preventivo.",
             GeType.BODY_SM))
         val units = (EstimateStore.UNITS + item.unit).distinct()
         val unit = Spinner(this).apply {
             adapter = ArrayAdapter(this@EstimatesActivity, android.R.layout.simple_spinner_dropdown_item, units)
             setSelection(units.indexOf(item.unit).coerceAtLeast(0))
             isEnabled = item.priceListCode.isBlank()
+        }
+        val historyButton = historical?.let { sample ->
+            quickButton("Usa storico: ${euro(sample.item.unitPrice)}", secondary = true) {
+                val selected = units.getOrElse(unit.selectedItemPosition) { item.unit }
+                val current = item.copy(name = name.text.toString().trim(), unit = selected,
+                    priceMode = if (selected == item.unit) item.priceMode else if (selected in listOf("corpo", "forfait")) "body" else "unit")
+                if (SmartPricing.key(current) != SmartPricing.key(sample.item)) {
+                    toast("Nome, unità o ambito cambiati: verifica il prezzo manualmente")
+                } else price.setText(sample.item.unitPrice.toString().replace('.', ','))
+            }.also {
+                val date = java.text.SimpleDateFormat("dd/MM/yyyy", Locale.ITALY).format(java.util.Date(sample.at))
+                root.addView(quickText("Ultimo prezzo salvato · ${sample.status} · $date. Verifica materiali e condizioni.", 12))
+                root.addView(it, LinearLayout.LayoutParams(-1, -2))
+            }
         }
         val preview = TextView(this).apply { textSize = 17f; setPadding(0, dp(8), 0, dp(8)) }
         val quantityLabel = TextView(this).apply { text = "Quantità" }
@@ -1435,6 +1501,11 @@ class EstimatesActivity : AppCompatActivity() {
             val selected = units.getOrElse(unit.selectedItemPosition) { item.unit }
             val body = selected in listOf("corpo", "forfait") || (selected == item.unit && item.priceMode == "body")
             quantityBox.visibility = if (body) View.GONE else View.VISIBLE
+            if (historical != null) {
+                val current = item.copy(name = name.text.toString().trim(), unit = selected,
+                    priceMode = if (selected == item.unit) item.priceMode else if (body) "body" else "unit")
+                historyButton?.isEnabled = SmartPricing.key(current) == SmartPricing.key(historical.item)
+            }
             quantityLabel.text = "Quantità ($selected)"
             priceLabel.text = if (body) "Importo a corpo (€)" else "Prezzo per $selected (€)"
             val line = candidate()?.let { runCatching { calculateItemTotal(it, record.calculationVersion) }.getOrNull() }
@@ -1446,6 +1517,7 @@ class EstimatesActivity : AppCompatActivity() {
             override fun afterTextChanged(s: Editable?) = Unit
         }
         quantity.addTextChangedListener(watcher); price.addTextChangedListener(watcher)
+        name.addTextChangedListener(watcher)
         unit.onItemSelectedListener = Selected { redraw() }
         val dialog = AlertDialog.Builder(this)
             .setTitle(if (isNew) "Aggiungi voce" else "Modifica rapida")
