@@ -3,6 +3,11 @@ package it.edilmilan.ge360.giornata
 import android.graphics.Color
 import android.os.Bundle
 import android.text.InputType
+import android.text.Editable
+import android.text.TextWatcher
+import android.content.Intent
+import it.edilmilan.ge360.core.common.Ge360Contracts
+import it.edilmilan.ge360.core.common.JobsiteContextPolicy
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
@@ -28,6 +33,20 @@ import java.io.File
 import com.google.android.material.button.MaterialButton
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
+import it.edilmilan.ge360.core.common.ui.geScreen
+import it.edilmilan.ge360.core.common.ui.gePrimaryButton
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.geActionBar
+import it.edilmilan.ge360.core.common.ui.geAdvancedSection
+import it.edilmilan.ge360.core.common.ui.geSearchChoice
+import it.edilmilan.ge360.core.common.ui.geChoiceButton
+import it.edilmilan.ge360.core.common.ui.geInput
+import it.edilmilan.ge360.core.common.ui.geFieldLabel
+import it.edilmilan.ge360.core.common.ui.geSectionCard
+import it.edilmilan.ge360.core.common.ui.GeSpace
+import it.edilmilan.ge360.core.common.ui.GeType
+import it.edilmilan.ge360.core.common.ui.GeSmartEntryPolicy
+import it.edilmilan.ge360.core.common.ui.dp
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.NumberFormat
@@ -47,6 +66,10 @@ class CompensationActivity : AppCompatActivity() {
     private lateinit var ledger: CompensationStore
     private lateinit var finance: FinanceStore
     private lateinit var body: LinearLayout
+    private var viewMode = "Personale"
+    private var personFilter = ""
+    private val requestedJobId by lazy { intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty() }
+    private var scopeToJob = false
     private val intelligenceLoader = GeReadLoader<WorkforceMonthlyReport.Report>()
     private var pendingInvoiceAccrualId: String? = null
     private var pendingProofPaymentId: String? = null
@@ -120,6 +143,15 @@ class CompensationActivity : AppCompatActivity() {
         jobs = JobsiteStore(this)
         ledger = CompensationStore(this)
         finance = FinanceStore(this)
+        if (requestedJobId.isNotBlank() && jobs.getByGe360Id(requestedJobId) == null) {
+            toast("Cantiere non disponibile")
+            finish()
+            return
+        }
+        viewMode = savedInstanceState?.getString("workforce_view")?.takeIf { it in listOf("Personale", "Compensi") }
+            ?: if (requestedJobId.isNotBlank()) "Compensi" else "Personale"
+        personFilter = savedInstanceState?.getString("workforce_person").orEmpty()
+        scopeToJob = savedInstanceState?.getBoolean("workforce_site_scope") ?: requestedJobId.isNotBlank()
         pendingInvoiceAccrualId = savedInstanceState?.getString("pending_invoice_accrual_id")
         pendingProofPaymentId = savedInstanceState?.getString("pending_proof_payment_id")
         setContentView(screen())
@@ -132,6 +164,9 @@ class CompensationActivity : AppCompatActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("workforce_view", viewMode)
+        outState.putString("workforce_person", personFilter)
+        outState.putBoolean("workforce_site_scope", scopeToJob)
         outState.putString("pending_invoice_accrual_id", pendingInvoiceAccrualId)
         outState.putString("pending_proof_payment_id", pendingProofPaymentId)
         super.onSaveInstanceState(outState)
@@ -147,14 +182,11 @@ class CompensationActivity : AppCompatActivity() {
     }
 
     private fun screen(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Ge360Brand.Background)
-            setPadding(dp(14), dp(8), dp(14), dp(12))
-        }
+        val root = geScreen()
         root.addView(buildScreenHeaderWithSubtitle(
-            context = this, title = "Compensi",
-            subtitle = "Personale · paghe · cantieri",
+            context = this, title = "Personale e paghe",
+            subtitle = if (requestedJobId.isBlank()) "Squadre · maturato · pagamenti"
+                else jobs.getByGe360Id(requestedJobId)?.displayTitle() ?: "Cantiere non disponibile",
             onBack = { finish() }
         ))
         val scroll = ScrollView(this)
@@ -183,14 +215,41 @@ class CompensationActivity : AppCompatActivity() {
         val linkedPayments = payEvents.associateBy { it.ge360Id }
         val unresolvedGuards = guards.count { linkedPayments[it.paymentUuid]?.financeRecordGe360Id != it.financeUuid }
         val confirmed = rows.filter { it.status == CompensationAccrualStatus.CONFIRMED }
-        val remaining = confirmed.sumOf { ledger.balance(it).remainingCents }
-        body.addView(text("PERSONALE E PAGHE", 21f, true))
-        body.addView(text("Imposta la paga una volta. Poi registra ciò che è maturato e assegna il costo ai cantieri. Le ore sono distinte dai pagamenti.", 13f, false))
-        body.addView(action("+ REGISTRA PERSONA") { registerPayPerson() })
-        body.addView(action("CALENDARIO SQUADRE") { showWorkforceWeek() })
-        body.addView(action("VERIFICA PAGHE SETTIMANALI") { reviewWeeklyPay() })
-        body.addView(action("STATISTICHE PERSONALE E CANTIERI") { showMonthlyIntelligence() })
-        personnel.values.filter { it.active }.sortedBy { it.name.lowercase(Locale.ITALY) }.forEach { person ->
+        body.addView(geChoiceButton("Vista: $viewMode ▾", "Scegli vista",
+            options = { listOf("Personale", "Compensi") },
+            selectedIndex = { if (viewMode == "Personale") 0 else 1 }) { index ->
+            viewMode = if (index == 0) "Personale" else "Compensi"
+            refresh()
+        })
+        val people = personnel.values.sortedBy { it.name.lowercase(Locale.ITALY) }
+        val filterPeople = people.filter { viewMode == "Compensi" || it.active }
+        val labels = listOf("Tutte le persone") + filterPeople.map { it.name + " · " + it.role }
+        body.addView(geSecondaryButton("Persona: " + (personnel[personFilter]?.name
+            ?: if (personFilter.isBlank()) "Tutte" else "Non disponibile")) {
+            val current = if (personFilter.isBlank()) 0 else filterPeople.indexOfFirst { it.ge360Id == personFilter } + 1
+            geSearchChoice("Filtra per persona", labels, current, fixedCount = 1) { index ->
+                personFilter = if (index == 0) "" else filterPeople[index - 1].ge360Id
+                refresh()
+            }
+        })
+        if (unresolvedGuards > 0) body.addView(text("$unresolvedGuards collegamenti Spese riservati ma non completati: riprova il collegamento allo stesso pagamento.",13f,true))
+        if (viewMode == "Personale") {
+        if (requestedJobId.isNotBlank()) body.addView(text("Anagrafica generale. Le assegnazioni propongono il cantiere di partenza.", 13f, false))
+        body.addView(gePrimaryButton("+ Registra persona") { registerPayPerson() })
+        body.addView(geActionBar(
+            geSecondaryButton("Calendario squadre") { showWorkforceWeek() },
+            geSecondaryButton("Paghe settimanali") { reviewWeeklyPay() }
+        ))
+        body.addView(geSecondaryButton("Statistiche mensili") { showMonthlyIntelligence() })
+        val legacy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
+            addView(geSecondaryButton("Collaboratori · storico") { startActivity(Intent(this@CompensationActivity, CollaboratorsActivity::class.java)) })
+            addView(geSecondaryButton("Esterni · storico") { startActivity(Intent(this@CompensationActivity, ExternalCollaboratorsActivity::class.java)) })
+        }
+        geAdvancedSection(body, legacy, false, "Registri precedenti")
+        body.addView(text("Ore, maturato e pagamenti sono registrazioni distinte.", 13f, false))
+        val activePeople = people.filter { it.active && (personFilter.isBlank() || it.ge360Id == personFilter) }
+        if (activePeople.isEmpty()) body.addView(text("Nessuna persona attiva per questo filtro.", 13f, false))
+        activePeople.forEach { person ->
             val profile = PersonnelPayRules.current(agreements.values.toList(), person.ge360Id)
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -210,21 +269,43 @@ class CompensationActivity : AppCompatActivity() {
                 !row.periodStart.isAfter(week.plusDays(6)) && !row.periodEnd.isBefore(week) }
             val balances = thisWeek.map { ledger.balance(it) }
             box.addView(text("Maturato ${money(balances.sumOf { it.accruedCents })} · Registrato pagato ${money(balances.sumOf { it.paidCents })} · Residuo ${money(balances.sumOf { it.remainingCents })}", 13f, true))
-            if (plans.isNotEmpty()) box.addView(action("VEDI ASSEGNAZIONI DELLA SETTIMANA") {
+            val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            if (plans.isNotEmpty()) details.addView(action("Vedi assegnazioni della settimana") {
                 androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Cantieri · ${person.name}")
                     .setMessage(plans.joinToString("\n") { "${it.workDate} · ${it.jobsiteTitle} · ${it.plannedMinutes / 60}h ${it.plannedMinutes % 60}m" })
                     .setPositiveButton("Chiudi", null).show()
             })
-            box.addView(action(if (profile == null) "IMPOSTA PAGA" else "REGISTRA MATURATO") {
+            box.addView(gePrimaryButton(if (profile == null) "Imposta paga" else "Registra maturato") {
                 if (profile == null) editPayProfile(person) else accrueFromProfile(person, profile)
             })
-            if (profile != null) box.addView(action("MODIFICA PAGA PREDEFINITA") { editPayProfile(person) })
-            box.addView(action("ASSEGNA A CANTIERE") { planPerson(person) })
-            body.addView(box, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            if (profile != null) details.addView(action("Modifica paga predefinita") { editPayProfile(person) })
+            box.addView(geSecondaryButton("Assegna a cantiere") { planPerson(person) })
+            details.addView(geSecondaryButton("Apri compensi della persona") {
+                personFilter = person.ge360Id
+                viewMode = "Compensi"
+                refresh()
+            })
+            geAdvancedSection(box, details, false, "Altre azioni")
+            body.addView(geSectionCard { it.addView(box) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         }
-        body.addView(text("REGISTRO COMPENSI", 21f, true))
+        return
+        }
+        if (requestedJobId.isNotBlank()) body.addView(geSecondaryButton(
+            if (scopeToJob) "Cantiere corrente · mostra tutti i compensi" else "Tutti i cantieri · limita a questo cantiere") {
+            scopeToJob = !scopeToJob
+            refresh()
+        })
+        val visibleRows = rows.filter { row ->
+            val agreement = agreements[row.agreementGe360Id]
+            WorkforceExperiencePolicy.matches(personFilter, agreement?.collaboratorGe360Id,
+                if (scopeToJob) requestedJobId else "", agreement?.jobsiteGe360Id,
+                allocationRows[row.ge360Id].orEmpty().map { it.jobsiteId })
+        }
+        val remaining = visibleRows.filter { it.status == CompensationAccrualStatus.CONFIRMED }
+            .fold(0L) { total, row -> Math.addExact(total, ledger.balance(row).remainingCents) }
+        body.addView(text("Registro compensi", 21f, true))
         body.addView(text(
-            "${rows.size} maturati registrati · Residuo dichiarato ${money(remaining)}",
+            "${visibleRows.size} maturati visibili · Residuo complessivo delle prestazioni ${money(remaining)}",
             13f, false
         ))
         body.addView(text(
@@ -232,15 +313,17 @@ class CompensationActivity : AppCompatActivity() {
                 "Le registrazioni in questa schermata non eseguono bonifici e non creano Spese.",
             12f, false
         ))
-        if (unresolvedGuards > 0) body.addView(text("$unresolvedGuards collegamenti Spese riservati ma non completati: riprova il collegamento allo stesso pagamento.",13f,true))
-        body.addView(action("+ COMPENSO MANUALE / EXTRA") { newCompensation() })
-        if (rows.isEmpty()) {
-            body.addView(text("Nessun compenso nel nuovo registro. Premi Nuovo compenso.", 13f, false))
+        if (scopeToJob && requestedJobId.isNotBlank()) body.addView(text(
+            "Sono mostrati i compensi collegati al cantiere, anche tramite ripartizione. Importi e residui sono dell'intera prestazione, non della sola quota cantiere.", 13f, false))
+        body.addView(gePrimaryButton("+ Compenso manuale / extra") { newCompensation() })
+        if (scopeToJob || personFilter.isNotBlank()) body.addView(text("Il compenso manuale consente di scegliere persona e cantiere: verifica il collegamento prima di salvare.", 12f, false))
+        if (visibleRows.isEmpty()) {
+            body.addView(text("Nessun compenso per questo filtro. Puoi cambiare vista o filtro.", 13f, false))
         }
-        rows.forEach { row ->
+        visibleRows.forEach { row ->
             val agreement = agreements[row.agreementGe360Id]
             val person = personnel[agreement?.collaboratorGe360Id]?.name ?: "Collaboratore non disponibile"
-            val label = if (agreement?.mode == CompensationMode.WEEKLY) "Settimanale" else "A cottimo"
+            val label = WorkforceExperiencePolicy.compensationLabel(agreement?.mode, agreement?.description.orEmpty())
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(14), dp(14), dp(14), dp(14))
@@ -249,14 +332,20 @@ class CompensationActivity : AppCompatActivity() {
             card.addView(text("$person · $label", 17f, true))
             card.addView(text("${row.periodStart} · ${row.description.ifBlank { "Prestazione" }}", 12f, false))
             card.addView(text("Maturato: ${money(row.amountCents)}", 14f, true))
+            val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            if (row.status == CompensationAccrualStatus.CONFIRMED) {
+                val balance = ledger.balance(row)
+                card.addView(text("Pagato registrato: ${money(balance.paidCents)} · Residuo: ${money(balance.remainingCents)}", 14f, true))
+                if (balance.remainingCents > 0L) card.addView(gePrimaryButton("Registra pagamento") { recordPayment(row) })
+            } else card.addView(text("Stato: ${row.status.name}", 12f, false))
             val allocated = allocationRows[row.ge360Id].orEmpty()
             val residualAllocation = ExpenseControlPolicy
                 .remainingAllocation(row.amountCents, allocated.map { it.cents })
             historicalAllocations[row.ge360Id].orEmpty().forEach { part ->
                 val reversal = allocationReversals[part.uuid]
-                card.addView(text("Ripartizione · ${sitesById[part.jobsiteId]?.displayTitle() ?: "Cantiere non disponibile"} · ${money(part.cents)}" +
+                details.addView(text("Ripartizione · ${sitesById[part.jobsiteId]?.displayTitle() ?: "Cantiere non disponibile"} · ${money(part.cents)}" +
                     if (reversal != null) " · STORNATA: ${reversal.reason}" else " · ${part.reason}",12f,false))
-                if (reversal == null) card.addView(action("STORNA RIPARTIZIONE") {
+                if (reversal == null) details.addView(action("STORNA RIPARTIZIONE") {
                     val why = edit("Motivo dello storno")
                     val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Storna ripartizione")
                         .setMessage("La quota originale resta nello storico. Nessun movimento di cassa viene modificato.")
@@ -271,61 +360,55 @@ class CompensationActivity : AppCompatActivity() {
                 })
             }
             if (row.status == CompensationAccrualStatus.CONFIRMED) {
-                card.addView(text("Non ripartito esplicitamente: ${money(residualAllocation)}",12f,false))
-                if (residualAllocation > 0) card.addView(action("RIPARTISCI COSTO") {
+                details.addView(text("Non ripartito esplicitamente: ${money(residualAllocation)}",12f,false))
+                if (residualAllocation > 0) details.addView(action("RIPARTISCI COSTO") {
                     allocateCost(row, agreement?.jobsiteGe360Id, residualAllocation)
                 })
             }
             val attached = invoices[row.ge360Id].orEmpty()
-            card.addView(text(
+            details.addView(text(
                 if (attached.isEmpty()) "Nessuna fattura allegata" else "${attached.size} fatture collegate",
                 12f, false
             ))
-            card.addView(action("ALLEGA FATTURA PDF") {
+            details.addView(action("ALLEGA FATTURA PDF") {
                 pendingInvoiceAccrualId = row.ge360Id
                 invoicePicker.launch(arrayOf("application/pdf"))
             })
             if (row.status == CompensationAccrualStatus.CONFIRMED) {
                 val balance = ledger.balance(row)
-                card.addView(text(
-                    "Pagamento registrato: ${money(balance.paidCents)} · Da registrare: ${money(balance.remainingCents)}",
-                    13f, false
-                ))
-                if (balance.remainingCents > 0L) {
-                    card.addView(action("REGISTRA PAGAMENTO") { recordPayment(row) })
-                } else if (balance.fullyPaid) {
-                    card.addView(text("Interamente registrato come pagato", 12f, true))
+                if (balance.fullyPaid) {
+                    details.addView(text("Interamente registrato come pagato", 12f, true))
                 }
                 val entries = payEvents.filter { it.accrualGe360Id == row.ge360Id }
                 val reversedIds = entries.filter { it.kind == CompensationPaymentKind.REVERSAL }
                     .mapNotNull { it.reversesPaymentGe360Id }.toSet()
                 entries.filter { it.kind == CompensationPaymentKind.PAYMENT }.forEach { payment ->
                     val linkedId = payment.financeRecordGe360Id
-                    card.addView(text(
+                    details.addView(text(
                         "Pagamento ${payment.recordedAt} · ${money(payment.amountCents)}",
                         12f, true
                     ))
                     if (payment.proofDocumentGe360Id.isNullOrBlank()) {
-                        card.addView(action("ALLEGA COMPROVANTE PDF") {
+                        details.addView(action("ALLEGA COMPROVANTE PDF") {
                             pendingProofPaymentId = payment.ge360Id
                             proofPicker.launch(arrayOf("application/pdf"))
                         })
                     } else {
-                        card.addView(text("Comprovante PDF registrato · ID ${payment.proofDocumentGe360Id.takeLast(8)}", 12f, false))
+                        details.addView(text("Comprovante PDF registrato · ID ${payment.proofDocumentGe360Id.takeLast(8)}", 12f, false))
                     }
                     if (payment.ge360Id in reversedIds) {
-                        card.addView(text("Stornato nel registro Compensi", 12f, false))
+                        details.addView(text("Stornato nel registro Compensi", 12f, false))
                     } else if (!linkedId.isNullOrBlank()) {
                         val verified = CompensationFinanceReconciliation.linkedFinanceValid(
                             payment, movements[linkedId], agreement?.jobsiteGe360Id
                         )
-                        card.addView(text(
+                        details.addView(text(
                             if (verified) "Collegato a Spese · UUID ${linkedId.takeLast(12)}"
                             else "ATTENZIONE: movimento Spese assente o difforme; riconciliazione da verificare",
                             12f, verified
                         ))
                         if (verified && guards.none { it.financeUuid == linkedId && it.paymentUuid == payment.ge360Id }) {
-                            card.addView(action("VERIFICA E PROTEGGI COLLEGAMENTO") {
+                            details.addView(action("VERIFICA E PROTEGGI COLLEGAMENTO") {
                                 runCatching {
                                     val current = finance.getByGe360Id(linkedId) ?: error("Spesa non disponibile")
                                     ledger.linkFinanceRecord(payment.ge360Id,current)
@@ -333,27 +416,28 @@ class CompensationActivity : AppCompatActivity() {
                             })
                         }
                     } else {
-                        card.addView(text("Non collegato a Spese", 12f, false))
+                        details.addView(text("Non collegato a Spese", 12f, false))
                         val candidates = CompensationFinanceReconciliation.matching(
                             payment, agreement?.jobsiteGe360Id, movements.values.toList(), usedFinance
                         )
                         if (candidates.isNotEmpty()) {
-                            card.addView(action("COLLEGA A SPESA ESISTENTE") {
+                            details.addView(action("COLLEGA A SPESA ESISTENTE") {
                                 chooseExistingFinance(payment, agreement?.jobsiteGe360Id, candidates)
                             })
                         }
-                        card.addView(action("REGISTRA ANCHE IN SPESE") {
+                        details.addView(action("REGISTRA ANCHE IN SPESE") {
                             confirmNewFinanceExpense(payment, agreement?.jobsiteGe360Id)
                         })
-                        card.addView(action("STORNA QUESTA REGISTRAZIONE") {
+                        details.addView(action("STORNA QUESTA REGISTRAZIONE") {
                             confirmReversal(payment)
                         })
                     }
                 }
-            } else card.addView(text("Stato: ${row.status.name}", 12f, false))
+            }
+            geAdvancedSection(card, details, false, "Ripartizioni, documenti e pagamenti")
             val box = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
-            body.addView(card, box)
+            body.addView(geSectionCard { it.addView(card) }, box)
         }
     }
 
@@ -595,7 +679,27 @@ class CompensationActivity : AppCompatActivity() {
         val description = edit("Descrizione prestazione / nota")
         form.addView(text(profile.type.label, 16f, true)); form.addView(rate)
         if (profile.type == PersonnelPayType.SQUARE_METRE) form.addView(quantity)
-        form.addView(date); form.addView(description)
+        val preview = text("", 18f, true)
+        form.addView(preview)
+        fun updatePreview() {
+            val amount = runCatching {
+                val cents = parseMoney(rate.text.toString())
+                val qty = if (profile.type == PersonnelPayType.SQUARE_METRE)
+                    BigDecimal(quantity.text.toString().trim().replace(',', '.')) else null
+                PersonnelPayRules.amount(profile.type, cents, qty)
+            }.getOrNull()
+            preview.text = if (amount == null) "Maturato: completa i dati" else "Maturato proposto: " + money(amount)
+        }
+        val watcher = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = updatePreview()
+            override fun afterTextChanged(s: Editable?) = Unit
+        }
+        rate.addTextChangedListener(watcher)
+        quantity.addTextChangedListener(watcher)
+        updatePreview()
+        form.addView(geFieldLabel("Data prestazione")); form.addView(date)
+        form.addView(description)
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Maturato · ${person.name}")
             .setMessage("Verifica l'importo maturato. Puoi cambiare il prezzo per questa registrazione senza cambiare la paga predefinita.")
             .setView(ScrollView(this).apply { addView(form) }).setNegativeButton("Annulla", null).setPositiveButton("Scegli cantieri", null).create()
@@ -642,7 +746,10 @@ class CompensationActivity : AppCompatActivity() {
         val workedIds = entries.filter { it.closed && it.minutes > 0 }.map { it.siteId }.distinct()
         val candidate = SmartWorkforce.split(accrual.amountCents, entries, workedIds)
         val autoSelect = weekly && candidate.usable && workedIds.all { id -> sites.any { it.ge360Id == id } }
-        val chosen = BooleanArray(sites.size) { i -> autoSelect && sites[i].ge360Id in workedIds }
+        val chosen = BooleanArray(sites.size) { i ->
+            if (autoSelect) sites[i].ge360Id in workedIds
+            else !weekly && requestedJobId.isNotBlank() && sites[i].ge360Id == requestedJobId
+        }
         val labels = sites.map { site ->
             val minutes = entries.filter { it.siteId == site.ge360Id && it.closed }.sumOf { it.minutes }
             site.displayTitle() + if (weekly && minutes > 0) " · ${minutes / 60}h ${minutes % 60}m effettivi" else ""
@@ -726,20 +833,37 @@ class CompensationActivity : AppCompatActivity() {
     private fun planPerson(person: PersonnelRecord, initialDate: LocalDate = LocalDate.now(), onSaved: () -> Unit = {}) {
         val sites = jobs.list().filter { it.ge360Id.isNotBlank() }
         if (sites.isEmpty()) { toast("Nessun cantiere disponibile"); return }
-        val picker = Spinner(this).apply {
-            adapter = ArrayAdapter(this@CompensationActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("Scegli cantiere") + sites.map { it.displayTitle() })
+        var selectedSite = sites.indexOfFirst { it.ge360Id == requestedJobId }
+        val picker = geSecondaryButton(sites.getOrNull(selectedSite)?.displayTitle() ?: "Scegli cantiere") {}
+        picker.setOnClickListener {
+            geSearchChoice("Scegli cantiere", sites.map { it.code + " · " + it.displayTitle() + " · " + it.status }, selectedSite) { index ->
+                selectedSite = index
+                picker.text = sites[index].displayTitle()
+            }
         }
         val date = edit("Data AAAA-MM-GG").apply { setText(initialDate.toString()) }
         val hours = edit("Ore pianificate", true).apply { setText("8") }
-        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(picker); addView(date); addView(hours) }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(6), dp(12), dp(8))
+            addView(picker); addView(geFieldLabel("Data")); addView(date)
+            addView(geSecondaryButton("Scegli data") {
+                val day = runCatching { LocalDate.parse(date.text.toString()) }.getOrDefault(initialDate)
+                android.app.DatePickerDialog(this@CompensationActivity, { _, y, m, d ->
+                    date.setText(LocalDate.of(y, m + 1, d).toString())
+                }, day.year, day.monthValue - 1, day.dayOfMonth).show()
+            })
+            addView(geFieldLabel("Ore pianificate")); addView(hours)
+            addView(geActionBar(geSecondaryButton("4 ore") { hours.setText("4") },
+                geSecondaryButton("8 ore") { hours.setText("8") }))
+        }
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Assegna ${person.name}")
             .setMessage("Pianifica la presenza; non registra ore effettive né un costo maturato. Puoi assegnare più cantieri in giorni diversi o dividere le ore della giornata.")
             .setView(form).setNegativeButton("Annulla", null).setPositiveButton("Assegna", null).create()
         dialog.setOnShowListener {
             dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 runCatching {
-                    val site = sites.getOrNull(picker.selectedItemPosition - 1) ?: error("Scegli il cantiere")
+                    val site = sites.getOrNull(selectedSite) ?: error("Scegli il cantiere")
                     require(jobs.getByGe360Id(site.ge360Id) != null && daily.getPersonnel(person.ge360Id)?.active == true)
                     val day = LocalDate.parse(date.text.toString().trim())
                     val minutes = BigDecimal(hours.text.toString().trim().replace(',', '.')).multiply(BigDecimal(60))
@@ -1070,12 +1194,9 @@ class CompensationActivity : AppCompatActivity() {
             .setScale(0, RoundingMode.UNNECESSARY).longValueExact()
     }
 
-    private fun edit(hintText: String, numeric: Boolean = false) = EditText(this).apply {
-        hint = hintText
-        isSingleLine = true
-        minHeight = dp(50)
-        if (numeric) inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-    }
+    private fun edit(hintText: String, numeric: Boolean = false) = geInput(hint = hintText,
+        inputType = if (numeric) InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            else InputType.TYPE_CLASS_TEXT)
     private fun text(value: String, size: Float, bold: Boolean) = TextView(this).apply {
         text = value
         textSize = size
@@ -1083,11 +1204,7 @@ class CompensationActivity : AppCompatActivity() {
         if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
         setPadding(dp(4), dp(8), dp(4), dp(6))
     }
-    private fun action(label: String, pressed: () -> Unit) = MaterialButton(this).apply {
-        text = label
-        minHeight = dp(50)
-        setOnClickListener { pressed() }
-    }
+    private fun action(label: String, pressed: () -> Unit) = geSecondaryButton(label, pressed)
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 }

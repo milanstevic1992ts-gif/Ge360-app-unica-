@@ -26,6 +26,12 @@ import it.edilmilan.ge360.core.common.JobsiteContextPolicy
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.applyGe360Card
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
+import it.edilmilan.ge360.core.common.ui.geScreen
+import it.edilmilan.ge360.core.common.ui.gePrimaryButton
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.geActionBar
+import it.edilmilan.ge360.core.common.ui.geStatRow
+import it.edilmilan.ge360.core.common.ui.applyGe360Input
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.ZoneId
@@ -76,11 +82,7 @@ class JobsiteLaborActivity : AppCompatActivity() {
     }
 
     private fun buildScreen(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(14))
-            setBackgroundColor(Ge360Brand.Background)
-        }
+        val root = geScreen()
         root.addView(buildScreenHeaderWithSubtitle(
             context = this,
             title = "Ore / manodopera",
@@ -100,15 +102,12 @@ class JobsiteLaborActivity : AppCompatActivity() {
             "Registra anche a ritroso chi ha lavorato. Queste giornate entrano nelle ore e nel costo manodopera del cantiere, ma non creano un pagamento in Spese."
         ))
 
-        body.addView(MaterialButton(this).apply {
-            text = "⏱  TIMER ORE REALI / RAPPORTINO"
-            setOnClickListener { openDailyTimer() }
-        }, full(dp(52)).apply { topMargin = dp(8) })
+        body.addView(gePrimaryButton("TIMER ORE REALI / RAPPORTINO") { openDailyTimer() })
 
-        body.addView(MaterialButton(this).apply {
-            text = "Personale · paghe e cantieri"
-            setOnClickListener { startActivity(Intent(this@JobsiteLaborActivity, CompensationActivity::class.java)) }
-        }, full(dp(52)))
+        body.addView(geSecondaryButton("Personale e compensi del cantiere") {
+            startActivity(Intent(this, CompensationActivity::class.java)
+                .putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, jobsite.ge360Id))
+        })
         summaryBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(summaryBox)
 
@@ -157,12 +156,17 @@ class JobsiteLaborActivity : AppCompatActivity() {
         }
         body.addView(dateLabel)
 
-        val rateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        body.addView(geSecondaryButton("Ieri · registra giornata precedente") {
+            selectedDate = LocalDate.now().minusDays(1)
+            calendarView.date = selectedDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            dateLabel.text = selectedDate.format(DATE_FORMAT)
+            loadExistingForSelectedDay()
+        })
         rateInput = numberField("Costo giornata €")
         hoursInput = numberField("Ore lavorate").apply { setText("8") }
-        rateRow.addView(labeledField("Tariffa giornaliera", rateInput), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) })
-        rateRow.addView(labeledField("Ore", hoursInput), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(5) })
-        body.addView(rateRow)
+        body.addView(geStatRow(labeledField("Tariffa giornaliera", rateInput), labeledField("Ore", hoursInput)))
+        body.addView(geActionBar(geSecondaryButton("4 ore") { hoursInput.setText("4") },
+            geSecondaryButton("8 ore") { hoursInput.setText("8") }))
 
         body.addView(TextView(this).apply {
             text = "Il costo è proporzionale a una giornata standard di 8 ore. Slobodan parte da 92 €/giorno: 8h = 92 €, 4h = 46 €. La tariffa resta congelata nello storico."
@@ -172,18 +176,18 @@ class JobsiteLaborActivity : AppCompatActivity() {
         })
 
         noteInput = EditText(this).apply {
+            applyGe360Input()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             hint = "Nota facoltativa (es. demolizioni, posa, mezza giornata…)"
             minLines = 2
             maxLines = 4
             gravity = Gravity.TOP
         }
-        body.addView(noteInput, full(dp(82)))
+        body.addView(noteInput, full(-2))
 
-        body.addView(MaterialButton(this).apply {
-            text = "REGISTRA / AGGIORNA GIORNO"
+        body.addView(gePrimaryButton("REGISTRA / AGGIORNA GIORNO") { saveSelectedDay() }.apply {
             isEnabled = people.isNotEmpty()
-            setOnClickListener { saveSelectedDay() }
-        }, full(dp(58)).apply { topMargin = dp(8) })
+        })
 
         body.addView(sectionTitle("STORICO CANTIERE", "Tocca una riga per modificarla. Tieni premuto per eliminarla."))
         historyBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -220,11 +224,11 @@ class JobsiteLaborActivity : AppCompatActivity() {
         val person = selectedPerson() ?: return toast("Aggiungi prima un operatore")
         val dailyRate = parseNumber(rateInput.text.toString())
         val hours = parseNumber(hoursInput.text.toString())
-        if (dailyRate <= 0.0) {
+        if (!dailyRate.isFinite() || dailyRate <= 0.0) {
             rateInput.error = "Inserisci il costo giornaliero"
             return
         }
-        if (hours <= 0.0 || hours > 24.0) {
+        if (!hours.isFinite() || hours <= 0.0 || hours > 24.0) {
             hoursInput.error = "Ore non valide"
             return
         }
@@ -408,6 +412,7 @@ class JobsiteLaborActivity : AppCompatActivity() {
     }
 
     private fun numberField(hintText: String) = EditText(this).apply {
+        applyGe360Input()
         hint = hintText
         isSingleLine = true
         inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
@@ -422,7 +427,7 @@ class JobsiteLaborActivity : AppCompatActivity() {
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(dp(3), dp(5), dp(3), dp(2))
         })
-        addView(field, full(dp(52)))
+        addView(field, full(-2))
     }
 
     private fun metricRow(l1: String, v1: String, l2: String, v2: String, l3: String, v3: String): View = LinearLayout(this).apply {

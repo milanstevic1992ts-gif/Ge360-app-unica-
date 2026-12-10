@@ -21,8 +21,17 @@ import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
+import it.edilmilan.ge360.core.common.ui.geScreen
+import it.edilmilan.ge360.core.common.ui.geSearchChoice
+import it.edilmilan.ge360.core.common.ui.gePrimaryButton
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.geAdvancedSection
+import it.edilmilan.ge360.core.common.ui.applyGe360Input
+import it.edilmilan.ge360.core.common.ui.applyGe360Card
+import it.edilmilan.ge360.core.common.ui.geActionBar
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
+import it.edilmilan.ge360.core.common.Ge360Contracts
 import java.time.LocalDate
 import java.util.Locale
 
@@ -45,6 +54,7 @@ class DailyWorkActivity : AppCompatActivity() {
     private lateinit var closedCheck: CheckBox
     private lateinit var historyContainer: LinearLayout
     private var rateCollaborator: String = "Milan"
+    private val requestedJobId by lazy { intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty() }
 
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
@@ -58,10 +68,21 @@ class DailyWorkActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         store = DailyStore(this)
         jobsStore = JobsiteStore(this)
-        jobs = jobsStore.list().filter { it.status != JobsiteStore.STATUS_ARCHIVED }
+        val running = store.runningSession()
+        jobs = jobsStore.list().filter { it.status != JobsiteStore.STATUS_ARCHIVED || it.ge360Id == running?.jobsiteId }
+        if (requestedJobId.isNotBlank() && jobs.none { it.ge360Id == requestedJobId } && running == null) {
+            Toast.makeText(this, "Cantiere non disponibile", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
         setContentView(buildScreen())
+        val index = jobs.indexOfFirst { it.ge360Id == requestedJobId }
+        if (index >= 0) jobsiteSpinner.setSelection(index + 1)
         bindSelection()
         restoreRunningSelection()
+        if (running != null && requestedJobId.isNotBlank() && running.jobsiteId != requestedJobId) {
+            Toast.makeText(this, "Timer già attivo su un altro cantiere. Termina la sessione prima di cambiare cantiere.", Toast.LENGTH_LONG).show()
+        }
         if (store.runningSession() == null) syncRateCollaborator(forceReload = true)
         refreshAll()
     }
@@ -85,10 +106,7 @@ class DailyWorkActivity : AppCompatActivity() {
     }
 
     private fun buildScreen(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(18))
-        }
+        val root = geScreen()
         root.addView(buildScreenHeaderWithSubtitle(
             context = this,
             title = "Giornata",
@@ -100,10 +118,9 @@ class DailyWorkActivity : AppCompatActivity() {
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(body)
 
-        body.addView(MaterialButton(this).apply {
-            text = "Personale · paghe e cantieri"
-            setOnClickListener { startActivity(android.content.Intent(this@DailyWorkActivity, CompensationActivity::class.java)) }
-        }, full(dp(52)))
+        body.addView(geSecondaryButton("Personale e paghe") {
+            startActivity(Intent(this, CompensationActivity::class.java))
+        })
         body.addView(sectionTitle("OGGI · ${LocalDate.now()}"))
         jobsiteSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(
@@ -115,6 +132,7 @@ class DailyWorkActivity : AppCompatActivity() {
         body.addView(jobsiteSpinner, full(dp(54)))
 
         collaboratorInput = EditText(this).apply {
+            applyGe360Input()
             hint = "Chi lavora oggi"
             isSingleLine = true
             setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString("collaborator", "Milan") ?: "Milan")
@@ -124,10 +142,8 @@ class DailyWorkActivity : AppCompatActivity() {
         }
         body.addView(collaboratorInput, full(dp(54)))
 
-        body.addView(MaterialButton(this).apply {
-            text = "Tariffe collaboratori"
-            setOnClickListener { showCollaboratorRates() }
-        }, full(dp(46)))
+        body.addView(geSecondaryButton("Scegli collaboratore registrato") { showCollaboratorRates() })
+        val rates = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         hourlyCostLabel = TextView(this).apply {
             textSize = 12f
@@ -137,20 +153,21 @@ class DailyWorkActivity : AppCompatActivity() {
         body.addView(hourlyCostLabel)
 
         hourlyCostInput = EditText(this).apply {
+            applyGe360Input()
             hint = "Costo ora interno € · es. 25,00"
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
         }
-        body.addView(hourlyCostInput, full(dp(54)))
-        body.addView(TextView(this).apply {
+        rates.addView(hourlyCostInput, full(-2))
+        rates.addView(TextView(this).apply {
             text = "La tariffa viene fotografata all'avvio del timer: cambiarla in futuro non modifica il costo delle ore già lavorate. 0/vuoto = tariffa non configurata."
             textSize = 11f
             setPadding(dp(4), 0, dp(4), dp(7))
         })
 
+        geAdvancedSection(body, rates, false, "Costo orario interno")
         val timerCard = MaterialCardView(this).apply {
-            radius = dp(18).toFloat()
-            cardElevation = dp(1).toFloat()
+            applyGe360Card()
             setContentPadding(dp(16), dp(14), dp(16), dp(14))
         }
         val timerBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
@@ -163,12 +180,11 @@ class DailyWorkActivity : AppCompatActivity() {
         timerBody.addView(timerLabel, full(ViewGroup.LayoutParams.WRAP_CONTENT))
         dayTotalLabel = TextView(this).apply { textSize = 13f; gravity = Gravity.CENTER }
         timerBody.addView(dayTotalLabel, full(ViewGroup.LayoutParams.WRAP_CONTENT))
-        startStopButton = MaterialButton(this).apply {
+        startStopButton = gePrimaryButton("Inizia lavoro") { toggleTimer() }.apply {
             textSize = 17f
             minHeight = dp(58)
-            setOnClickListener { toggleTimer() }
         }
-        timerBody.addView(startStopButton, full(dp(62)))
+        timerBody.addView(startStopButton, full(-2))
         timerCard.addView(timerBody)
         body.addView(timerCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(8); bottomMargin = dp(14)
@@ -176,27 +192,22 @@ class DailyWorkActivity : AppCompatActivity() {
 
         body.addView(sectionTitle("RAPPORTINO RAPIDO"))
         doneInput = reportField("Cosa ho fatto oggi")
-        body.addView(doneInput, full(dp(96)))
+        body.addView(doneInput, full(-2))
+        val reportDetails = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         nextInput = reportField("Cosa faccio domani / prossimi passi")
-        body.addView(nextInput, full(dp(96)))
+        reportDetails.addView(nextInput, full(-2))
         issuesInput = reportField("Problemi, imprevisti, decisioni da prendere")
-        body.addView(issuesInput, full(dp(96)))
+        reportDetails.addView(issuesInput, full(-2))
         materialsInput = reportField("Materiale / attrezzi da portare o comprare")
-        body.addView(materialsInput, full(dp(96)))
+        reportDetails.addView(materialsInput, full(-2))
         notesInput = reportField("Note libere")
-        body.addView(notesInput, full(dp(86)))
+        reportDetails.addView(notesInput, full(-2))
+        geAdvancedSection(body, reportDetails, false, "Domani, problemi, materiali e note")
         closedCheck = CheckBox(this).apply { text = "Giornata chiusa / rapportino completo" }
         body.addView(closedCheck)
 
-        body.addView(MaterialButton(this).apply {
-            text = "SALVA RAPPORTINO"
-            minHeight = dp(56)
-            setOnClickListener { saveReport(showToast = true) }
-        }, full(dp(60)))
-        body.addView(MaterialButton(this).apply {
-            text = "Condividi rapportino"
-            setOnClickListener { shareReport() }
-        }, full(dp(52)))
+        body.addView(gePrimaryButton("Salva rapportino") { saveReport(showToast = true) })
+        body.addView(geSecondaryButton("Condividi rapportino") { shareReport() })
 
         body.addView(sectionTitle("ULTIMI RAPPORTINI"))
         historyContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -219,7 +230,7 @@ class DailyWorkActivity : AppCompatActivity() {
     private fun restoreRunningSelection() {
         val running = store.runningSession() ?: return
         val index = jobs.indexOfFirst { it.ge360Id == running.jobsiteId }
-        if (index >= 0) jobsiteSpinner.setSelection(index + 1)
+        jobsiteSpinner.setSelection(if (index >= 0) index + 1 else 0)
         collaboratorInput.setText(running.collaborator)
         rateCollaborator = running.collaborator
         hourlyCostInput.setText(running.hourlyRate.takeIf { it > 0.0 }?.let { String.format(Locale.ITALY, "%.2f", it) }.orEmpty())
@@ -258,21 +269,20 @@ class DailyWorkActivity : AppCompatActivity() {
 
     private fun showCollaboratorRates() {
         if (hourlyCostInput.isEnabled) saveCurrentHourlyRate()
-        val names = store.knownCollaborators().ifEmpty { listOf(currentCollaborator()) }
+        val names = (store.personnel(activeOnly = true).map { it.name } + store.knownCollaborators())
+            .filter { it.isNotBlank() }.distinctBy { it.trim().lowercase(Locale.ROOT) }
+            .sortedBy { it.lowercase(Locale.ITALY) }.ifEmpty { listOf(currentCollaborator()) }
         val labels = names.map { name ->
             val rate = store.hourlyRate(name)
             if (rate > 0.0) "$name · ${rate.euro()}/h" else "$name · tariffa non configurata"
         }.toTypedArray()
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("Tariffe collaboratori")
-            .setItems(labels) { _, position ->
-                if (store.runningSession() != null) return@setItems
+        geSearchChoice("Scegli collaboratore · timer per nome", labels.toList()) { position ->
+            if (store.runningSession() == null) {
                 collaboratorInput.setText(names[position])
                 rateCollaborator = names[position]
                 loadRate(names[position])
             }
-            .setNegativeButton("Chiudi", null)
-            .show()
+        }
     }
 
     private fun toggleTimer() {
@@ -281,6 +291,8 @@ class DailyWorkActivity : AppCompatActivity() {
             val stopped = store.stopSession(running.id) ?: running
             Toast.makeText(this, "Lavoro fermato · ${formatMinutes(stopped.durationMinutes())} · costo ${stopped.laborCost().euro()}", Toast.LENGTH_SHORT).show()
             hourlyCostInput.isEnabled = true
+            val index = jobs.indexOfFirst { it.ge360Id == requestedJobId && it.status != JobsiteStore.STATUS_ARCHIVED }
+            if (index >= 0) jobsiteSpinner.setSelection(index + 1)
             syncRateCollaborator(forceReload = true)
         } else {
             collaboratorInput.clearFocus()
@@ -289,6 +301,10 @@ class DailyWorkActivity : AppCompatActivity() {
             val job = selectedJobsite()
             if (job == null) {
                 Toast.makeText(this, "Seleziona prima il cantiere", Toast.LENGTH_SHORT).show()
+                return
+            }
+            if (jobsStore.getByGe360Id(job.ge360Id)?.let { it.status != JobsiteStore.STATUS_ARCHIVED } != true) {
+                Toast.makeText(this, "Cantiere non operativo o non disponibile", Toast.LENGTH_SHORT).show()
                 return
             }
             val collaborator = currentCollaborator()
@@ -324,7 +340,8 @@ class DailyWorkActivity : AppCompatActivity() {
                 "Tariffa sessione ${running.collaborator}: NON CONFIGURATA"
             }
             val jobIndex = jobs.indexOfFirst { it.ge360Id == running.jobsiteId }
-            if (jobIndex >= 0 && jobsiteSpinner.selectedItemPosition != jobIndex + 1) jobsiteSpinner.setSelection(jobIndex + 1)
+            val requiredPosition = if (jobIndex >= 0) jobIndex + 1 else 0
+            if (jobsiteSpinner.selectedItemPosition != requiredPosition) jobsiteSpinner.setSelection(requiredPosition)
         } else {
             timerLabel.text = "00:00"
             startStopButton.text = "▶  INIZIA LAVORO"
@@ -338,7 +355,9 @@ class DailyWorkActivity : AppCompatActivity() {
         val labor = sessions.sumOf { it.laborCost() }
         val missing = sessions.filter { it.hourlyRate <= 0.0 }.sumOf { it.durationMinutes() }
         val missingSuffix = if (missing > 0) " · ${formatMinutes(missing)} senza tariffa" else ""
-        dayTotalLabel.text = if (selected == null) {
+        dayTotalLabel.text = if (running != null && running.jobsiteId != selected?.ge360Id) {
+            "Timer su altro cantiere · verifica la sessione attiva"
+        } else if (selected == null) {
             "Totale oggi: ${formatMinutes(minutes)} · costo ${labor.euro()}$missingSuffix"
         } else {
             "${selected.code} · oggi ${formatMinutes(minutes)} · costo ${labor.euro()}$missingSuffix"
@@ -462,7 +481,9 @@ class DailyWorkActivity : AppCompatActivity() {
     }
 
     private fun reportField(hintText: String) = EditText(this).apply {
+        applyGe360Input()
         hint = hintText
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         gravity = Gravity.TOP or Gravity.START
         setPadding(dp(12), dp(10), dp(12), dp(10))
         minLines = 2
