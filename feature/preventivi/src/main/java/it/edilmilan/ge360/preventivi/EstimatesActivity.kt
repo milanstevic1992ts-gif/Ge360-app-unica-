@@ -1147,9 +1147,11 @@ class EstimatesActivity : AppCompatActivity() {
         var page = 0
         var pages = 0
         var bitmap: android.graphics.Bitmap? = null
+        var previewValid = false
         val prev = quickButton("← Precedente", secondary = true) {}
         val next = quickButton("Successiva →", secondary = true) {}
         fun display() {
+            previewValid = false
             runCatching {
                 android.os.ParcelFileDescriptor.open(prepared.file, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
                     // PdfRenderer owns the descriptor. Duplicate so each scope has one owner.
@@ -1171,10 +1173,13 @@ class EstimatesActivity : AppCompatActivity() {
             }.onSuccess { rendered ->
                 image.setImageBitmap(rendered)
                 bitmap?.recycle(); bitmap = rendered
+                previewValid = true
                 label.text = "Pagina ${page + 1} di $pages"
                 prev.isEnabled = page > 0
                 next.isEnabled = page + 1 < pages
             }.onFailure {
+                image.setImageDrawable(null)
+                bitmap?.recycle(); bitmap = null
                 label.text = "Anteprima non disponibile"
                 prev.isEnabled = false; next.isEnabled = false
                 toast(it.message ?: "Errore anteprima")
@@ -1196,6 +1201,7 @@ class EstimatesActivity : AppCompatActivity() {
         } else {
             fun prepareTransfer(action: () -> Unit) {
                 runCatching {
+                    check(previewValid) { "Anteprima non verificabile: riapri il PDF" }
                     check(EstimatePdfRenderer.hash(prepared.file) == prepared.hash) { "PDF modificato: rigeneralo" }
                     store.recordPreparedPdf(record, prepared.content, prepared.hash)
                     action()
@@ -1204,7 +1210,7 @@ class EstimatesActivity : AppCompatActivity() {
             root.addView(quickButton("Condividi PDF") {
                 prepareTransfer {
                     val uri = androidx.core.content.FileProvider.getUriForFile(this,
-                        "$packageName.preventivi.pdf", prepared.file)
+                        "$packageName.preventivi.pdf", prepared.file, prepared.content.filename)
                     val send = Intent(Intent.ACTION_SEND).apply {
                         type = "application/pdf"
                         putExtra(Intent.EXTRA_STREAM, uri)
