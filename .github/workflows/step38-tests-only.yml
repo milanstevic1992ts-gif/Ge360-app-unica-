@@ -1,0 +1,65 @@
+name: GE360 Step 38 — Tests only (NO APK)
+
+on:
+  push:
+    branches:
+      - 'audit/step-38-estimate-ux-final'
+  pull_request:
+    branches:
+      - 'feat/step-37-pdf-express'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ge360-step38-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Reject APK production in the Gradle task graph
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/no-apk.gradle" <<'GRADLE'
+          gradle.taskGraph.whenReady { graph ->
+              def forbidden = graph.allTasks.findAll { t ->
+                  def name = t.name.toLowerCase(java.util.Locale.ROOT)
+                  name.startsWith("assemble") || name.startsWith("installdebug") ||
+                      name.startsWith("connected") || name.startsWith("bundle") ||
+                      name ==~ /package.*(debug|release|androidtest)/ && !name.endsWith("resources") ||
+                      name.contains("packageapk")
+              }
+              if (!forbidden.empty) throw new GradleException("NO APK: prohibited tasks " + forbidden*.path)
+          }
+          GRADLE
+      - name: Static gate self-tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Static contracts and JVM regression only
+        run: python3 scripts/run_core_stability_tests.py
+      - name: Confirm no APK generated
+        if: always()
+        run: |
+          if find . -path '*/build/outputs/*' -name '*.apk' -print | grep -q .; then
+            echo "Unexpected APK"; exit 1
+          fi
+      - name: Upload test reports only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: step38-test-reports
+          path: |
+            **/build/test-results/testDebugUnitTest/TEST-*.xml
+            **/build/reports/tests/testDebugUnitTest/**
+          if-no-files-found: warn
+          retention-days: 7

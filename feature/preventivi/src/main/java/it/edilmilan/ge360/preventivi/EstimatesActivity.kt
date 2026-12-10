@@ -963,8 +963,7 @@ class EstimatesActivity : AppCompatActivity() {
         val dialog = quickPageDialog(root)
         val heading = r.title.ifBlank { r.jobsiteTitle.ifBlank { "Nuovo preventivo" } }
         fun confirmClose() {
-            if (r.items == source.items && r.discountType == source.discountType && r.discountValue == source.discountValue &&
-                r.surchargeType == source.surchargeType && r.surchargeValue == source.surchargeValue && r.rounding == source.rounding) {
+            if (!EstimateUxAudit.hasCartEdits(r, source)) {
                 dialog.dismiss(); return
             }
             AlertDialog.Builder(this).setTitle("Uscire senza salvare?")
@@ -977,10 +976,10 @@ class EstimatesActivity : AppCompatActivity() {
         root.addView(subtitle)
         lateinit var changed: () -> Unit
         var roomFilter: String? = null
-        val activePriceCodes = store.priceList().map { it.code }.toSet()
+        fun activePriceCodes() = store.priceList().map { it.code }.toSet()
         val itemAdapter = ItemAdapter(
             edit = { item -> editQuickItem(item, r, metricConfirmations, roomSession = roomSession, done = changed) },
-            actions = { item -> showQuickItemActions(item, r, metricConfirmations, activePriceCodes, roomSession, changed) }
+            actions = { item -> showQuickItemActions(item, r, metricConfirmations, activePriceCodes(), roomSession, changed) }
         )
         val roomButton = quickButton("Tutti gli ambienti", secondary = true) {
             val rooms = EstimateCart.rooms(r.items)
@@ -1008,7 +1007,7 @@ class EstimatesActivity : AppCompatActivity() {
                 itemAdapter.itemAt(p)?.let { editQuickItem(it, r, metricConfirmations, roomSession = roomSession, done = changed) }
             }
             setOnItemLongClickListener { _, _, p, _ ->
-                itemAdapter.itemAt(p)?.let { showQuickItemActions(it, r, metricConfirmations, activePriceCodes, roomSession, changed) }
+                itemAdapter.itemAt(p)?.let { showQuickItemActions(it, r, metricConfirmations, activePriceCodes(), roomSession, changed) }
                 true
             }
         }
@@ -1018,18 +1017,42 @@ class EstimatesActivity : AppCompatActivity() {
             list.emptyView = empty
         }, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val total = quickText("", 28, true).apply {
+        val total = quickText("", 26, true).apply {
             gravity = Gravity.END
         }
+        var totalsValid = true
+        lateinit var saveButton: MaterialButton
+        lateinit var previewButton: MaterialButton
         changed = {
             roomFilter = roomFilter?.takeIf { it in EstimateCart.rooms(r.items) }
             val visible = EstimateCart.visible(r.items, roomFilter)
             roomButton.text = roomFilter?.let { "Ambiente: ${EstimateCart.roomLabel(it)}" } ?: "Tutti gli ambienti"
-            roomButton.visibility = if (r.items.isEmpty()) View.GONE else View.VISIBLE
+            roomButton.visibility = if (EstimateCart.rooms(r.items).size <= 1 && roomFilter == null) View.GONE else View.VISIBLE
             empty.text = if (r.items.isEmpty()) "Nessuna lavorazione\nTocca + Aggiungi lavorazione."
                 else "Nessuna lavorazione in questo ambiente."
-            updateQuickSummary(r, subtitle, total)
-            if (roomFilter != null) subtitle.append(" · ${visible.size} visibili")
+            totalsValid = runCatching {
+                // Preserve historic stored amounts if nothing commercial changed.
+                val unchanged = fresh != null && !EstimateUxAudit.hasCartEdits(r, fresh)
+                if (unchanged) {
+                    r.subtotal = fresh!!.subtotal
+                    r.finalTotal = fresh.finalTotal
+                    r.items.zip(fresh.items).forEach { (row, old) -> row.total = old.total }
+                } else {
+                    val trial = r.copy(items = r.items.map { it.copy() }.toMutableList())
+                    recalculateEstimate(trial)
+                    check(EstimateUxAudit.validTotals(trial)) { "Importi non validi" }
+                    r.subtotal = trial.subtotal; r.finalTotal = trial.finalTotal
+                    r.items.zip(trial.items).forEach { (row, computed) -> row.total = computed.total }
+                }
+                check(EstimateUxAudit.validTotals(r))
+                updateQuickSummary(r, subtitle, total)
+            }.isSuccess
+            if (!totalsValid) {
+                total.text = "Da verificare"
+                subtitle.text = "Importi non validi: correggi le lavorazioni"
+            } else if (roomFilter != null) subtitle.append(" · ${visible.size} visibili")
+            saveButton.isEnabled = totalsValid
+            previewButton.isEnabled = totalsValid
             itemAdapter.submit(visible)
         }
         val footer = MaterialCardView(this).apply { applyGe360Card() }
@@ -1038,9 +1061,13 @@ class EstimatesActivity : AppCompatActivity() {
             setPadding(dp(12), dp(10), dp(12), dp(8))
         }
         controls.addView(LinearLayout(this).apply {
+            val wide = resources.configuration.screenWidthDp >= 360 &&
+                resources.configuration.fontScale <= 1.25f
+            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(quickText("Totale preventivo", 13, true), LinearLayout.LayoutParams(0, -2, 1f))
-            addView(total, LinearLayout.LayoutParams(-2, -2))
+            addView(quickText("Totale preventivo", 13, true),
+                if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
+            addView(total, if (wide) LinearLayout.LayoutParams(-2, -2) else LinearLayout.LayoutParams(-1, -2))
         })
         controls.addView(quickButton("+ Aggiungi lavorazione") {
             pickQuickWork(r, metricConfirmations, roomSession) {
@@ -1049,70 +1076,68 @@ class EstimatesActivity : AppCompatActivity() {
             }
         },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        controls.addView(LinearLayout(this).apply {
-            orientation = if (resources.configuration.screenWidthDp >= 360 &&
-                resources.configuration.fontScale <= 1.25f) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            val wide = orientation == LinearLayout.HORIZONTAL
-            addView(quickButton("Detta a Jarvis", secondary = true) {
-                openVoiceEstimate(r) { roomFilter = null; changed() }
-            }, if (wide) LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) } else LinearLayout.LayoutParams(-1, -2))
-            addView(quickButton("Anteprima PDF", secondary = true) {
-                val draft = r.copy(items = r.items.map { it.copy() }.toMutableList())
-                openPdfPreview(draft, unsaved = true) {
-                    runCatching { store.save(r, metricConfirmations) }
-                        .onSuccess {
-                            dialog.dismiss(); refresh(); afterSave?.invoke()
-                            toast("Preventivo salvato")
-                            openSavedPdf(r.id)
-                        }.onFailure { toast(it.message ?: "Salvataggio non consentito") }
-                }
-            }, if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
-        }, LinearLayout.LayoutParams(-1, -2))
-        controls.addView(quickButton("+ Pacchetto di lavori", secondary = true) {
-            pickWorkPackage(r, roomSession) { roomFilter = null; changed() }
-        }, LinearLayout.LayoutParams(-1, -2))
-        controls.addView(LinearLayout(this).apply {
-            orientation = if (resources.configuration.screenWidthDp >= 360 &&
-                resources.configuration.fontScale <= 1.25f) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            val stacked = orientation == LinearLayout.VERTICAL
-            addView(quickButton("Altre opzioni", secondary = true) {
-                val options = mutableListOf("Lavorazione libera", "Misure rapide ambienti", "Configuratori guidati", "Capitolato multiplo",
-                    "Sconto, maggiorazione, arrotondamento")
-                val history = store.metricEvents(r.ge360Id)
-                if (history.isNotEmpty()) options.add("Storico conferme metriche")
-                if (r.id > 0) options.add("Chiedi a Jarvis · dati salvati")
-                AlertDialog.Builder(this@EstimatesActivity).setTitle("Altre opzioni")
-                    .setItems(options.toTypedArray()) { _, index ->
-                        when (options[index]) {
-                            "Lavorazione libera" -> {
-                                val item = EstimateItem(ge360Id = UUID.randomUUID().toString(), name = "")
-                                editQuickItem(item, r, metricConfirmations, isNew = true, priceMissing = true, roomSession = roomSession) {
-                                    r.items += item; roomFilter = null; changed()
-                                }
-                            }
-                            "Misure rapide ambienti" -> showQuickRooms(r, roomSession, emptyList()) { _, _ -> }
-                            "Configuratori guidati" -> GuidedWorkConfigurator.openForEstimate(this@EstimatesActivity, r) {
-                                roomFilter = null; changed()
-                            }
-                            "Capitolato multiplo" -> pickStandardWorks(r) { roomFilter = null; changed() }
-                            "Sconto, maggiorazione, arrotondamento" -> editQuickAdjustments(r, changed)
-                            "Storico conferme metriche" -> textDialog("Registro verifiche metriche", history.joinToString("\n\n") { event ->
-                                "${event.action} · ${event.itemGe360Id.take(8)} · " +
-                                    java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.ITALY).format(java.util.Date(event.occurredAt)) + "\n" +
-                                    "Prezzo: ${event.priorPrice} → ${event.newPrice} € · " +
-                                    "Incluso: ${event.wasIncluded} → ${event.nowIncluded}\n${event.reason}"
-                            })
-                            "Chiedi a Jarvis · dati salvati" -> JarvisContextLink.open(this@EstimatesActivity, JarvisContextLink.Kind.ESTIMATE, r.ge360Id)
+        // Keep only the primary action and two compact controls fixed.
+        // Voice, packages and measurements remain one tap away in the tools menu.
+        val extra = quickButton("Strumenti", secondary = true) {
+            val options = mutableListOf("Detta a Jarvis", "Pacchetti di lavori", "Misure rapide ambienti",
+                "Lavorazione libera", "Configuratori guidati", "Capitolato multiplo", "Sconto, maggiorazione, arrotondamento")
+            val history = store.metricEvents(r.ge360Id)
+            if (history.isNotEmpty()) options.add("Storico conferme metriche")
+            if (r.id > 0) options.add("Chiedi a Jarvis · dati salvati")
+            AlertDialog.Builder(this).setTitle("Strumenti preventivo").setItems(options.toTypedArray()) { _, index ->
+                when (options[index]) {
+                    "Detta a Jarvis" -> openVoiceEstimate(r) { roomFilter = null; changed() }
+                    "Pacchetti di lavori" -> pickWorkPackage(r, roomSession) { roomFilter = null; changed() }
+                    "Misure rapide ambienti" -> showQuickRooms(r, roomSession, emptyList()) { _, _ -> }
+                    "Lavorazione libera" -> {
+                        val item = EstimateItem(ge360Id = UUID.randomUUID().toString(), name = "")
+                        editQuickItem(item, r, metricConfirmations, isNew = true, priceMissing = true, roomSession = roomSession) {
+                            r.items += item; roomFilter = null; changed()
                         }
-                    }.setNegativeButton("Chiudi", null).show()
-            }, if (stacked) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
-            addView(quickButton(if (resources.configuration.screenWidthDp >= 400 &&
-                resources.configuration.fontScale <= 1.25f) "Salva preventivo" else "Salva") {
-                runCatching { store.save(r, metricConfirmations) }
-                    .onSuccess { dialog.dismiss(); refresh(); afterSave?.invoke(); toast("Preventivo salvato") }
-                    .onFailure { toast(it.message ?: "Salvataggio non consentito") }
-            }, if (stacked) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f))
-        })
+                    }
+                    "Configuratori guidati" -> GuidedWorkConfigurator.openForEstimate(this, r) { roomFilter = null; changed() }
+                    "Capitolato multiplo" -> pickStandardWorks(r) { roomFilter = null; changed() }
+                    "Sconto, maggiorazione, arrotondamento" -> editQuickAdjustments(r, changed)
+                    "Storico conferme metriche" -> textDialog("Registro verifiche metriche", history.joinToString("\n\n") { event ->
+                        "${event.action} · ${event.itemGe360Id.take(8)} · " +
+                            java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.ITALY).format(java.util.Date(event.occurredAt)) + "\n" +
+                            "Prezzo: ${event.priorPrice} → ${event.newPrice} € · " +
+                            "Incluso: ${event.wasIncluded} → ${event.nowIncluded}\n${event.reason}"
+                    })
+                    "Chiedi a Jarvis · dati salvati" -> JarvisContextLink.open(this, JarvisContextLink.Kind.ESTIMATE, r.ge360Id)
+                }
+            }.setNegativeButton("Chiudi", null).show()
+        }
+        fun saveCart(openPdf: Boolean) {
+            if (!totalsValid) { toast("Controlla gli importi"); return }
+            runCatching { store.save(r, metricConfirmations) }
+                .onSuccess {
+                    dialog.dismiss(); refresh(); afterSave?.invoke(); toast("Preventivo salvato")
+                    if (openPdf) openSavedPdf(r.id)
+                }.onFailure { toast(it.message ?: "Salvataggio non consentito") }
+        }
+        previewButton = quickButton("PDF", secondary = true) {
+            if (!totalsValid) return@quickButton
+            val draft = r.copy(items = r.items.map { it.copy() }.toMutableList())
+            openPdfPreview(draft, unsaved = true, preservePreviewAmounts = true) { saveCart(true) }
+        }.apply { contentDescription = "Anteprima PDF preventivo" }
+        saveButton = quickButton("Salva") { saveCart(false) }
+        controls.addView(LinearLayout(this).apply {
+            val wide = resources.configuration.screenWidthDp >= 360 && resources.configuration.fontScale <= 1.25f
+            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            if (wide) {
+                addView(extra, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(4) })
+                addView(previewButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(4) })
+                addView(saveButton, LinearLayout.LayoutParams(0, -2, 1f))
+            } else {
+                addView(LinearLayout(this@EstimatesActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    addView(extra, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(4) })
+                    addView(previewButton, LinearLayout.LayoutParams(0, -2, 1f))
+                }, LinearLayout.LayoutParams(-1, -2))
+                addView(saveButton, LinearLayout.LayoutParams(-1, -2))
+            }
+        }, LinearLayout.LayoutParams(-1, -2))
         footer.addView(controls)
         root.addView(footer)
         changed()
@@ -1128,9 +1153,13 @@ class EstimatesActivity : AppCompatActivity() {
             .onFailure { toast(it.message ?: "Anteprima non disponibile") }
     }
 
-    private fun openPdfPreview(record: EstimateRecord, unsaved: Boolean, saveFirst: (() -> Unit)? = null) {
+    private fun openPdfPreview(record: EstimateRecord, unsaved: Boolean, preservePreviewAmounts: Boolean = false,
+                               saveFirst: (() -> Unit)? = null) {
         val prepared = runCatching {
-            if (unsaved) recalculateEstimate(record) else store.verifyPdfSnapshot(record)
+            if (unsaved) {
+                if (!preservePreviewAmounts) recalculateEstimate(record)
+                check(EstimateUxAudit.validTotals(record))
+            } else store.verifyPdfSnapshot(record)
             EstimatePdfRenderer.prepare(this, EstimatePdfPolicy.content(record, unsaved))
         }.getOrElse { toast(it.message ?: "PDF non disponibile"); return }
         val root = quickPage()
@@ -1800,8 +1829,7 @@ class EstimatesActivity : AppCompatActivity() {
         geCompactHeader(title, subtitle, closeLabel, close)
 
     private fun updateQuickSummary(r: EstimateRecord, subtitle: TextView, totalView: TextView) {
-        val calculated = recalculateEstimate(r)
-        totalView.text = euro(calculated.finalTotal)
+        totalView.text = euro(r.finalTotal)
         subtitle.text = buildString {
             append("${r.items.size} lavorazioni")
             if (r.clientName.isNotBlank()) append(" · ${r.clientName}")
@@ -2098,7 +2126,7 @@ class EstimatesActivity : AppCompatActivity() {
             val trial = record.copy(items = record.items.map {
                 if (it.ge360Id == item.ge360Id) value.copy() else it.copy()
             }.toMutableList().apply { if (isNew) add(value.copy()) })
-            return runCatching { recalculateEstimate(trial) }.isSuccess
+            return runCatching { recalculateEstimate(trial); check(EstimateUxAudit.validTotals(trial)) }.isSuccess
         }
         fun applyDetails(draft: EstimateItem): Boolean {
             if (!validTrial(draft)) {
@@ -2218,8 +2246,11 @@ class EstimatesActivity : AppCompatActivity() {
             val selected = units.getOrElse(unit.selectedItemPosition) { item.unit }
             val body = selected in listOf("corpo", "forfait") ||
                 (selected == item.unit && item.priceMode == "body")
-            val q = if (body) item.quantity else QuickEstimateInput.number(quantity.text.toString()) ?: return null
+            val q = if (body) {
+                if (isNew || selected != item.unit) 1.0 else item.quantity
+            } else QuickEstimateInput.number(quantity.text.toString()) ?: return null
             val value = QuickEstimateInput.number(price.text.toString()) ?: return null
+            if (!EstimateUxAudit.validInput(q, value, body)) return null
             return item.copy(name = name.text.toString().trim(), unit = selected, quantity = q, unitPrice = value, room = pendingRoom,
                 priceMode = if (selected == item.unit) item.priceMode else if (body) "body" else "unit")
         }
@@ -2462,7 +2493,10 @@ class EstimatesActivity : AppCompatActivity() {
                 val newPrice = QuickEstimateInput.number(price.text.toString())
                 if (newPrice == null) { price.error = "Inserisci un prezzo valido"; return@setOnClickListener }
                 val newQuantity = if (isMeasured) item.quantity else QuickEstimateInput.number(quantity.text.toString())
-                if (newQuantity == null) { quantity.error = "Inserisci una quantità valida"; return@setOnClickListener }
+                if (newQuantity == null || (!isMeasured && !EstimateUxAudit.validInput(newQuantity, newPrice,
+                        unit.selectedItem.toString() in listOf("corpo", "forfait")))) {
+                    quantity.error = "Inserisci una quantità positiva"; return@setOnClickListener
+                }
                 val financialChanged = isMeasured && (
                     included.isChecked != item.included ||
                         kotlin.math.abs(newPrice - item.unitPrice) > 0.001
