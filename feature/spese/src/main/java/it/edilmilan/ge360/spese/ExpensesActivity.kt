@@ -2,6 +2,7 @@ package it.edilmilan.ge360.spese
 
 import android.app.Activity
 import android.content.Intent
+import it.edilmilan.ge360.core.common.economy.EconomicEngine
 import android.graphics.Typeface
 import android.os.Bundle
 import android.text.Editable
@@ -765,7 +766,7 @@ class ExpensesActivity : BaseGeActivity() {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val value = amount.text.toString().replace(',', '.').toDoubleOrNull()
                 if (value == null || !value.isFinite() || value <= 0 || !runCatching {
-                        it.edilmilan.ge360.core.common.economy.EconomicEngine.euroDouble(it.edilmilan.ge360.core.common.economy.EconomicEngine.cents(value)) == value
+                        EconomicEngine.euroDouble(EconomicEngine.cents(value)) == value
                     }.getOrDefault(false)) {
                     amount.error = "Inserisci un importo valido"
                     return@setOnClickListener
