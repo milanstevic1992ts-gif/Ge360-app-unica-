@@ -84,6 +84,20 @@ class EstimatesActivity : AppCompatActivity() {
     // A speech result belongs only to the live input dialog. Never restore an
     // execution callback after process death or route a transcript to another cart.
     private var voiceResult: ((String) -> Unit)? = null
+    private var pendingPdfExport: PreparedEstimatePdf? = null
+    private val pdfExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val prepared = pendingPdfExport
+        pendingPdfExport = null
+        if (uri != null) {
+            if (prepared == null) toast("Esportazione scaduta: riapri il preventivo")
+            else runCatching {
+                check(EstimatePdfRenderer.hash(prepared.file) == prepared.hash) { "PDF modificato: rigeneralo" }
+                contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                    prepared.file.inputStream().use { it.copyTo(out) }
+                } ?: error("Destinazione PDF non disponibile")
+            }.onSuccess { toast("PDF salvato") }.onFailure { toast(it.message ?: "PDF non salvato") }
+        }
+    }
     private val estimateSpeechLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val callback = voiceResult
         voiceResult = null
@@ -140,6 +154,7 @@ class EstimatesActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         voiceResult = null
+        pendingPdfExport = null
         archiveLoader.cancel()
         runCatching { store.close() }
         runCatching { clients.close() }
@@ -250,17 +265,12 @@ class EstimatesActivity : AppCompatActivity() {
     private fun actions(r: EstimateRecord) {
         AlertDialog.Builder(this)
             .setTitle("${r.number} · ${r.clientName.ifBlank { "Senza cliente" }}")
-            .setItems(arrayOf("Apri / modifica", "Lavorazioni rapide", "Economia cantiere", "Condividi preventivo", "Prompt IA", "Duplica", "Varianti di metratura", "Calcola acconto e saldo", "Versioni e documenti collegati", "Avanza stato protetto", "Elimina preventivo", "Chiedi a Jarvis")) { _, i ->
+            .setItems(arrayOf("Apri / modifica", "Lavorazioni rapide", "Economia cantiere", "Anteprima / PDF", "Prompt IA", "Duplica", "Varianti di metratura", "Calcola acconto e saldo", "Versioni e documenti collegati", "Avanza stato protetto", "Elimina preventivo", "Chiedi a Jarvis")) { _, i ->
                 when (i) {
                     0 -> editHeader(r)
                     1 -> editItems(r)
                     2 -> economics(r)
-                    3 -> runCatching {
-                        val fresh = store.get(r.id) ?: error("Preventivo non disponibile")
-                        val text = customerSummary(fresh)
-                        store.recordPreparedShare(fresh, text)
-                        share(text, "Preventivo ${fresh.number}")
-                    }.onFailure { toast(it.message ?: "Condivisione non disponibile") }
+                    3 -> openSavedPdf(r.id)
                     4 -> textDialog("Prompt preventivo", aiPrompt(r))
                     5 -> { store.duplicate(r); refresh(); toast("Preventivo duplicato") }
                     6 -> showMetricVariants(r.ge360Id)
@@ -1039,8 +1049,24 @@ class EstimatesActivity : AppCompatActivity() {
             }
         },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        controls.addView(quickButton("Detta a Jarvis", secondary = true) {
-            openVoiceEstimate(r) { roomFilter = null; changed() }
+        controls.addView(LinearLayout(this).apply {
+            orientation = if (resources.configuration.screenWidthDp >= 360 &&
+                resources.configuration.fontScale <= 1.25f) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            val wide = orientation == LinearLayout.HORIZONTAL
+            addView(quickButton("Detta a Jarvis", secondary = true) {
+                openVoiceEstimate(r) { roomFilter = null; changed() }
+            }, if (wide) LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) } else LinearLayout.LayoutParams(-1, -2))
+            addView(quickButton("Anteprima PDF", secondary = true) {
+                val draft = r.copy(items = r.items.map { it.copy() }.toMutableList())
+                openPdfPreview(draft, unsaved = true) {
+                    runCatching { store.save(r, metricConfirmations) }
+                        .onSuccess {
+                            dialog.dismiss(); refresh(); afterSave?.invoke()
+                            toast("Preventivo salvato")
+                            openSavedPdf(r.id)
+                        }.onFailure { toast(it.message ?: "Salvataggio non consentito") }
+                }
+            }, if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
         }, LinearLayout.LayoutParams(-1, -2))
         controls.addView(quickButton("+ Pacchetto di lavori", secondary = true) {
             pickWorkPackage(r, roomSession) { roomFilter = null; changed() }
@@ -1091,6 +1117,127 @@ class EstimatesActivity : AppCompatActivity() {
         root.addView(footer)
         changed()
         showQuickPage(dialog, ::confirmClose)
+    }
+
+    private fun openSavedPdf(id: Long) {
+        runCatching {
+            val current = store.get(id) ?: error("Preventivo non disponibile")
+            store.verifyPdfSnapshot(current)
+            current
+        }.onSuccess { openPdfPreview(it, unsaved = false) }
+            .onFailure { toast(it.message ?: "Anteprima non disponibile") }
+    }
+
+    private fun openPdfPreview(record: EstimateRecord, unsaved: Boolean, saveFirst: (() -> Unit)? = null) {
+        val prepared = runCatching {
+            if (unsaved) recalculateEstimate(record) else store.verifyPdfSnapshot(record)
+            EstimatePdfRenderer.prepare(this, EstimatePdfPolicy.content(record, unsaved))
+        }.getOrElse { toast(it.message ?: "PDF non disponibile"); return }
+        val root = quickPage()
+        val dialog = quickPageDialog(root)
+        root.addView(quickHeader("PDF Express", prepared.content.heading, "Chiudi") { dialog.dismiss() })
+        val image = android.widget.ImageView(this).apply {
+            adjustViewBounds = true
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Anteprima pagina PDF"
+        }
+        root.addView(ScrollView(this).apply { isFillViewport = true; addView(image,
+            ViewGroup.LayoutParams(-1, -2)) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        val label = quickText("", 13).apply { gravity = Gravity.CENTER }
+        var page = 0
+        var pages = 0
+        var bitmap: android.graphics.Bitmap? = null
+        val prev = quickButton("← Precedente", secondary = true) {}
+        val next = quickButton("Successiva →", secondary = true) {}
+        fun display() {
+            runCatching {
+                android.os.ParcelFileDescriptor.open(prepared.file, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                    // PdfRenderer owns the descriptor. Duplicate so each scope has one owner.
+                    android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.dup(fd.fileDescriptor)).use { renderer ->
+                        pages = renderer.pageCount
+                        check(page in 0 until pages)
+                        renderer.openPage(page).use { pdfPage ->
+                            val width = 900
+                            val height = (width.toDouble() * pdfPage.height / pdfPage.width).toInt().coerceAtLeast(1)
+                            val rendered = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+                            try {
+                                rendered.eraseColor(android.graphics.Color.WHITE)
+                                pdfPage.render(rendered, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                rendered
+                            } catch (error: Throwable) { rendered.recycle(); throw error }
+                        }
+                    }
+                }
+            }.onSuccess { rendered ->
+                image.setImageBitmap(rendered)
+                bitmap?.recycle(); bitmap = rendered
+                label.text = "Pagina ${page + 1} di $pages"
+                prev.isEnabled = page > 0
+                next.isEnabled = page + 1 < pages
+            }.onFailure {
+                label.text = "Anteprima non disponibile"
+                prev.isEnabled = false; next.isEnabled = false
+                toast(it.message ?: "Errore anteprima")
+            }
+        }
+        prev.setOnClickListener { if (page > 0) { page--; display() } }
+        next.setOnClickListener { if (page + 1 < pages) { page++; display() } }
+        root.addView(label)
+        root.addView(LinearLayout(this).apply {
+            addView(prev, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(next, LinearLayout.LayoutParams(0, -2, 1f))
+        })
+        if (unsaved) {
+            root.addView(quickText("Bozza non salvata. Salva prima di esportare o condividere.", 13))
+            if (saveFirst != null) root.addView(quickButton("Salva e apri PDF") {
+                dialog.dismiss()
+                saveFirst()
+            }, LinearLayout.LayoutParams(-1, -2))
+        } else {
+            fun prepareTransfer(action: () -> Unit) {
+                runCatching {
+                    check(EstimatePdfRenderer.hash(prepared.file) == prepared.hash) { "PDF modificato: rigeneralo" }
+                    store.recordPreparedPdf(record, prepared.content, prepared.hash)
+                    action()
+                }.onFailure { toast(it.message ?: "Operazione PDF non disponibile") }
+            }
+            root.addView(quickButton("Condividi PDF") {
+                prepareTransfer {
+                    val uri = androidx.core.content.FileProvider.getUriForFile(this,
+                        "$packageName.preventivi.pdf", prepared.file)
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/pdf"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, prepared.content.filename.removeSuffix(".pdf"))
+                        clipData = android.content.ClipData.newRawUri("Preventivo PDF", uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(send, "Condividi preventivo PDF"))
+                }
+            }, LinearLayout.LayoutParams(-1, -2))
+            root.addView(quickButton("Salva PDF sul dispositivo", secondary = true) {
+                if (pendingPdfExport != null) { toast("Esportazione già in corso"); return@quickButton }
+                prepareTransfer {
+                    pendingPdfExport = prepared
+                    try { pdfExportLauncher.launch(prepared.content.filename) }
+                    catch (e: Exception) { pendingPdfExport = null; throw e }
+                }
+            }, LinearLayout.LayoutParams(-1, -2))
+            root.addView(quickButton("Condividi solo testo", secondary = true) {
+                runCatching {
+                    val text = customerSummary(record)
+                    store.recordPreparedShare(record, text)
+                    share(text, "Preventivo ${record.number}")
+                }.onFailure { toast(it.message ?: "Condivisione non disponibile") }
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        dialog.setOnDismissListener {
+            image.setImageDrawable(null)
+            bitmap?.recycle(); bitmap = null
+            if (unsaved) prepared.file.delete()
+        }
+        display()
+        showQuickPage(dialog) { dialog.dismiss() }
     }
 
     private fun openVoiceEstimate(record: EstimateRecord, done: () -> Unit) {

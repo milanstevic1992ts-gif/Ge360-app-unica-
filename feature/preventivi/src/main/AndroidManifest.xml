@@ -13,5 +13,14 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/metric_agreement_file_paths" />
         </provider>
+        <provider
+            android:name=".EstimatePdfFileProvider"
+            android:authorities="${applicationId}.preventivi.pdf"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/estimate_pdf_file_paths" />
+        </provider>
     </application>
 </manifest>

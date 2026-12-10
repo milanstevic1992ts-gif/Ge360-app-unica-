@@ -133,6 +133,26 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         }
     }
 
+    /** Validate exact stored snapshot, including protected history, without changing it. */
+    internal fun verifyPdfSnapshot(record: EstimateRecord) {
+        val current = get(record.id) ?: error("Preventivo non disponibile")
+        require(current.updatedAt == record.updatedAt && fullSnapshot(current) == fullSnapshot(record)) {
+            "Preventivo cambiato: riapri il PDF"
+        }
+        if (isProtected(current)) verifyProtectedContent(current)
+    }
+
+    /** Preparation only: this does not prove that a file was delivered. */
+    internal fun recordPreparedPdf(record: EstimateRecord, content: EstimatePdfContent, hash: String) {
+        require(hash.matches(Regex("^[0-9a-f]{64}$")))
+        require(content == EstimatePdfPolicy.content(record, false)) { "Contenuto PDF divergente" }
+        writableDatabase.atomicWrite {
+            verifyPdfSnapshot(record)
+            addIntegrityEvent(writableDatabase, record, "PDF_PREPARED",
+                "PDF preparato (non prova di consegna)\nFile: ${content.filename}\nSHA-256 PDF: $hash\n${content.heading}\n\n${content.body}")
+        }
+    }
+
     fun integrityHistory(uuid: String): List<IntegrityEvent> {
         val events = mutableListOf<IntegrityEvent>()
         readableDatabase.query("estimate_integrity_history", null, "estimate_uuid=?", arrayOf(uuid),
