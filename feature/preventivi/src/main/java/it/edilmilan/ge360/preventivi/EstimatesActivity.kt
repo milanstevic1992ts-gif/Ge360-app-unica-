@@ -1023,8 +1023,13 @@ class EstimatesActivity : AppCompatActivity() {
             }
         },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        controls.addView(quickButton("+ Pacchetto di lavori", secondary = true) {
+            pickWorkPackage(r) { roomFilter = null; changed() }
+        }, LinearLayout.LayoutParams(-1, -2))
         controls.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = if (resources.configuration.screenWidthDp >= 360 &&
+                resources.configuration.fontScale <= 1.25f) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            val stacked = orientation == LinearLayout.VERTICAL
             addView(quickButton("Altre opzioni", secondary = true) {
                 val options = mutableListOf("Lavorazione libera", "Configuratori guidati", "Capitolato multiplo",
                     "Sconto, maggiorazione, arrotondamento")
@@ -1054,18 +1059,210 @@ class EstimatesActivity : AppCompatActivity() {
                             "Chiedi a Jarvis · dati salvati" -> JarvisContextLink.open(this@EstimatesActivity, JarvisContextLink.Kind.ESTIMATE, r.ge360Id)
                         }
                     }.setNegativeButton("Chiudi", null).show()
-            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
+            }, if (stacked) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
             addView(quickButton(if (resources.configuration.screenWidthDp >= 400 &&
                 resources.configuration.fontScale <= 1.25f) "Salva preventivo" else "Salva") {
                 runCatching { store.save(r, metricConfirmations) }
                     .onSuccess { dialog.dismiss(); refresh(); afterSave?.invoke(); toast("Preventivo salvato") }
                     .onFailure { toast(it.message ?: "Salvataggio non consentito") }
-            }, LinearLayout.LayoutParams(0, -2, 1f))
+            }, if (stacked) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f))
         })
         footer.addView(controls)
         root.addView(footer)
         changed()
         showQuickPage(dialog, ::confirmClose)
+    }
+
+    private fun packagePreferences() = getSharedPreferences("quick_estimate_packages", MODE_PRIVATE)
+
+    private fun readCustomPackages(): List<WorkPackage> = runCatching {
+        val data = org.json.JSONArray(packagePreferences().getString("templates", "[]") ?: "[]")
+        (0 until data.length()).mapNotNull { index ->
+            val row = data.optJSONObject(index) ?: return@mapNotNull null
+            val codes = row.optJSONArray("codes") ?: return@mapNotNull null
+            val id = row.optString("id")
+            val name = row.optString("name").trim()
+            val works = (0 until codes.length()).map { codes.optString(it) }.filter { it.isNotBlank() }.distinct()
+            if (id.isBlank() || name.isBlank() || works.isEmpty()) null else WorkPackage(id, name, works)
+        }
+    }.getOrElse { emptyList() }
+
+    private fun writeCustomPackages(packages: List<WorkPackage>): Boolean {
+        val data = org.json.JSONArray()
+        packages.forEach { model ->
+            data.put(org.json.JSONObject().put("id", model.id).put("name", model.name)
+                .put("codes", org.json.JSONArray(model.codes)))
+        }
+        return packagePreferences().edit().putString("templates", data.toString()).commit()
+    }
+
+    private fun saveCustomPackage(codes: List<String>, onSaved: () -> Unit = {}) {
+        if (codes.isEmpty()) { toast("Seleziona almeno una lavorazione"); return }
+        val input = EditText(this).apply { hint = "Nome del pacchetto"; isSingleLine = true }
+        val dialog = AlertDialog.Builder(this).setTitle("Salva modello personale")
+            .setMessage("Memorizza solo le lavorazioni. Quantità e prezzi verranno verificati ogni volta. Modello locale su questo dispositivo.")
+            .setView(input).setNegativeButton("Annulla", null).setPositiveButton("Salva", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val name = input.text.toString().trim()
+                val current = readCustomPackages()
+                if (name.isBlank() || name.length > 80 || current.any { it.name.equals(name, true) } ||
+                    SmartPackages.builtIn.any { it.name.equals(name, true) }) {
+                    input.error = "Inserisci un nome nuovo (max 80 caratteri)"; return@setOnClickListener
+                }
+                if (current.size >= 50) { toast("Limite di 50 modelli: elimina un modello non utilizzato"); return@setOnClickListener }
+                if (writeCustomPackages(current + WorkPackage(UUID.randomUUID().toString(), name, codes.distinct()))) {
+                    dialog.dismiss(); toast("Modello salvato"); onSaved()
+                } else toast("Modello non salvato")
+            }
+        }
+        dialog.show()
+    }
+
+    private fun pickWorkPackage(record: EstimateRecord, done: () -> Unit) {
+        val catalog = SmartPackages.catalog(store.priceList(), StandardWorkCatalog.entries)
+        val custom = readCustomPackages()
+        val models = SmartPackages.builtIn + custom
+        val labels = models.map { "${it.name} · ${it.codes.size} voci" } + "＋ Crea modello personalizzato"
+        AlertDialog.Builder(this).setTitle("Pacchetti di lavorazioni")
+            .setItems(labels.toTypedArray()) { _, position ->
+                val selected = models.getOrNull(position)
+                if (selected == null) {
+                    val options = catalog.values.sortedBy { it.item.name.lowercase(Locale.ITALY) }
+                    val checked = BooleanArray(options.size)
+                    AlertDialog.Builder(this).setTitle("Scegli le lavorazioni del modello")
+                        .setMultiChoiceItems(options.map { "${it.item.name} · ${it.item.unit}" }.toTypedArray(), checked) { _, i, value ->
+                            checked[i] = value
+                        }.setNegativeButton("Annulla", null)
+                        .setPositiveButton("Salva modello") { _, _ ->
+                            saveCustomPackage(options.filterIndexed { i, _ -> checked[i] }.map { it.item.priceListCode }) {
+                                pickWorkPackage(record, done)
+                            }
+                        }.show()
+                } else openWorkPackage(selected, catalog, record, done)
+            }
+            .setNeutralButton("Gestisci modelli") { _, _ ->
+                if (custom.isEmpty()) toast("Nessun modello personale")
+                else AlertDialog.Builder(this).setTitle("Elimina modello personale")
+                    .setItems(custom.map { it.name }.toTypedArray()) { _, i ->
+                        AlertDialog.Builder(this).setTitle("Eliminare ${custom[i].name}?")
+                            .setMessage("I preventivi già creati non cambiano.")
+                            .setNegativeButton("Annulla", null)
+                            .setPositiveButton("Elimina") { _, _ ->
+                                if (writeCustomPackages(readCustomPackages().filter { it.id != custom[i].id })) toast("Modello eliminato")
+                                else toast("Impossibile eliminare il modello")
+                            }.show()
+                    }.setNegativeButton("Chiudi", null).show()
+            }.setNegativeButton("Chiudi", null).show()
+    }
+
+    private fun openWorkPackage(model: WorkPackage, catalog: Map<String, PackageWork>, record: EstimateRecord, done: () -> Unit) {
+        val root = quickPage()
+        val dialog = quickPageDialog(root)
+        root.addView(quickHeader(model.name, "Seleziona, quantifica e aggiungi", "Annulla") { dialog.dismiss() })
+        root.addView(quickText("Solo le voci selezionate saranno aggiunte. Verifica le sovrapposizioni e ciò che è incluso nei prezzi.", 13))
+        if (SmartPackages.hasBundledWork(record.items)) root.addView(quickText(
+            "Attenzione: esiste già una lavorazione a pacchetto. Controlla che non comprenda le stesse opere.", 14, true))
+        val history = SmartPricing(runCatching { store.smartPricingHistory(record.id) }.getOrElse { emptyList() })
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(ScrollView(this).apply { addView(rows) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        val selected = linkedMapOf<String, PackageSelection>()
+        val update = mutableListOf<() -> Unit>()
+        val subtotal = quickText("Nessuna voce selezionata", 18, true)
+        val apply = quickButton("Aggiungi al carrello") {}
+        fun recalc() {
+            selected.clear()
+            update.forEach { it() }
+            val result = runCatching {
+                val added = SmartPackages.build(selected.values.toList(), record.items)
+                val packageTotal = recalculateEstimate(EstimateRecord(calculationVersion = record.calculationVersion,
+                    items = added.map { it.copy() }.toMutableList())).finalTotal
+                recalculateEstimate(record.copy(items = (record.items + added).map { it.copy() }.toMutableList()))
+                packageTotal
+            }
+            subtotal.text = if (selected.isEmpty()) "Nessuna voce selezionata"
+                else result.fold({ "${selected.size} voci · ${euro(it)}" },
+                    { "${selected.size} voci · Controlla quantità, prezzi e doppioni" })
+            apply.isEnabled = result.isSuccess
+        }
+        model.codes.distinct().forEach { code ->
+            val work = catalog[code]
+            if (work == null) {
+                rows.addView(quickText("$code · Voce non disponibile nel catalogo attuale", 13))
+                return@forEach
+            }
+            val item = work.item
+            val duplicate = record.items.any { SmartPackages.conflicts(it, item) }
+            val body = SmartPricing.body(item)
+            val card = MaterialCardView(this).apply { applyGe360Card() }
+            val content = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+            }
+            val check = CheckBox(this).apply {
+                text = item.name; isEnabled = !duplicate
+                isChecked = false
+                minimumHeight = dp(48)
+            }
+            content.addView(check)
+            val fields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+            val qty = amountField(if (body) 1.0 else null, "Quantità (${item.unit})")
+            val price = amountField(work.listPrice, if (body) "Importo a corpo (€)" else "Prezzo per ${item.unit} (€)")
+            if (!body) {
+                fields.addView(quickText("Quantità (${item.unit})", 13))
+                fields.addView(qty, lp52())
+            }
+            fields.addView(quickText(if (body) "Importo a corpo (€)" else "Prezzo per ${item.unit} (€)", 13))
+            fields.addView(price, lp52())
+            history.latest(item)?.let { sample ->
+                fields.addView(quickButton("Usa storico ${euro(sample.item.unitPrice)} · ${sample.status}", secondary = true) {
+                    price.setText(sample.item.unitPrice.toString().replace('.', ','))
+                })
+            }
+            content.addView(quickText(if (duplicate) "Possibile doppione · già presente nel preventivo"
+                else work.listPrice?.let { "Listino: ${euro(it)}/${item.unit}" } ?: "Prezzo da inserire · ${item.unit}", 13))
+            content.addView(fields)
+            card.addView(content)
+            rows.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+            update += {
+                if (check.isChecked) selected[code] = PackageSelection(work, qty.text.toString(), price.text.toString())
+            }
+            check.setOnCheckedChangeListener { _, checked ->
+                fields.visibility = if (checked) View.VISIBLE else View.GONE
+                recalc()
+            }
+            val watcher = object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = recalc()
+                override fun afterTextChanged(s: Editable?) = Unit
+            }
+            qty.addTextChangedListener(watcher); price.addTextChangedListener(watcher)
+        }
+        root.addView(subtotal)
+        root.addView(quickButton("Salva selezione come modello", secondary = true) {
+            saveCustomPackage(selected.keys.toList())
+        }, LinearLayout.LayoutParams(-1, -2))
+        apply.setOnClickListener {
+            val result = runCatching {
+                val added = SmartPackages.build(selected.values.toList(), record.items)
+                recalculateEstimate(record.copy(items = (record.items + added).map { it.copy() }.toMutableList()))
+                added
+            }
+            result.onSuccess { added ->
+                fun append() {
+                    record.items.addAll(added)
+                    dialog.dismiss(); done(); toast("${added.size} lavorazioni aggiunte")
+                }
+                if (SmartPackages.hasBundledWork(record.items)) {
+                    AlertDialog.Builder(this).setTitle("Verifica possibili sovrapposizioni")
+                        .setMessage("Confermi che le nuove voci non sono già comprese in un prezzo a corpo presente?")
+                        .setNegativeButton("Annulla", null).setPositiveButton("Conferma") { _, _ -> append() }.show()
+                } else append()
+            }.onFailure { toast(it.message ?: "Pacchetto non aggiunto") }
+        }
+        root.addView(apply, LinearLayout.LayoutParams(-1, -2))
+        recalc()
+        showQuickPage(dialog) { dialog.dismiss() }
     }
 
     private fun quickPage() = geScreen().apply { isFocusableInTouchMode = true }
