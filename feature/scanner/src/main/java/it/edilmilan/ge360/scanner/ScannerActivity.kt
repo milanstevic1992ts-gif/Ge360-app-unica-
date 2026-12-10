@@ -441,6 +441,22 @@ class ScannerActivity : AppCompatActivity() {
             setSelection(if (idx >= 0) idx + fixedLabels.size else if (missingJob) 1 else 0)
         }
         content.addView(jobsiteSpinner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
+        content.addView(geSecondaryButton("FIR / pesa: scegli numero dal registro") {
+            if (typeSpinner.selectedItem.toString() != "FIR") {
+                Toast.makeText(this, "Seleziona prima il tipo FIR", Toast.LENGTH_SHORT).show()
+            } else {
+                val position = jobsiteSpinner.selectedItemPosition
+                val jobId = if (position >= fixedLabels.size) jobsites.getOrNull(position - fixedLabels.size)?.ge360Id.orEmpty() else ""
+                if (jobId.isBlank()) Toast.makeText(this, "Seleziona prima il cantiere", Toast.LENGTH_SHORT).show()
+                else {
+                    val candidates = FirStore(this).use { it.forJobsite(jobId) }.filter { it.firNumber.isNotBlank() }
+                    if (candidates.isEmpty()) Toast.makeText(this, "Nessun FIR nel cantiere", Toast.LENGTH_SHORT).show()
+                    else geSearchChoice("FIR esistente", candidates.map { it.firNumber + " · " + it.issueDate + " · " + it.status }) { index ->
+                        number.setText(candidates[index].firNumber)
+                    }
+                }
+            }
+        })
 
         val createExpense = CheckBox(this).apply {
             text = when {
@@ -559,9 +575,7 @@ class ScannerActivity : AppCompatActivity() {
                 var documentSaved = false
                 var movementSaved = false
                 try {
-                store.save(record, reconcileFir = reviewClassification == null ||
-                    (reviewClassification.state == DocumentClassificationEngine.State.RECOGNIZED &&
-                        reviewClassification.type == "FIR" && chosenType == "FIR" && !typeChanged))
+                store.save(record, reconcileFir = false)
                 documentSaved = true
                 draft?.let { drafts.complete(it) }
 
@@ -593,6 +607,7 @@ class ScannerActivity : AppCompatActivity() {
                 dialog.dismiss()
                 loadDocuments()
                 Toast.makeText(this, if (createExpense.isChecked) "Documento e spesa salvati" else "Documento salvato", Toast.LENGTH_SHORT).show()
+                if (record.type == "FIR") offerFirReview(record)
                 } catch (error: Exception) {
                     if (documentSaved) {
                         dialog.dismiss()
@@ -652,10 +667,7 @@ class ScannerActivity : AppCompatActivity() {
         info("Totale", record.totalAmount?.let(::euro).orEmpty())
         info("Riconoscimento campi", "${(record.confidence * 100).toInt()}% · stima del parser, non accuratezza OCR")
 
-        if (record.type == "FIR") body.addView(MaterialButton(this).apply {
-            text = "♻ Apri modulo FIR / ruderi"
-            setOnClickListener { openFirModule() }
-        })
+        if (record.type == "FIR") body.addView(gePrimaryButton("Verifica dati e pesi FIR") { openFirReview(record) })
         body.addView(MaterialButton(this).apply {
             text = "Apri PDF"
             setOnClickListener { openPdf(record) }
@@ -727,6 +739,24 @@ class ScannerActivity : AppCompatActivity() {
         val uuid = intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty()
         val localId = intent.getLongExtra(Ge360Contracts.EXTRA_JOBSITE_LOCAL_ID, 0L)
         return JobsiteContextPolicy.resolve(uuid, localId, jobsiteStore::getByGe360Id, jobsiteStore::get)
+    }
+
+    private fun offerFirReview(record: ScannerDocument) {
+        MaterialAlertDialogBuilder(this).setTitle("PDF FIR archiviato")
+            .setMessage("Verifica i dati e i pesi prima di aggiornare il registro smaltimenti.")
+            .setNegativeButton("Più tardi", null)
+            .setPositiveButton("Verifica FIR") { _, _ -> openFirReview(record) }.show()
+    }
+
+    private fun openFirReview(record: ScannerDocument) {
+        if (record.jobsiteId.isBlank() || record.documentNumber.isBlank()) {
+            Toast.makeText(this, "Indica prima cantiere e numero FIR nel documento", Toast.LENGTH_LONG).show()
+            return
+        }
+        startActivity(Intent(this, FirActivity::class.java).apply {
+            putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, record.jobsiteId)
+            putExtra(FirActivity.EXTRA_REVIEW_DOCUMENT_ID, record.ge360Id)
+        })
     }
 
     private fun openFirModule() {

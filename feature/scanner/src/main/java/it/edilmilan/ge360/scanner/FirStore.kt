@@ -142,9 +142,9 @@ class FirStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, 
     }
 
     /**
-     * Un PDF/scansione FIR e la scheda strutturata rappresentano lo stesso formulario.
-     * Se arriva una pagina aggiuntiva (per esempio il foglio con la pesa), aggiorniamo
-     * il record gia' presente invece di creare un secondo FIR.
+     * Compatibilita' con il precedente percorso di riconciliazione.
+     * Identifica la scheda senza modificarla: solo il nuovo editor confermato
+     * aggiorna i dati, anche quando arriva un tagliando pesa successivo.
      */
     fun mergeFromScannerDocument(document: ScannerDocument, ocr: FirOcrResult): FirRecord? {
         if (!document.type.equals("FIR", ignoreCase = true)) return null
@@ -152,29 +152,15 @@ class FirStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, 
         val number = (ocr.number ?: document.documentNumber).trim()
         if (number.isBlank()) return null
 
-        val record = findByNumber(document.jobsiteId, number) ?: FirRecord(
-            jobsiteId = document.jobsiteId,
-            jobsiteCode = document.jobsiteCode,
-            jobsiteTitle = document.jobsiteTitle,
-            firNumber = number,
-            issueDate = document.documentDate
-        )
-        record.jobsiteId = document.jobsiteId
-        record.jobsiteCode = document.jobsiteCode
-        record.jobsiteTitle = document.jobsiteTitle
-        record.firNumber = number
-        if (record.issueDate.isBlank() && document.documentDate.isNotBlank()) record.issueDate = document.documentDate
-
-        ocr.entryDate?.let { record.entryDate = it }
-        ocr.entryTime?.let { record.entryTime = it }
-        ocr.entryWeightKg?.let { record.entryWeightKg = it }
-        ocr.exitDate?.let { record.exitDate = it }
-        ocr.exitTime?.let { record.exitTime = it }
-        ocr.exitWeightKg?.let { record.exitWeightKg = it }
-        ocr.totalEntryWeightKg?.let { record.totalEntryWeightKg = it }
-        ocr.netWeightKg?.let { record.netWeightKg = it }
-        save(record)
-        return record
+        // Compatibility path: never overwrite existing confirmed fields.
+        val matches = list().filter { FirIntelligence.sameNumber(it.firNumber, number) }
+        if (matches.size > 1 || matches.any { it.jobsiteId != document.jobsiteId }) return null
+        val record = matches.singleOrNull() ?: return null
+        /* No new structured FIR from an unreviewed OCR result. */
+        val original = record.copy()
+        // A caller asking for the historical auto-merge now receives the unchanged match.
+        // Confirming OCR in the explicit FIR editor is the only supported update path.
+        return original
     }
 
     fun save(record: FirRecord): Long {

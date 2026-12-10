@@ -49,7 +49,8 @@ internal object DocumentClassificationEngine {
         val wasteStructure = "CODICE EER" in normalized &&
             listOf("PRODUTTORE", "TRASPORTATORE", "DESTINATARIO", "CARATTERISTICHE DEL RIFIUTO").count { it in normalized } >= 2
         val weighing = Regex("\\b(?:PESO\\s+NETT[O0]|PESO\\s+(?:DI\\s+)?ENTRATA|PESO\\s+(?:DI\\s+)?USCITA|TAGLIANDO\\s+(?:DI\\s+|DELLA\\s+)?PESA)\\b")
-            .containsMatchIn(normalized)
+            .containsMatchIn(normalized) || (Regex("\\b(?:PESO\\s+)?LORDO\\b").containsMatchIn(normalized) &&
+                Regex("\\b(?:PESO\\s+)?TARA\\b").containsMatchIn(normalized))
         val confirmedFir = explicitFir || (wasteStructure && fir != null) || (fir?.number != null && weighing && !invoice && !hasCredit)
         if (confirmedFir) { types += "FIR"; reasons += if (explicitFir || wasteStructure) "struttura formulario rifiuti" else "numero FIR e pesata" }
         val explicitDdt = header.any { ddtFull.matches(it) }

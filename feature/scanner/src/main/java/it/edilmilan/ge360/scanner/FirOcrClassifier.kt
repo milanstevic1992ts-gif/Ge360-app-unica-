@@ -138,7 +138,7 @@ object FirOcrClassifier {
             ?: labeledWeight(normalized, "PESO\\s+USCITA")
         val explicitNet = explicitNetRow?.groupValues?.getOrNull(1)?.toWeight()
             ?: labeledWeight(normalized, "PESO\\s+NETT[O0]")
-        val derivedNet = if (explicitNet == null && entry != null && exit != null) abs(entry - exit) else null
+        val derivedNet = if (explicitNet == null) FirIntelligence.net(entry, exit) else null
 
         return WeighingData(
             entryDate = entryDate,
@@ -175,15 +175,12 @@ object FirOcrClassifier {
 
     private fun normalizeDate(raw: String): String? {
         val clean = raw.trim().replace('.', '/').replace('-', '/')
-        val formats = listOf("d/M/yyyy", "dd/MM/yyyy", "d/M/yy", "dd/MM/yy")
-        formats.forEach { pattern ->
-            try {
-                return LocalDate.parse(clean, DateTimeFormatter.ofPattern(pattern)).toString()
-            } catch (_: DateTimeParseException) {
-                // prova il formato successivo
-            }
-        }
-        return null
+        val parts = clean.split('/')
+        if (parts.size != 3) return null
+        return runCatching {
+            val year = parts[2].toInt().let { if (parts[2].length == 2) 2000 + it else it }
+            LocalDate.of(year, parts[1].toInt(), parts[0].toInt()).toString()
+        }.getOrNull()
     }
 
     private fun normalizeTime(raw: String): String? {
