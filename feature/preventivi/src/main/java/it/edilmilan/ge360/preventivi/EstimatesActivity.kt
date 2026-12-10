@@ -1775,6 +1775,11 @@ class EstimatesActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             addView(priceLabel); addView(price, lp52())
         }
+        // Never attach provisional quantities to source-owned rows.
+        val usableRoomSession = roomSession?.takeIf {
+            EstimateCart.canOrganize(item, store.priceList().map { it.code }.toSet(), false) ||
+                (item.priceListCode.startsWith("CAP-") && EstimateCart.isStandaloneTechnical(item))
+        }
         var pendingRoom = item.room
         var appliedRoomUnit: String? = null
         val roomLabel = quickText("", 13)
@@ -1782,13 +1787,13 @@ class EstimatesActivity : AppCompatActivity() {
             val selected = units.getOrElse(unit.selectedItemPosition) { item.unit }
             val bases = QuickRoomMeasures.bases(selected, selected in listOf("corpo", "forfait") ||
                 (selected == item.unit && SmartPricing.body(item)))
-            if (roomSession != null && bases.isNotEmpty()) showQuickRooms(record, roomSession, bases) { room, value ->
+            if (usableRoomSession != null && bases.isNotEmpty()) showQuickRooms(record, usableRoomSession, bases) { room, value ->
                 pendingRoom = room.name
                 appliedRoomUnit = selected
                 quantity.setText(value.toString().replace('.', ','))
             }
         }
-        if (roomSession != null) {
+        if (usableRoomSession != null) {
             root.addView(roomMeasureButton, LinearLayout.LayoutParams(-1, -2))
             root.addView(roomLabel)
         }
@@ -1823,9 +1828,9 @@ class EstimatesActivity : AppCompatActivity() {
             val selected = units.getOrElse(unit.selectedItemPosition) { item.unit }
             val body = selected in listOf("corpo", "forfait") || (selected == item.unit && item.priceMode == "body")
             quantityBox.visibility = if (body) View.GONE else View.VISIBLE
-            roomMeasureButton.visibility = if (roomSession != null && QuickRoomMeasures.bases(selected, body).isNotEmpty()) View.VISIBLE else View.GONE
+            roomMeasureButton.visibility = if (usableRoomSession != null && QuickRoomMeasures.bases(selected, body).isNotEmpty()) View.VISIBLE else View.GONE
             roomLabel.text = pendingRoom.takeIf { it.isNotBlank() }?.let { "Ambiente: $it" } ?: ""
-            roomLabel.visibility = if (roomSession != null && pendingRoom.isNotBlank()) View.VISIBLE else View.GONE
+            roomLabel.visibility = if (usableRoomSession != null && pendingRoom.isNotBlank()) View.VISIBLE else View.GONE
             if (appliedRoomUnit != null && appliedRoomUnit != selected) {
                 appliedRoomUnit = null
                 quantity.setText("")
