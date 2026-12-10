@@ -16,6 +16,7 @@ on:
       - 'feat/step-48-universal-navigation'
       - 'feat/step-49-glassy-dashboard-professional'
       - 'audit/step-50-human-experience-final'
+      - 'feat/step-51-universal-scanner-engine'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'
@@ -31,6 +32,7 @@ on:
       - 'feat/step-47-smart-expenses-experience'
       - 'feat/step-48-universal-navigation'
       - 'feat/step-49-glassy-dashboard-professional'
+      - 'audit/step-50-human-experience-final'
 
 permissions:
   contents: read

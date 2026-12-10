@@ -4,6 +4,16 @@ import android.app.Activity
 import androidx.appcompat.app.AlertDialog
 import android.content.Intent
 import android.graphics.Typeface
+import java.util.concurrent.Executors
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import it.edilmilan.ge360.core.common.ui.geScreen
+import it.edilmilan.ge360.core.common.ui.gePrimaryButton
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.geActionBar
+import it.edilmilan.ge360.core.common.ui.geSearchChoice
+import it.edilmilan.ge360.core.common.ui.geSignatureText
+import it.edilmilan.ge360.core.common.ui.GeType
+import it.edilmilan.ge360.core.common.ui.applyGe360Card
 import android.net.Uri
 import android.os.Bundle
 import android.text.Editable
@@ -29,12 +39,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
-import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.core.common.Ge360Contracts
@@ -62,7 +69,20 @@ class ScannerActivity : AppCompatActivity() {
     private lateinit var processing: ProgressBar
     private var contextJobsite: JobsiteRecord? = null
 
-    private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    private lateinit var drafts: ScanDraftStore
+    private lateinit var scanButton: MaterialButton
+    private lateinit var importButton: MaterialButton
+    private lateinit var draftButton: MaterialButton
+    private var acquisitionBusy = false
+    private var reviewOpen = false
+    private var selectedType = ""
+    @Volatile private var closed = false
+    private val acquisitionExecutor = Executors.newSingleThreadExecutor()
+    private val typesForCapture = listOf("", "FIR", "DDT", "FATTURA", "SCONTRINO", "RICEVUTA", "ALTRO")
+    private val pdfLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) { setProcessing(false, "Importazione annullata"); loadDocuments() }
+        else ingest(uri)
+    }
     private val scanner by lazy {
         val options = GmsDocumentScannerOptions.Builder()
             .setGalleryImportAllowed(true)
@@ -77,15 +97,19 @@ class ScannerActivity : AppCompatActivity() {
     }
 
     private val scanLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
-        val scan = GmsDocumentScanningResult.fromActivityResultIntent(result.data) ?: return@registerForActivityResult
-        val pdfUri = scan.pdf?.uri
-        val pages = scan.pages?.map { it.imageUri }.orEmpty()
+        if (result.resultCode != Activity.RESULT_OK) {
+            setProcessing(false, "Scansione annullata")
+            loadDocuments()
+            return@registerForActivityResult
+        }
+        val scan = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
+        val pdfUri = scan?.pdf?.uri
         if (pdfUri == null) {
+            setProcessing(false, "PDF della scansione non disponibile")
             Toast.makeText(this, "PDF della scansione non disponibile", Toast.LENGTH_LONG).show()
             return@registerForActivityResult
         }
-        ingest(pdfUri, pages)
+        ingest(pdfUri)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -93,6 +117,9 @@ class ScannerActivity : AppCompatActivity() {
         store = DocumentStore(this)
         jobsiteStore = JobsiteStore(this)
         financeStore = FinanceStore(this)
+        drafts = ScanDraftStore(this)
+        selectedType = (savedInstanceState?.getString("scan_type")
+            ?: intent.getStringExtra(EXTRA_PREFILL_TYPE).orEmpty()).takeIf { it in typesForCapture }.orEmpty()
         contextJobsite = resolveRequestedJobsite()
         if (contextJobsite == null && JobsiteContextPolicy.hasRequest(
                 intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty(),
@@ -116,8 +143,14 @@ class ScannerActivity : AppCompatActivity() {
         if (::adapter.isInitialized) loadDocuments()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("scan_type", selectedType)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onDestroy() {
-        recognizer.close()
+        closed = true
+        acquisitionExecutor.shutdown()
         store.close()
         jobsiteStore.close()
         financeStore.close()
@@ -125,13 +158,10 @@ class ScannerActivity : AppCompatActivity() {
     }
 
     private fun buildScreen(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(10))
-        }
+        val root = geScreen()
         root.addView(buildScreenHeaderWithSubtitle(
             context = this,
-            title = "Documenti",
+            title = "Centro documenti",
             subtitle = contextJobsite?.let { "${it.code} · ${it.displayTitle()} · PDF · FIR" }
                 ?: "PDF · OCR locale · FIR · Spese · Cantieri",
             onBack = { finish() },
@@ -139,7 +169,35 @@ class ScannerActivity : AppCompatActivity() {
             onTrailingClick = { exportMetadata() }
         ))
 
-        processing = ProgressBar(this).apply { visibility = View.GONE }
+        scanButton = gePrimaryButton("Scansiona documento") { startScan() }
+        importButton = geSecondaryButton("Importa PDF") {
+            if (!acquisitionBusy && !reviewOpen) {
+                setProcessing(true, "Scegli un PDF…")
+                runCatching { pdfLauncher.launch(arrayOf("application/pdf")) }
+                    .onFailure { setProcessing(false, "Importazione non disponibile") }
+            }
+        }
+        root.addView(geActionBar(scanButton, importButton))
+        val typeButton = geSecondaryButton("Tipo: " + selectedType.ifBlank { "Automatico" } + " ▾") {}
+        typeButton.setOnClickListener {
+            if (!acquisitionBusy && !reviewOpen) {
+                geSearchChoice("Tipo di scansione", typesForCapture.map { it.ifBlank { "Automatico" } },
+                    typesForCapture.indexOf(selectedType)) { index ->
+                    selectedType = typesForCapture[index]
+                    typeButton.text = "Tipo: " + selectedType.ifBlank { "Automatico" } + " ▾"
+                }
+            }
+        }
+        root.addView(typeButton)
+        draftButton = geSecondaryButton("Bozze da verificare") { showDrafts() }
+        root.addView(geActionBar(draftButton, geSecondaryButton("FIR / Ruderi") {
+            if (!acquisitionBusy && !reviewOpen) openFirModule()
+        }))
+
+        processing = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            visibility = View.GONE
+        }
         root.addView(processing, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4)))
 
         statusLabel = TextView(this).apply {
@@ -149,6 +207,7 @@ class ScannerActivity : AppCompatActivity() {
         root.addView(statusLabel)
 
         searchInput = EditText(this).apply {
+            applyGe360Input()
             hint = "Cerca FIR, DDT, fattura, cantiere, OCR…"
             isSingleLine = true
             addTextChangedListener(object : TextWatcher {
@@ -157,76 +216,119 @@ class ScannerActivity : AppCompatActivity() {
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
-        root.addView(searchInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
+        root.addView(searchInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         adapter = DocumentAdapter()
         listView = ListView(this).apply {
             dividerHeight = 0
             adapter = this@ScannerActivity.adapter
-            setOnItemClickListener { _, _, position, _ -> showDocumentDetail(this@ScannerActivity.adapter.items[position]) }
+            setOnItemClickListener { _, _, position, _ ->
+                if (!acquisitionBusy && !reviewOpen) this@ScannerActivity.adapter.items.getOrNull(position)?.let(::showDocumentDetail)
+            }
         }
         root.addView(listView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(MaterialButton(this@ScannerActivity).apply {
-                text = "♻ FIR / RUDERI"
-                textSize = 14f
-                setOnClickListener { openFirModule() }
-            }, LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginEnd = dp(5) })
-            addView(MaterialButton(this@ScannerActivity).apply {
-                text = "▣ SCANSIONA"
-                textSize = 14f
-                setOnClickListener { startScan() }
-            }, LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginStart = dp(5) })
-        })
         return root
     }
 
     private fun startScan() {
+        if (acquisitionBusy || reviewOpen || closed) return
+        setProcessing(true, "Apertura scanner…")
         scanner.getStartScanIntent(this)
-            .addOnSuccessListener { sender -> scanLauncher.launch(IntentSenderRequest.Builder(sender).build()) }
-            .addOnFailureListener { error ->
-                Toast.makeText(this, "Scanner non disponibile: ${error.message}", Toast.LENGTH_LONG).show()
-            }
-    }
-
-    private fun ingest(pdfUri: Uri, pages: List<Uri>) {
-        setProcessing(true, "Acquisizione PDF e OCR in corso…")
-        val pdfPath = runCatching { copyPdf(pdfUri) }.getOrElse { error ->
-            setProcessing(false, "Errore acquisizione")
-            Toast.makeText(this, "Impossibile salvare il PDF: ${error.message}", Toast.LENGTH_LONG).show()
-            return
-        }
-        if (pages.isEmpty()) {
-            finishOcr(pdfPath, "")
-            return
-        }
-        val texts = MutableList(pages.size) { "" }
-        fun process(index: Int) {
-            if (index >= pages.size) {
-                finishOcr(pdfPath, texts.joinToString("\n\n"))
-                return
-            }
-            val image = runCatching { InputImage.fromFilePath(this, pages[index]) }.getOrNull()
-            if (image == null) {
-                process(index + 1)
-                return
-            }
-            recognizer.process(image)
-                .addOnSuccessListener { text ->
-                    texts[index] = text.text
-                    process(index + 1)
+            .addOnSuccessListener { sender ->
+                if (!closed && !isFinishing && !isDestroyed) {
+                    runCatching { scanLauncher.launch(IntentSenderRequest.Builder(sender).build()) }
+                        .onFailure { setProcessing(false, "Scanner non disponibile") }
                 }
-                .addOnFailureListener { process(index + 1) }
-        }
-        process(0)
+            }
+            .addOnFailureListener { error ->
+                if (!closed && !isFinishing && !isDestroyed) {
+                    setProcessing(false, "Scanner non disponibile")
+                    Toast.makeText(this, "Scanner non disponibile: ${error.message}", Toast.LENGTH_LONG).show()
+                }
+            }
     }
 
-    private fun finishOcr(pdfPath: String, ocrText: String) {
+    private fun ingest(pdfUri: Uri) {
+        if (closed || isFinishing || isDestroyed) return
+        setProcessing(true, "Conservazione PDF originale…")
+        val type = selectedType
+        val job = contextJobsite
+        acquisitionExecutor.execute {
+            val result = runCatching { drafts.capture(pdfUri, type, job?.ge360Id.orEmpty(),
+                job?.code.orEmpty(), job?.displayTitle().orEmpty()) }
+            result.onSuccess { draft ->
+                if (!closed) readDraft(draft)
+            }.onFailure { error ->
+                runOnUiThread {
+                    if (!closed && !isFinishing && !isDestroyed) {
+                        setProcessing(false, "Acquisizione non riuscita")
+                        Toast.makeText(this, error.message ?: "PDF non acquisito", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+    }
+
+    /** Worker-only OCR. The durable draft survives closing/recreating the Activity. */
+    private fun readDraft(draft: ScanDraftStore.Draft) {
+        val report = UniversalScannerEngine.read(File(draft.pdfPath), { closed }) { page, count ->
+            runOnUiThread {
+                if (!closed && !isFinishing && !isDestroyed) {
+                    processing.isIndeterminate = false
+                    processing.max = minOf(count, ScanQualityPolicy.MAX_OCR_PAGES).coerceAtLeast(1)
+                    processing.progress = page
+                    statusLabel.text = "OCR pagina $page di $count"
+                }
+            }
+        }
+        runOnUiThread {
+            if (!closed && !isFinishing && !isDestroyed) {
+                setProcessing(false, report.summary())
+                finishOcr(draft, report)
+            }
+        }
+    }
+
+    private fun showDrafts() {
+        if (acquisitionBusy || reviewOpen) return
+        val rows = drafts.list(contextJobsite?.ge360Id.orEmpty()).filter { draft ->
+            if (store.getByGe360Id(draft.id) != null) { drafts.complete(draft); false } else true
+        }
+        if (rows.isEmpty()) {
+            Toast.makeText(this, "Nessuna bozza da verificare", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val format = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.ITALY)
+        geSearchChoice("Bozze da verificare", rows.map {
+            format.format(java.util.Date(it.createdAt)) + " · " +
+                it.requestedType.ifBlank { "Automatico" } + " · " + it.jobsiteTitle.ifBlank { "Senza cantiere" }
+        }) { index ->
+            val draft = rows[index]
+            MaterialAlertDialogBuilder(this).setTitle("Bozza non archiviata")
+                .setItems(arrayOf("Riprendi lettura OCR", "Apri PDF originale", "Elimina bozza")) { _, action ->
+                    when (action) {
+                        0 -> { setProcessing(true, "Lettura PDF…"); acquisitionExecutor.execute { readDraft(draft) } }
+                        1 -> openPdf(ScannerDocument(pdfPath = draft.pdfPath))
+                        2 -> MaterialAlertDialogBuilder(this).setTitle("Eliminare la bozza?")
+                            .setMessage("Il PDF non ancora archiviato verrà eliminato.")
+                            .setNegativeButton("Annulla", null).setPositiveButton("Elimina") { _, _ ->
+                                runCatching { drafts.discard(draft, store.getByGe360Id(draft.id) != null) }
+                                    .onFailure { Toast.makeText(this, it.message ?: "Errore", Toast.LENGTH_LONG).show() }
+                                loadDocuments()
+                            }.show()
+                    }
+                }.setNegativeButton("Chiudi", null).show()
+        }
+    }
+
+    private fun finishOcr(draft: ScanDraftStore.Draft, report: ScanQualityPolicy.Report) {
+        if (store.getByGe360Id(draft.id) != null) { drafts.complete(draft); loadDocuments(); return }
+        val ocrText = report.text
         val parsed = DocumentParser.parse(ocrText)
-        val requestedType = intent.getStringExtra(EXTRA_PREFILL_TYPE).orEmpty().trim()
+        val requestedType = draft.requestedType
         val record = ScannerDocument(
+            ge360Id = draft.id,
             type = requestedType.ifBlank { parsed.type },
             documentDate = parsed.documentDate.orEmpty(),
             documentNumber = parsed.documentNumber.orEmpty(),
@@ -237,9 +339,9 @@ class ScannerActivity : AppCompatActivity() {
             totalAmount = parsed.totalAmount,
             confidence = parsed.confidence,
             ocrText = ocrText,
-            pdfPath = pdfPath
+            pdfPath = draft.pdfPath,
+            jobsiteId = draft.jobsiteId, jobsiteCode = draft.jobsiteCode, jobsiteTitle = draft.jobsiteTitle
         )
-        contextJobsite?.let { applyJobsite(record, it) }
         if (record.jobsiteId.isBlank()) {
             val suggested = parsed.suggestedJob?.lowercase(Locale.ITALY).orEmpty()
             if (suggested.isNotBlank()) {
@@ -251,17 +353,20 @@ class ScannerActivity : AppCompatActivity() {
                 }.singleOrNull()?.let { applyJobsite(record, it) }
             }
         }
-        setProcessing(false, "OCR completato · controlla i dati")
-        showReview(record)
+        val mismatch = if (requestedType.isNotBlank() && parsed.type != "ALTRO" && parsed.type != requestedType)
+            " · Tipo rilevato: ${parsed.type}, selezionato: $requestedType" else ""
+        showReview(record, draft, report.summary() + mismatch)
     }
 
-    private fun showReview(source: ScannerDocument) {
+    private fun showReview(source: ScannerDocument, draft: ScanDraftStore.Draft? = null, quality: String? = null) {
         if (source.id > 0L && ToolWarrantyArchive.isWarrantyReceipt(source)) {
             startActivity(Intent(this, ToolWarrantyActivity::class.java).apply {
                 putExtra(ToolWarrantyActivity.EXTRA_DOCUMENT_ID, source.id)
             })
             return
         }
+        if (reviewOpen) return
+        reviewOpen = true
         val record = source.copy()
         val linkedExpense = record.expenseGe360Id.takeIf { it.isNotBlank() }?.let(financeStore::getByGe360Id)
         val staleExpenseLink = record.expenseGe360Id.isNotBlank() && linkedExpense == null
@@ -281,6 +386,10 @@ class ScannerActivity : AppCompatActivity() {
             isSingleLine = true
         }.also { content.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
 
+        if (quality != null) {
+            content.addView(geSignatureText(quality, GeType.H3, true))
+            content.addView(geSignatureText("Testo rilevato non significa dato corretto. Verifica il PDF e correggi i campi.", GeType.BODY_SM))
+        }
         content.addView(label("Tipo documento"))
         val types = listOf("FIR", "FATTURA", "DDT", "SCONTRINO", "RICEVUTA", "ALTRO")
         val typeSpinner = Spinner(this).apply {
@@ -323,7 +432,7 @@ class ScannerActivity : AppCompatActivity() {
                 staleExpenseLink -> "Ricrea la voce Uscita mancante in Spese"
                 else -> "Crea anche una voce Uscita in Spese"
             }
-            isChecked = linkedExpense != null || (intent.action != Ge360Contracts.ACTION_SCAN_EXPENSE && record.totalAmount != null && record.type !in setOf("DDT", "FIR"))
+            isChecked = linkedExpense != null
             setPadding(0, dp(10), 0, dp(4))
         }
         content.addView(createExpense)
@@ -336,25 +445,49 @@ class ScannerActivity : AppCompatActivity() {
             textSize = 12f
         })
         content.addView(TextView(this).apply {
-            text = "OCR confidenza: ${(record.confidence * 100).toInt()}% · Controlla sempre i dati prima di salvare."
+            text = "Stima riconoscimento campi: ${(record.confidence * 100).toInt()}% · Non è una misura di accuratezza. Controlla il PDF."
             textSize = 12f
         })
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(if (record.id > 0) "Modifica documento" else "Controlla scansione")
             .setView(ScrollView(this).apply { addView(content) })
             .setPositiveButton("Salva", null)
-            .setNegativeButton("Annulla") { _, _ -> cleanupUnsavedPdf(record) }
+            .setNegativeButton(if (draft == null) "Annulla" else "Tieni bozza") { _, _ ->
+                if (draft == null) cleanupUnsavedPdf(record)
+            }
+            .setNeutralButton("Apri PDF", null)
             .create()
-        dialog.setOnCancelListener { cleanupUnsavedPdf(record) }
+        dialog.setOnCancelListener { if (draft == null) cleanupUnsavedPdf(record) }
+        dialog.setOnDismissListener { reviewOpen = false; loadDocuments() }
         dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { openPdf(record) }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (draft != null && store.getByGe360Id(draft.id) != null) {
+                    drafts.complete(draft)
+                    dialog.dismiss()
+                    Toast.makeText(this, "Documento già archiviato", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                if (draft != null && !File(draft.pdfPath).isFile) {
+                    Toast.makeText(this, "PDF della bozza non disponibile: ripeti la scansione", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                if (createExpense.isChecked && !ScanQualityPolicy.mayCreateExpense(typeSpinner.selectedItem.toString(), linkedExpense != null)) {
+                    Toast.makeText(this, "FIR e DDT non creano una nuova spesa. Deseleziona la casella.", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
                 val parsedDate = date.text.toString().trim()
                 if (parsedDate.isNotBlank() && runCatching { LocalDate.parse(parsedDate) }.isFailure) {
                     date.error = "Usa AAAA-MM-GG"
                     return@setOnClickListener
                 }
-                val amount = total.text.toString().replace(',', '.').toDoubleOrNull()
+                val rawAmount = total.text.toString().trim()
+                val amount = rawAmount.replace(',', '.').toDoubleOrNull()
+                if (rawAmount.isNotBlank() && (amount == null || !amount.isFinite())) {
+                    total.error = "Importo non leggibile: correggi o lascia vuoto"
+                    return@setOnClickListener
+                }
                 if (createExpense.isChecked && (amount == null || !amount.isFinite() || amount <= 0.0 ||
                         !runCatching { EconomicEngine.euroDouble(EconomicEngine.cents(amount)) == amount }.getOrDefault(false))) {
                     total.error = "Serve un totale valido per creare/aggiornare la Spesa"
@@ -387,6 +520,7 @@ class ScannerActivity : AppCompatActivity() {
                 try {
                 store.save(record)
                 documentSaved = true
+                draft?.let { drafts.complete(it) }
 
                 if (createExpense.isChecked && amount != null && amount > 0.0) {
                     val stableId = ReceiptExpenseIdentity.forDocument(record.ge360Id)
@@ -473,7 +607,7 @@ class ScannerActivity : AppCompatActivity() {
             })
         }
         info("Totale", record.totalAmount?.let(::euro).orEmpty())
-        info("OCR", "${(record.confidence * 100).toInt()}%")
+        info("Riconoscimento campi", "${(record.confidence * 100).toInt()}% · stima del parser, non accuratezza OCR")
 
         if (record.type == "FIR") body.addView(MaterialButton(this).apply {
             text = "♻ Apri modulo FIR / ruderi"
@@ -534,17 +668,6 @@ class ScannerActivity : AppCompatActivity() {
         }.onFailure { Toast.makeText(this, it.message ?: "Impossibile aprire PDF", Toast.LENGTH_LONG).show() }
     }
 
-    private fun copyPdf(uri: Uri): String {
-        val now = LocalDate.now()
-        val folder = File(filesDir, "scanner/${now.year}/${now.monthValue.toString().padStart(2, '0')}").apply { mkdirs() }
-        val file = File(folder, "GE360-${System.currentTimeMillis()}.pdf")
-        contentResolver.openInputStream(uri).use { input ->
-            requireNotNull(input) { "Flusso PDF non leggibile" }
-            file.outputStream().use { output -> input.copyTo(output) }
-        }
-        return file.absolutePath
-    }
-
     private fun applyJobsite(record: ScannerDocument, jobsite: JobsiteRecord) {
         record.jobsiteId = jobsite.ge360Id
         record.jobsiteCode = jobsite.code
@@ -574,9 +697,11 @@ class ScannerActivity : AppCompatActivity() {
     }
 
     private fun loadDocuments() {
-        if (!::adapter.isInitialized) return
-        val allRows = store.list(if (::searchInput.isInitialized) searchInput.text.toString() else "")
-        val rows = contextJobsite?.let { job -> allRows.filter { it.jobsiteId == job.ge360Id } } ?: allRows
+        if (!::adapter.isInitialized || acquisitionBusy || reviewOpen || closed) return
+        val query = if (::searchInput.isInitialized) searchInput.text.toString() else ""
+        val rows = contextJobsite?.let { store.forJobsite(it.ge360Id, query) } ?: store.list(query)
+        val pending = drafts.list(contextJobsite?.ge360Id.orEmpty()).count { store.getByGe360Id(it.id) == null }
+        draftButton.text = "Bozze da verificare ($pending)"
         adapter.items = rows
         adapter.notifyDataSetChanged()
         val expenses = rows.count { it.expenseGe360Id.isNotBlank() && financeStore.getByGe360Id(it.expenseGe360Id) != null }
@@ -586,11 +711,17 @@ class ScannerActivity : AppCompatActivity() {
     }
 
     private fun setProcessing(active: Boolean, message: String) {
+        acquisitionBusy = active
+        processing.isIndeterminate = true
         processing.visibility = if (active) View.VISIBLE else View.GONE
+        scanButton.isEnabled = !active
+        importButton.isEnabled = !active
+        draftButton.isEnabled = !active
         statusLabel.text = message
     }
 
     private fun exportMetadata() {
+        if (acquisitionBusy || reviewOpen) return
         startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             type = "application/json"
             putExtra(Intent.EXTRA_TITLE, "ge360-scanner-metadata.json")
@@ -615,8 +746,7 @@ class ScannerActivity : AppCompatActivity() {
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
             val d = items[position]
             val card = MaterialCardView(this@ScannerActivity).apply {
-                radius = dp(14).toFloat()
-                cardElevation = dp(1).toFloat()
+                applyGe360Card()
             }
             card.addView(LinearLayout(this@ScannerActivity).apply {
                 orientation = LinearLayout.VERTICAL
