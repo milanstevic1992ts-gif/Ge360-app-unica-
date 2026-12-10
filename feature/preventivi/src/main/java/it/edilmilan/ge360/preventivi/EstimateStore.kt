@@ -977,6 +977,18 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         return out
     }
 
+    /** Bounded universal search: only headers, no economic mutations or item queries. */
+    fun searchHeaders(query: String, limit: Int = 12): List<EstimateRecord> {
+        if (query.isBlank()) return emptyList()
+        val like = "%${query.trim()}%"
+        val out = mutableListOf<EstimateRecord>()
+        readableDatabase.query("estimates", null,
+            "(number LIKE ? OR client_name LIKE ? OR jobsite_code LIKE ? OR jobsite_title LIKE ? OR title LIKE ? OR work_type LIKE ?)",
+            Array(6) { like }, null, null, "updated_at DESC, id DESC", limit.coerceIn(1, 50).toString())
+            .use { cursor -> while (cursor.moveToNext()) out += recordFromCursor(cursor, false) }
+        return out
+    }
+
     /** Lightweight dashboard projection: no per-header query of estimate items.
      * Full list/get/export methods retain their original semantics. */
     fun dashboardHeaders(): List<EstimateRecord> {

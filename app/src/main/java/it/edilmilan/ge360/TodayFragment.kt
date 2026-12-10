@@ -109,6 +109,7 @@ class TodayFragment : Fragment() {
         }
 
         body.addView(buildHeader(context))
+        body.addView(context.geSecondaryButton("Cerca in GE360") { (activity as? MainActivity)?.showUniversalSearch() })
         body.addView(buildDayCard(context))
         body.addView(buildWorkCard(context))
         body.addView(context.ge360Eyebrow("Azioni rapide").apply {

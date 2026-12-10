@@ -13,6 +13,7 @@ on:
       - 'feat/step-45-smart-jobsite-experience'
       - 'feat/step-46-smart-personnel-experience'
       - 'feat/step-47-smart-expenses-experience'
+      - 'feat/step-48-universal-navigation'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'
@@ -25,6 +26,7 @@ on:
       - 'feat/step-44-smart-data-entry'
       - 'feat/step-45-smart-jobsite-experience'
       - 'feat/step-46-smart-personnel-experience'
+      - 'feat/step-47-smart-expenses-experience'
 
 permissions:
   contents: read

@@ -212,6 +212,8 @@ class MainSectionFragment : Fragment() {
 
     private fun renderMore() {
         title("Altro", "Tutti gli strumenti operativi, ordinati senza affollare la Home.")
+        secondaryButton("Cerca in GE360") { (activity as? MainActivity)?.showUniversalSearch() }
+        primaryButton("Personale e paghe") { open(it.edilmilan.ge360.giornata.CompensationActivity::class.java) }
         sectionTitle("Lavoro e organizzazione")
         toolGrid(
             Tool("La mia giornata", "Priorità, appuntamenti e cose da fare", OperationalDayActivity::class.java),

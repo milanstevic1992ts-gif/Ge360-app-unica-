@@ -230,14 +230,23 @@ class MainActivity : BaseGeActivity() {
         }
     }
 
-    private fun launchOperational(route: SmartNavigation.Route) {
+    private fun launchOperational(route: SmartNavigation.Route) =
+        launchNavigationIntent(SmartNavigation.intent(this, route))
+
+    fun showUniversalSearch() {
+        if (isFinishing || isDestroyed || directLaunchPending) return
+        if (RestoreRecoveryState.hasPending(this)) { openRecovery(); return }
+        UniversalSearchDialog(this, ::launchNavigationIntent).show()
+    }
+
+    private fun launchNavigationIntent(target: Intent) {
         if (directLaunchPending || isFinishing || isDestroyed) return
         if (RestoreRecoveryState.hasPending(this)) {
             openRecovery()
             return
         }
         directLaunchPending = true
-        runCatching { startActivity(SmartNavigation.intent(this, route)) }
+        runCatching { startActivity(target) }
             .onFailure { error ->
                 directLaunchPending = false
                 Log.e("GE360_NAV", "Errore apertura modulo", error)
@@ -430,6 +439,7 @@ class MainActivity : BaseGeActivity() {
                 .setItems(actions.map { it.label }.toTypedArray()) { _, which ->
                     actions.getOrNull(which)?.let { launchOperational(it.route) }
                 }
+                .setNeutralButton("Cerca in GE360") { _, _ -> showUniversalSearch() }
                 .setNegativeButton("Chiudi", null)
                 .show()
         }.onFailure { error ->

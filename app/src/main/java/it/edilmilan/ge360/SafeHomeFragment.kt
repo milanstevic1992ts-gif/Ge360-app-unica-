@@ -19,6 +19,7 @@ import it.edilmilan.ge360.agenda.WeeklySitePlannerActivity
 import it.edilmilan.ge360.giornata.DailyWorkActivity
 import it.edilmilan.ge360.cantieri.JobsitesActivity
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.jarvis.ProactiveAlertsActivity
 import it.edilmilan.ge360.planimetrie.FloorPlansActivity
 import it.edilmilan.ge360.preventivi.EstimatesActivity
@@ -56,6 +57,7 @@ class SafeHomeFragment : Fragment() {
         scroll.addView(body, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         body.addView(heroCard())
+        body.addView(context.geSecondaryButton("Cerca in GE360") { (activity as? MainActivity)?.showUniversalSearch() })
 
         val lastCrash = (requireActivity().application as? Ge360Application)
             ?.let { Ge360Application.lastCrash(it) }
