@@ -108,7 +108,7 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
      * Se lo stesso documento arriva da un'altra vista (cantiere/archivio globale/restore), aggiorniamo il record esistente.
      * Per i FIR, il PDF multipagina viene anche riconciliato con FirStore tramite numero formulario + cantiere.
      */
-    fun save(record: ScannerDocument): Long {
+    fun save(record: ScannerDocument, reconcileFir: Boolean = true): Long {
         val now = System.currentTimeMillis()
         if (record.ge360Id.isBlank()) record.ge360Id = UUID.randomUUID().toString()
         val existing = if (record.id <= 0) getByGe360Id(record.ge360Id) else null
@@ -126,14 +126,20 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             writableDatabase.insertOrThrow(TABLE, null, values).also { record.id = it }
         }
 
-        syncStructuredFir(record)
+        if (reconcileFir) syncStructuredFir(record)
         return savedId
     }
 
     private fun syncStructuredFir(record: ScannerDocument) {
         if (!record.type.equals("FIR", ignoreCase = true)) return
         if (record.jobsiteId.isBlank() || record.ocrText.isBlank()) return
+        val classification = DocumentClassificationEngine.classify(record.ocrText)
+        if (classification.state != DocumentClassificationEngine.State.RECOGNIZED || classification.type != "FIR") return
         val ocr = FirOcrClassifier.detect(record.ocrText) ?: return
+        // A corrected number must not attach weights to a different FIR silently.
+        val confirmed = record.documentNumber.filter(Char::isLetterOrDigit).uppercase(java.util.Locale.ROOT)
+        val extracted = ocr.number.orEmpty().filter(Char::isLetterOrDigit).uppercase(java.util.Locale.ROOT)
+        if (confirmed.isBlank() || extracted.isBlank() || confirmed != extracted) return
         runCatching {
             FirStore(appContext).use { firStore ->
                 firStore.mergeFromScannerDocument(record, ocr)
