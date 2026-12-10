@@ -1,0 +1,7 @@
+# STEP 36 — Jarvis Voice
+
+Base STEP 35 (22f3019). Accesso "Detta a Jarvis" dal carrello. Riconoscimento vocale mediante RecognizerIntent Android, trascrizione modificabile e modalità testo. Il servizio vocale del dispositivo può usare rete; nessun invio al bridge Jarvis/Ollama in questo step. Interpretazione locale a regole, non un modello generativo. Una frase per lavorazione; limite 3000 caratteri e 30 frasi. Le regole riconoscono solo termini/codici del catalogo attivo e importi numerici espliciti. Le unità ambigue, più quantità/importi, prezzi senza tariffa per voci a misura, separatori ambigui e numeri in lettere non vengono indovinati.
+
+Ogni frase resta visibile e parte esclusa. Scegli la voce suggerita o una diversa dal catalogo o una libera, verifica quantità e prezzo, eventualmente usa il listino con un tocco. Conferma singola e conferma finale; le frasi non confermate sono esplicitamente escluse. Controllo conservativo doppioni, avviso prezzi a pacchetto, validazione dell'intero preventivo su copia. Nessun salvataggio implicito né modifica a prezzi o rilievi. Il riconoscimento non viene associato a un nuovo carrello dopo ricreazione Activity; il dettato non è persistito. Usare il flusso metrico originale per quantità certificate.
+
+Test unitari aggiunti. Verificare build Android/JVM, dispositivi senza speech service, dettatura offline/online, punteggiatura italiana, annullamento, rotazione, unità/prezzi ambigui, doppioni e salvataggio protetto. Nessun APK verificato.

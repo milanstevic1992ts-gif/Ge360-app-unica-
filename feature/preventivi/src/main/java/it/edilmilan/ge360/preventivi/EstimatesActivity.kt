@@ -5,6 +5,8 @@ import androidx.appcompat.app.AlertDialog
 import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
+import android.speech.RecognizerIntent
+import androidx.activity.result.contract.ActivityResultContracts
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -79,6 +81,18 @@ class EstimatesActivity : AppCompatActivity() {
     private var pendingEvidenceEstimate = ""
     private var pendingEvidenceEconomics = ""
     private var pendingEvidenceCorrection = ""
+    // A speech result belongs only to the live input dialog. Never restore an
+    // execution callback after process death or route a transcript to another cart.
+    private var voiceResult: ((String) -> Unit)? = null
+    private val estimateSpeechLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val callback = voiceResult
+        voiceResult = null
+        if (callback != null && result.resultCode == Activity.RESULT_OK) {
+            val text = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (text.isNullOrBlank()) toast("Nessuna dettatura ricevuta: puoi scrivere il lavoro")
+            else callback(text)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -125,6 +139,7 @@ class EstimatesActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        voiceResult = null
         archiveLoader.cancel()
         runCatching { store.close() }
         runCatching { clients.close() }
@@ -1024,6 +1039,9 @@ class EstimatesActivity : AppCompatActivity() {
             }
         },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        controls.addView(quickButton("Detta a Jarvis", secondary = true) {
+            openVoiceEstimate(r) { roomFilter = null; changed() }
+        }, LinearLayout.LayoutParams(-1, -2))
         controls.addView(quickButton("+ Pacchetto di lavori", secondary = true) {
             pickWorkPackage(r, roomSession) { roomFilter = null; changed() }
         }, LinearLayout.LayoutParams(-1, -2))
@@ -1073,6 +1091,234 @@ class EstimatesActivity : AppCompatActivity() {
         root.addView(footer)
         changed()
         showQuickPage(dialog, ::confirmClose)
+    }
+
+    private fun openVoiceEstimate(record: EstimateRecord, done: () -> Unit) {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+        content.addView(quickText("Descrivi una lavorazione per frase. Esempio: stuccare 180 metri quadrati a 21 euro al metro quadrato; rifare un bagno a 3200 euro.", 13))
+        val input = EditText(this).apply {
+            hint = "Scrivi o detta le lavorazioni"
+            minLines = 5
+            gravity = Gravity.TOP
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+         }
+        lateinit var dialog: AlertDialog
+        content.addView(quickButton("Avvia dettatura", secondary = true) {
+            if (voiceResult != null) return@quickButton
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "it-IT")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Descrivi il lavoro")
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            voiceResult = { transcript ->
+                if (dialog.isShowing) {
+                    if (transcript.length > VoiceEstimateDraft.MAX_TEXT) toast("Dettato troppo lungo: suddividilo in più parti")
+                    else {
+                        input.setText(transcript)
+                        input.setSelection(input.length())
+                    }
+                }
+            }
+            runCatching { estimateSpeechLauncher.launch(intent) }.onFailure {
+                voiceResult = null
+                toast("Riconoscimento vocale non disponibile. Scrivi il lavoro.")
+            }
+        })
+        content.addView(input, LinearLayout.LayoutParams(-1, -2))
+        content.addView(quickText("La dettatura usa il servizio vocale Android, che può richiedere rete. Il testo viene analizzato localmente da GE360, senza invio a Jarvis/Ollama. Controlla la trascrizione prima di continuare.", 12))
+        dialog = AlertDialog.Builder(this).setTitle("Jarvis Voice · Preventivo")
+            .setView(ScrollView(this).apply { addView(content) })
+            .setNegativeButton("Annulla", null).setPositiveButton("Analizza", null).create()
+        dialog.setOnDismissListener { voiceResult = null }
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                runCatching {
+                    val catalog = VoiceEstimateDraft.catalog(store.priceList(), StandardWorkCatalog.entries)
+                    catalog to VoiceEstimateDraft.parse(input.text.toString(), catalog)
+                }.onSuccess { (catalog, fragments) ->
+                    dialog.dismiss()
+                    reviewVoiceEstimate(record, catalog, fragments, done)
+                }.onFailure { toast(it.message ?: "Dettato non analizzato") }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun reviewVoiceEstimate(record: EstimateRecord, catalog: Map<String, VoiceWork>,
+                                    fragments: List<VoiceFragment>, done: () -> Unit) {
+        val root = quickPage()
+        val dialog = quickPageDialog(root)
+        root.addView(quickHeader("Rivedi il dettato", "Nessuna voce aggiunta automaticamente", "Annulla") { dialog.dismiss() })
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(ScrollView(this).apply { addView(rows) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        val configured = linkedMapOf<Int, EstimateItem>()
+        val status = mutableListOf<TextView>()
+        val summary = quickText("", 16, true)
+        val add = quickButton("Aggiungi voci confermate") {}
+        fun redraw() {
+            status.forEachIndexed { index, text ->
+                val item = configured[index]
+                text.text = if (item == null) "Non confermata · non verrà aggiunta"
+                else "${item.name} · ${if (SmartPricing.body(item)) "A corpo" else "${qty(item.quantity)} ${item.unit}"} · ${euro(item.unitPrice)}"
+            }
+            val items = configured.toSortedMap().values.toList()
+            val valid = runCatching {
+                val checked = VoiceEstimateDraft.validated(record, items)
+                recalculateEstimate(EstimateRecord(calculationVersion = record.calculationVersion,
+                    items = checked.map { it.copy() }.toMutableList())).finalTotal
+            }
+            summary.text = if (items.isEmpty()) "0/${fragments.size} voci confermate"
+                else valid.fold({ "${items.size}/${fragments.size} voci · ${euro(it)}" },
+                    { it.message ?: "Controlla le voci" })
+            add.isEnabled = valid.isSuccess
+        }
+        fragments.forEachIndexed { index, fragment ->
+            val card = MaterialCardView(this).apply { applyGe360Card() }
+            val body = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(8))
+            }
+            body.addView(quickText("Frase ${index + 1}", 13, true))
+            body.addView(quickText(fragment.text, 16))
+            val candidates = fragment.candidateCodes.mapNotNull { catalog[it] }
+            body.addView(quickText(when {
+                candidates.isEmpty() -> "Nessuna corrispondenza certa: scegli una voce"
+                candidates.size == 1 -> "Possibile voce: ${candidates[0].item.name}"
+                else -> "${candidates.size} possibili corrispondenze: scegli quella corretta"
+            }, 13))
+            val current = quickText("", 13)
+            status += current
+            body.addView(current)
+            fun configure(work: VoiceWork?) {
+                configureVoiceWork(fragment, work) { item ->
+                    configured[index] = item
+                    redraw()
+                }
+            }
+            if (candidates.size == 1) {
+                body.addView(quickButton("Verifica quantità e prezzo") { configure(candidates.single()) },
+                    LinearLayout.LayoutParams(-1, -2))
+            }
+            body.addView(quickButton(if (candidates.size == 1) "Cambia lavorazione" else "Configura e conferma", secondary = true) {
+                chooseVoiceWork(fragment, catalog, ::configure)
+            }, LinearLayout.LayoutParams(-1, -2))
+            body.addView(quickButton("Escludi questa frase", secondary = true) {
+                configured.remove(index)
+                redraw()
+            }, LinearLayout.LayoutParams(-1, -2))
+            card.addView(body)
+            rows.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        }
+        root.addView(summary)
+        add.setOnClickListener {
+            val proposed = configured.toSortedMap().values.toList()
+            runCatching { VoiceEstimateDraft.validated(record, proposed) }.onSuccess { added ->
+                val excluded = fragments.size - added.size
+                val bundled = SmartPackages.hasBundledWork(record.items) ||
+                    (SmartPackages.hasBundledWork(added) && added.size + record.items.size > 1)
+                val message = buildString {
+                    append("Aggiungi ${added.size} lavorazioni al carrello?")
+                    if (excluded > 0) append("\n$excluded frasi non confermate verranno escluse.")
+                    if (bundled) append("\nControlla che non vi siano opere già comprese in un prezzo a corpo.")
+                    append("\nIl preventivo non è ancora salvato.")
+                }
+                AlertDialog.Builder(this).setTitle("Conferma proposta vocale").setMessage(message)
+                    .setNegativeButton("Annulla", null).setPositiveButton("Aggiungi") { _, _ ->
+                        record.items.addAll(added); dialog.dismiss(); done()
+                        toast("${added.size} lavorazioni aggiunte")
+                    }.show()
+            }.onFailure { toast(it.message ?: "Proposta non valida") }
+        }
+        root.addView(add, LinearLayout.LayoutParams(-1, -2))
+        redraw()
+        showQuickPage(dialog) { dialog.dismiss() }
+    }
+
+    private fun chooseVoiceWork(fragment: VoiceFragment, catalog: Map<String, VoiceWork>, chosen: (VoiceWork?) -> Unit) {
+        val candidates = fragment.candidateCodes.mapNotNull { catalog[it] }
+        val labels = candidates.map { "${it.item.name} · ${it.item.unit}" } + listOf("Altra voce del catalogo", "Voce libera")
+        AlertDialog.Builder(this).setTitle("Scegli la lavorazione").setItems(labels.toTypedArray()) { _, index ->
+            when {
+                index < candidates.size -> chosen(candidates[index])
+                index == candidates.size -> {
+                    val works = catalog.values.sortedBy { it.item.name.lowercase(Locale.ITALY) }
+                    AlertDialog.Builder(this).setTitle("Catalogo lavorazioni")
+                        .setItems(works.map { "${it.item.name} · ${it.item.unit}" }.toTypedArray()) { _, i -> chosen(works[i]) }
+                        .setNegativeButton("Annulla", null).show()
+                }
+                else -> chosen(null)
+            }
+        }.setNegativeButton("Annulla", null).show()
+    }
+
+    private fun configureVoiceWork(fragment: VoiceFragment, work: VoiceWork?, confirmed: (EstimateItem) -> Unit) {
+        val template = work?.item ?: EstimateItem(name = "")
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+        content.addView(quickText(fragment.text, 13))
+        val name = EditText(this).apply { hint = "Nome lavorazione"; setText(template.name); isSingleLine = true }
+        if (work == null) content.addView(name, lp52()) else content.addView(quickText(template.name, 17, true))
+        val units = if (work == null) listOf("Scegli unità") + EstimateStore.UNITS else listOf(template.unit)
+        val unit = Spinner(this).apply {
+            adapter = ArrayAdapter(this@EstimatesActivity, android.R.layout.simple_spinner_dropdown_item, units)
+            isEnabled = work == null
+        }
+        content.addView(unit, lp52())
+        val quantity = amountField(null, "Quantità")
+        val price = amountField(null, "Prezzo")
+        val qLabel = quickText("Quantità", 13)
+        val pLabel = quickText("Prezzo (€)", 13)
+        content.addView(qLabel); content.addView(quantity, lp52())
+        content.addView(pLabel); content.addView(price, lp52())
+        fun selected() = units.getOrElse(unit.selectedItemPosition) { "" }
+        fun body() = selected() in listOf("corpo", "forfait") || (work != null && SmartPricing.body(template))
+        fun suggest() {
+            val u = selected()
+            val lump = body()
+            qLabel.visibility = if (lump) View.GONE else View.VISIBLE
+            quantity.visibility = if (lump) View.GONE else View.VISIBLE
+            pLabel.text = if (lump) "Importo a corpo (€)" else "Prezzo per unità (€)"
+            quantity.setText(VoiceEstimateDraft.proposedQuantity(fragment, u, lump)?.toString()?.replace('.', ',').orEmpty())
+            price.setText(VoiceEstimateDraft.proposedPrice(fragment, u, lump)?.toString()?.replace('.', ',').orEmpty())
+        }
+        var lastUnit = selected()
+        if (work == null) {
+            val initial = fragment.quantity?.unit
+            if (initial != null && initial in units) unit.setSelection(units.indexOf(initial))
+            lastUnit = selected()
+            unit.onItemSelectedListener = Selected {
+                if (selected() != lastUnit) {
+                    lastUnit = selected()
+                    suggest()
+                }
+            }
+        } else unit.setSelection(0)
+        work?.listPrice?.let { value ->
+            content.addView(quickButton("Usa prezzo listino: ${euro(value)}", secondary = true) {
+                price.setText(value.toString().replace('.', ','))
+            })
+        }
+        content.addView(quickText("Verifica quantità, unità e prezzo. Un prezzo senza unità non viene interpretato come tariffa per m²/ml. Se manca un dato, inseriscilo tu. Zero richiede conferma esplicita.", 12))
+        suggest()
+        val dialog = AlertDialog.Builder(this).setTitle("Conferma lavorazione")
+            .setView(ScrollView(this).apply { addView(content) }).setNegativeButton("Annulla", null)
+            .setPositiveButton("Conferma", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                runCatching {
+                    VoiceEstimateDraft.makeItem(template, name.text.toString(), selected(), body(),
+                        quantity.text.toString(), price.text.toString())
+                }.onSuccess { item -> dialog.dismiss(); confirmed(item) }
+                    .onFailure { toast(it.message ?: "Voce non valida") }
+            }
+        }
+        dialog.show()
     }
 
     private fun storedQuickRooms(record: EstimateRecord): List<QuickRoomSurface> {
