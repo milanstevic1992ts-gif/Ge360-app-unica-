@@ -95,8 +95,14 @@ class CollaboratorsActivity : AppCompatActivity() {
             }
         }, full(dp(58)))
 
-        body.addView(sectionTitle("SLOBODAN", "Compenso fisso settimanale e stato del pagamento corrente."))
-        body.addView(slobodanCard(currentPayment, weekStart))
+        val inLedger = CompensationStore(this).use { ledger ->
+            PersonnelPayRules.weeklyExists(slobodan.ge360Id, weekStart, ledger.agreements(), ledger.accruals())
+        }
+        body.addView(sectionTitle("SLOBODAN", "Registro settimanale storico."))
+        if (inLedger) body.addView(MaterialButton(this).apply {
+            text = "Settimana gestita in Compensi"
+            setOnClickListener { startActivity(Intent(this@CollaboratorsActivity, CompensationActivity::class.java)) }
+        }, full(dp(52))) else body.addView(slobodanCard(currentPayment, weekStart))
 
         body.addView(sectionTitle("PROMEMORIA", "Se entro sabato sera il pagamento non risulta registrato, GE360 ti avvisa."))
         body.addView(reminderCard())

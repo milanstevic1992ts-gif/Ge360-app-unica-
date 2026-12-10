@@ -195,8 +195,18 @@ class CompensationActivity : AppCompatActivity() {
                 ?: "Paga predefinita da impostare", 13f, false))
             val week = CompensationLedgerRulesV1.currentWeekStart()
             val actual = daily.sessionsForPersonnel(person, week, week.plusDays(6)).sumOf { it.durationMinutes() }
-            val scheduled = daily.assignments(week, week.plusDays(6), personnelId = person.ge360Id).sumOf { it.plannedMinutes }
+            val plans = daily.assignments(week, week.plusDays(6), personnelId = person.ge360Id)
+            val scheduled = plans.sumOf { it.plannedMinutes }
             box.addView(text("Settimana · Ore registrate ${actual / 60}h ${actual % 60}m · Pianificate ${scheduled / 60}h ${scheduled % 60}m", 12f, false))
+            val thisWeek = confirmed.filter { row -> agreements[row.agreementGe360Id]?.collaboratorGe360Id == person.ge360Id &&
+                !row.periodStart.isAfter(week.plusDays(6)) && !row.periodEnd.isBefore(week) }
+            val balances = thisWeek.map { ledger.balance(it) }
+            box.addView(text("Maturato ${money(balances.sumOf { it.accruedCents })} · Registrato pagato ${money(balances.sumOf { it.paidCents })} · Residuo ${money(balances.sumOf { it.remainingCents })}", 13f, true))
+            if (plans.isNotEmpty()) box.addView(action("VEDI ASSEGNAZIONI DELLA SETTIMANA") {
+                androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Cantieri · ${person.name}")
+                    .setMessage(plans.joinToString("\n") { "${it.workDate} · ${it.jobsiteTitle} · ${it.plannedMinutes / 60}h ${it.plannedMinutes % 60}m" })
+                    .setPositiveButton("Chiudi", null).show()
+            })
             box.addView(action(if (profile == null) "IMPOSTA PAGA" else "REGISTRA MATURATO") {
                 if (profile == null) editPayProfile(person) else accrueFromProfile(person, profile)
             })
@@ -385,7 +395,7 @@ class CompensationActivity : AppCompatActivity() {
                     require(current == previous) { "Profilo aggiornato: riapri la scheda" }
                     val next = PersonnelPayDefault(person.ge360Id, types[mode.selectedItemPosition],
                         parseMoney(rate.text.toString()), maxOf(System.currentTimeMillis(), (current?.revision ?: 0L) + 1))
-                    ledger.saveAgreement(next.agreement())
+                    ledger.savePayDefault(previous, next)
                 }.onSuccess { dialog.dismiss(); refresh(); toast("Paga predefinita salvata") }
                     .onFailure { toast(it.message ?: "Paga non salvata") }
             }

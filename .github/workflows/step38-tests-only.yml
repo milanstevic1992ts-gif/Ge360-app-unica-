@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - 'audit/step-38-estimate-ux-final'
+      - 'feat/step-39-personnel-payroll'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'
+      - 'audit/step-38-estimate-ux-final'
 
 permissions:
   contents: read

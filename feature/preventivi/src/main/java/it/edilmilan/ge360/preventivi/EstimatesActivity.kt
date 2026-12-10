@@ -1192,7 +1192,7 @@ class EstimatesActivity : AppCompatActivity() {
                             val height = (width.toDouble() * pdfPage.height / pdfPage.width).toInt().coerceAtLeast(1)
                             val rendered = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
                             try {
-                                rendered.eraseColor(android.graphics.Color.WHITE)
+                                rendered.eraseColor(Ge360Brand.PrintPaper)
                                 pdfPage.render(rendered, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                 rendered
                             } catch (error: Throwable) { rendered.recycle(); throw error }

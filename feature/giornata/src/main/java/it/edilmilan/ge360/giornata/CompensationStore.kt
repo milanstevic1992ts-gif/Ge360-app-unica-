@@ -226,6 +226,13 @@ class CompensationStore(context: Context) :
         }
     }
 
+    internal fun savePayDefault(expected: PersonnelPayDefault?, next: PersonnelPayDefault) =
+        writableDatabase.atomicWrite {
+            require(PersonnelPayRules.current(agreements(), next.personId) == expected) { "Paga cambiata: riapri la scheda" }
+            require(next.revision > (expected?.revision ?: 0L))
+            writableDatabase.insertOrThrow("agreements", null, agreementValues(next.agreement()))
+        }
+
     fun saveAgreement(agreement: CompensationAgreementV1) {
         writableDatabase.beginTransaction()
         try {
@@ -484,6 +491,7 @@ class CompensationStore(context: Context) :
             ac.forEach { candidate ->
                 val parent = allAgreements[candidate.agreementGe360Id]
                     ?: error("Accordo del maturato mancante")
+                require(!PersonnelPayRules.isDefault(parent)) { "Un profilo paga non può avere maturati" }
                 CompensationLedgerRulesV1.validatePeriod(parent.mode, candidate)
                 val existing = accruals().singleOrNull { it.ge360Id == candidate.ge360Id }
                 if (existing != null) {
