@@ -23,6 +23,12 @@ class GeVisualPolicyTest {
         assertFalse(GeVisualPolicy.stackActions(280, 2f, 1))
         assertFalse(GeVisualPolicy.stackActions(600, 1f, 3))
     }
+    @Test fun narrowNavigationKeepsTargetsReachable() {
+        assertTrue(GeVisualPolicy.navigationNeedsScroll(320, 1f, 5))
+        assertFalse(GeVisualPolicy.navigationNeedsScroll(360, 1f, 5))
+        assertTrue(GeVisualPolicy.navigationNeedsScroll(360, 1.5f, 5))
+        assertTrue(GeVisualPolicy.navigationTabWidth(2f) >= 128)
+    }
     @Test fun motionOnlyForUserNavigationWithSystemEnabled() {
         assertTrue(GeVisualPolicy.animateNavigation(true,true))
         assertFalse(GeVisualPolicy.animateNavigation(true,false))

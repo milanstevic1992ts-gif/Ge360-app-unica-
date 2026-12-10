@@ -11,6 +11,12 @@ object GeVisualPolicy {
             (actionCount - 1).toDouble() * GeSpace.SM
         return fontScale > 1.25f || required > usable
     }
+    fun navigationTabWidth(fontScale: Float): Int =
+        kotlin.math.ceil(64 * fontScale.coerceAtLeast(1f).toDouble()).toInt()
+
+    fun navigationNeedsScroll(widthDp: Int, fontScale: Float, tabs: Int): Boolean =
+        tabs > 0 && widthDp - 2 * GeSpace.SM < tabs * (navigationTabWidth(fontScale) + 4)
+
     fun navigationHeight(fontScale: Float): Int = when {
         fontScale >= 1.75f -> 108
         fontScale > 1.25f -> 92

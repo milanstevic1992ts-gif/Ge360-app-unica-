@@ -88,7 +88,7 @@ class ExpensesActivity : BaseGeActivity() {
     private lateinit var listContainer: GeListContainer
     private lateinit var filterButton: com.google.android.material.button.MaterialButton
     private var siteScope = ""
-    private var loadGeneration = 0L
+    private val expenseLoader = it.edilmilan.ge360.core.common.ui.GeReadLoader<Screen>()
 
     private val adapter = FinanceAdapter()
     private var activeFilter = FinanceStore.FILTER_ALL
@@ -158,6 +158,7 @@ class ExpensesActivity : BaseGeActivity() {
     }
 
     override fun onDestroy() {
+        expenseLoader.cancel()
         geCancelPending(searchToken)
         super.onDestroy()
     }
@@ -344,24 +345,22 @@ class ExpensesActivity : BaseGeActivity() {
         val filter = activeFilter
         val month = YearMonth.now()
         val scope = siteScope
-        val generation = ++loadGeneration
-
-        val work = {
-            Screen(
-                rows = store.search(query, filter, scope),
-                month = store.monthSummary(month.toString(), scope)
-            )
-        }
-        val onResult: (Result<Screen>) -> Unit = { outcome ->
-            if (generation == loadGeneration && !isFinishing && !isDestroyed) outcome
+        monthLabel.text = if (scope.isBlank()) "Tutti i movimenti · caricamento" else "Cantiere · caricamento"
+        listOf(balanceValue, incomeValue, expenseValue, businessValue, privateValue).forEach { it.text = "—" }
+        listOf(balanceDetail, businessDetail, privateDetail).forEach { it.text = "In verifica" }
+        visibleCountLabel.text = "Caricamento movimenti…"
+        adapter.submit(emptyList())
+        listContainer.showMessage(geEmptyState("Caricamento", "Lettura del registro in corso…"))
+        val app = applicationContext
+        expenseLoader.submit(delayMs = if (debounced) 220 else 0, work = {
+            FinanceStore(app).use { reader ->
+                Screen(rows = reader.search(query, filter, scope),
+                    month = reader.monthSummary(month.toString(), scope))
+            }
+        }) { outcome ->
+            if (!isFinishing && !isDestroyed) outcome
                 .onSuccess { render(month, it) }
                 .onFailure { showLoadError(it) }
-        }
-
-        if (debounced) {
-            geLoadDebounced(searchToken, work = work, onResult = onResult)
-        } else {
-            geLoad(work, onResult)
         }
     }
 
@@ -405,7 +404,7 @@ class ExpensesActivity : BaseGeActivity() {
     }
 
     private fun emptyStateView(): View {
-        val searching = searchInput.text.isNotBlank() || activeFilter != FinanceStore.FILTER_ALL
+        val searching = searchInput.text.isNotBlank() || activeFilter != FinanceStore.FILTER_ALL || siteScope.isNotBlank()
         return if (searching) {
             geEmptyState(
                 title = "Nessun movimento",
@@ -430,6 +429,9 @@ class ExpensesActivity : BaseGeActivity() {
      * Un errore di lettura non lascia piu' la schermata vuota e muta.
      */
     private fun showLoadError(error: Throwable) {
+        monthLabel.text = "Riepilogo non disponibile"
+        listOf(balanceDetail, businessDetail, privateDetail).forEach { it.text = "Dati non verificati" }
+        visibleCountLabel.text = "Movimenti non disponibili"
         listContainer.showMessage(
             geEmptyState(
                 title = "Dati non leggibili",

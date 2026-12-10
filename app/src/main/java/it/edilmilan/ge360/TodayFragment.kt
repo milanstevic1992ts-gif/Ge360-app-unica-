@@ -361,6 +361,18 @@ class TodayFragment : Fragment() {
         val app = activity?.applicationContext ?: return
         val day = LocalDate.now()
         val loadTeam = dashboard.showTeam
+        dayTitle.text = "Piano del giorno in verifica"
+        dayTitle.setTextColor(Ge360Brand.Text)
+        dayWarning.visibility = View.GONE
+        dayBody.removeAllViews()
+        dayBody.addView(requireContext().geSignatureText("Lettura in corso…", GeType.BODY_SM))
+        workTitle.text = "Cantieri e timer in verifica"
+        workDetail.text = "Lettura in corso…"
+        workBody.removeAllViews()
+        if (loadTeam) {
+            teamBody.removeAllViews()
+            teamBody.addView(requireContext().geSignatureText("Lettura in corso…", GeType.BODY_SM))
+        }
         loader.submit(delayMs = 180, work = {
             val warnings = mutableListOf<String>()
             val entries = runCatching { AgendaStore(app).list() }
@@ -421,7 +433,7 @@ class TodayFragment : Fragment() {
                 dayBody.addView(LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(0, context.dp(GeSpace.SM), 0, 0)
-                    addView(context.geSignatureText(item.title, GeType.H3, true))
+                    addView(context.geSignatureText(HomeAuditPolicy.priorityTitle(item.title, item.entry?.scope), GeType.H3, true))
                     addView(context.geSignatureText(label + if (item.description.isBlank()) "" else " · " + item.description,
                         GeType.BODY_SM).apply {
                         if (item in snapshot.overdue) setTextColor(Ge360Brand.Danger)

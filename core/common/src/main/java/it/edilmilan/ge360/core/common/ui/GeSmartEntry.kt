@@ -6,6 +6,7 @@ import android.text.TextWatcher
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
+import android.widget.CheckedTextView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
@@ -41,11 +42,21 @@ fun Context.geSearchChoice(title: String, labels: List<String>, selected: Int = 
         dividerHeight = 1
     }
     val empty = geSignatureText("Nessun risultato", GeType.BODY_SM)
-    val adapter = ArrayAdapter<String>(this, android.R.layout.simple_list_item_single_choice, mutableListOf())
+    val adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_single_choice, mutableListOf()) {
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+            super.getView(position, convertView, parent).also { row ->
+                (row as? CheckedTextView)?.apply {
+                    isSingleLine = false
+                    maxLines = Int.MAX_VALUE
+                    ellipsize = null
+                    minimumHeight = dp(GeTouch.MINIMUM)
+                }
+            }
+    }
     list.adapter = adapter
     root.addView(search)
     root.addView(empty)
-    val availableHeight = (resources.configuration.screenHeightDp / 2).coerceIn(160, 360)
+    val availableHeight = (resources.configuration.screenHeightDp / 3).coerceIn(96, 300)
     root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(availableHeight)))
     var visible = emptyList<Int>()
     fun refresh(query: String) {
@@ -72,5 +83,6 @@ fun Context.geSearchChoice(title: String, labels: List<String>, selected: Int = 
         onSelect(original)
     }
     dialog.show()
-    dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+    dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
+        android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 }

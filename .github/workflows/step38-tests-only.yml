@@ -15,6 +15,7 @@ on:
       - 'feat/step-47-smart-expenses-experience'
       - 'feat/step-48-universal-navigation'
       - 'feat/step-49-glassy-dashboard-professional'
+      - 'audit/step-50-human-experience-final'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'
@@ -29,6 +30,7 @@ on:
       - 'feat/step-46-smart-personnel-experience'
       - 'feat/step-47-smart-expenses-experience'
       - 'feat/step-48-universal-navigation'
+      - 'feat/step-49-glassy-dashboard-professional'
 
 permissions:
   contents: read
