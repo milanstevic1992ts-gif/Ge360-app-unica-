@@ -44,6 +44,7 @@ class JobsitesActivity : AppCompatActivity() {
     private var ready = false
     private lateinit var searchInput: EditText
     private lateinit var countLabel: TextView
+    private lateinit var statusButton: com.google.android.material.button.MaterialButton
     private var activeStatus = "Tutti"
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -98,10 +99,15 @@ class JobsitesActivity : AppCompatActivity() {
             })
         }
         root.addView(searchInput)
-        root.addView(geFilterRow(listOf("Tutti") + JobsiteStore.STATUSES, activeStatus) {
-            activeStatus = it
-            renderRows()
-        })
+        statusButton = geSecondaryButton("Stato: ${if (activeStatus == "Tutti") "Non archiviati" else activeStatus} ▾") {
+            val states = listOf("Tutti") + JobsiteStore.STATUSES
+            AlertDialog.Builder(this).setTitle("Filtra cantieri")
+                .setSingleChoiceItems(states.map { if (it == "Tutti") "Tutti non archiviati" else it }.toTypedArray(),
+                    states.indexOf(activeStatus)) { dialog, index ->
+                    dialog.dismiss(); activeStatus = states[index]; renderRows()
+                }.setNegativeButton("Chiudi",null).show()
+        }
+        root.addView(statusButton, LinearLayout.LayoutParams(-1,-2))
         countLabel = geSignatureText("Caricamento cantieri…", GeType.BODY_SM)
         root.addView(countLabel)
         adapter = object : BaseAdapter() {
@@ -110,9 +116,10 @@ class JobsitesActivity : AppCompatActivity() {
             override fun getItemId(position: Int) = visibleRows[position].id
             override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup?): View {
                 val job = getItem(position)
-                val detail = listOf(job.code, job.clientName, job.address, job.workType)
-                    .filter { it.isNotBlank() }.distinct().joinToString(" · ")
-                return geWorkRow(job.displayTitle(), detail, job.status, "⋮",
+                val title = job.displayTitle()
+                val detail = listOf(job.clientName, job.address, job.workType)
+                    .filter { it.isNotBlank() && !it.equals(title,true) }.distinct().joinToString(" · ")
+                return geWorkRow(title, detail, job.status, "⋮",
                     "Opzioni ${job.displayTitle()}") { showJobsiteActions(job) }
             }
         }
@@ -159,6 +166,7 @@ class JobsitesActivity : AppCompatActivity() {
     }
 
     private fun renderRows() {
+        if (::statusButton.isInitialized) statusButton.text = "Stato: ${if (activeStatus == "Tutti") "Non archiviati" else activeStatus} ▾"
         if (!ready) return
         val words = searchInput.text.toString().lowercase(Locale.ROOT).trim()
             .split(Regex("\\s+")).filter { it.isNotBlank() }
@@ -271,7 +279,10 @@ class JobsitesActivity : AppCompatActivity() {
     }
 
     private fun editJobsite(existing: JobsiteRecord?) {
-        val allClients = clients.search()
+        val allClients = runCatching { clients.search() }.getOrElse {
+            Toast.makeText(this, "Clienti non disponibili: riprova", Toast.LENGTH_LONG).show()
+            return
+        }
         val clientOptions = mutableListOf<ClientRecord?>().apply { add(null); addAll(allClients) }
         val clientLabels = clientOptions.map { it?.fullName() ?: "Nessun cliente collegato" }
 
@@ -286,7 +297,7 @@ class JobsitesActivity : AppCompatActivity() {
             val index = clientOptions.indexOfFirst { it?.id == selected }.coerceAtLeast(0)
             setSelection(index)
         }
-        content.addView(label("Cliente")); content.addView(clientSpinner)
+        content.addView(label("Cliente (facoltativo)")); content.addView(clientSpinner)
 
         val title = field("Nome cantiere", existing?.title.orEmpty())
         val address = field("Indirizzo", existing?.address.orEmpty())
@@ -304,13 +315,26 @@ class JobsitesActivity : AppCompatActivity() {
         val end = field("Fine prevista (gg/mm/aaaa)", existing?.targetEndDate.orEmpty())
         val notes = field("Note", existing?.notes.orEmpty(), multiline = true)
 
-        content.addView(label("Nome")); content.addView(title)
-        content.addView(label("Indirizzo")); content.addView(address)
+        content.addView(label("Nome o descrizione breve")); content.addView(title)
+        content.addView(label("Indirizzo (facoltativo)")); content.addView(address)
         content.addView(label("Tipo lavoro")); content.addView(typeSpinner)
-        content.addView(label("Stato")); content.addView(statusSpinner)
-        content.addView(label("Inizio")); content.addView(start)
-        content.addView(label("Fine prevista")); content.addView(end)
-        content.addView(label("Note")); content.addView(notes)
+        val advanced = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label("Stato")); addView(statusSpinner)
+            addView(label("Inizio")); addView(start)
+            addView(label("Fine prevista")); addView(end)
+            addView(label("Note")); addView(notes)
+            visibility = if (existing == null) View.GONE else View.VISIBLE
+        }
+        val toggle = geSecondaryButton(if (existing == null) "Altri dettagli · stato, date, note" else "Meno dettagli") {}
+        toggle.setOnClickListener {
+            val show = advanced.visibility != View.VISIBLE
+            advanced.visibility = if (show) View.VISIBLE else View.GONE
+            toggle.text = if (show) "Meno dettagli" else "Altri dettagli · stato, date, note"
+        }
+        content.addView(geSignatureText("Per iniziare basta un cliente, un nome o un indirizzo. Puoi completare la scheda in seguito.",GeType.BODY_SM))
+        content.addView(toggle)
+        content.addView(advanced)
 
         val scroll = ScrollView(this).apply { addView(content) }
         val dialog = AlertDialog.Builder(this)
@@ -325,11 +349,17 @@ class JobsitesActivity : AppCompatActivity() {
 
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val chosenClient = clientOptions[clientSpinner.selectedItemPosition]
+                val chosenClient = clientOptions.getOrNull(clientSpinner.selectedItemPosition)
                 val record = existing?.copy() ?: JobsiteRecord()
-                record.clientId = chosenClient?.id ?: 0
-                record.clientGe360Id = chosenClient?.ge360Id.orEmpty()
-                record.clientName = chosenClient?.fullName().orEmpty()
+                // If the original client has disappeared, preserve the saved link
+                // instead of silently clearing it on an unrelated edit.
+                val missingOriginal = existing != null && (existing.clientId > 0 || existing.clientGe360Id.isNotBlank()) &&
+                    allClients.none { it.id == existing.clientId || (existing.clientGe360Id.isNotBlank() && it.ge360Id == existing.clientGe360Id) }
+                if (!missingOriginal || chosenClient != null) {
+                    record.clientId = chosenClient?.id ?: 0
+                    record.clientGe360Id = chosenClient?.ge360Id.orEmpty()
+                    record.clientName = chosenClient?.fullName().orEmpty()
+                }
                 record.title = title.text.toString().trim()
                 record.address = address.text.toString().trim().ifEmpty { chosenClient?.address.orEmpty() }
                 record.workType = typeSpinner.selectedItem.toString()
@@ -341,9 +371,10 @@ class JobsitesActivity : AppCompatActivity() {
                     Toast.makeText(this, "Inserisci almeno cliente, nome o indirizzo", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
-                store.save(record)
-                dialog.dismiss()
-                loadJobsites()
+                runCatching { store.save(record) }.onSuccess {
+                    dialog.dismiss()
+                    loadJobsites()
+                }.onFailure { Toast.makeText(this, it.message ?: "Cantiere non salvato", Toast.LENGTH_LONG).show() }
             }
             if (existing != null) {
                 dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {

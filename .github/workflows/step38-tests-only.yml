@@ -7,12 +7,14 @@ on:
       - 'feat/step-39-personnel-payroll'
       - 'feat/step-40-smart-workforce'
       - 'feat/step-41-workforce-intelligence'
+      - 'feat/step-42-human-experience'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'
       - 'audit/step-38-estimate-ux-final'
       - 'feat/step-39-personnel-payroll'
       - 'feat/step-40-smart-workforce'
+      - 'feat/step-41-workforce-intelligence'
 
 permissions:
   contents: read

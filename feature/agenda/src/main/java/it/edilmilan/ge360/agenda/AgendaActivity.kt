@@ -31,6 +31,14 @@ import it.edilmilan.ge360.core.common.Ge360Contracts
 import android.content.Intent
 import kotlin.concurrent.thread
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
+import it.edilmilan.ge360.core.common.ui.geScreen
+import it.edilmilan.ge360.core.common.ui.gePrimaryButton
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.geSearchInput
+import it.edilmilan.ge360.core.common.ui.geSignatureText
+import it.edilmilan.ge360.core.common.ui.GeType
+import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
+import it.edilmilan.ge360.core.common.ui.applyGe360Secondary
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -44,6 +52,19 @@ class AgendaActivity : AppCompatActivity() {
     private val store by lazy { AgendaStore(applicationContext) }
     private lateinit var list: LinearLayout
     private lateinit var search: EditText
+    private lateinit var viewButton: MaterialButton
+    private val modes get() = (if (hasContext) listOf("Collegati") else emptyList()) +
+        listOf("Oggi", "Settimana", "Mese", "Attivita'", "Note", "Agenda")
+    private fun modeLabel(mode: String) = when (mode) {
+        "Attivita'" -> "Attività"
+        "Agenda" -> "Appuntamenti"
+        else -> mode
+    }
+    private fun selectMode(mode: String) {
+        filter = mode
+        selectedDay = null
+        refresh()
+    }
     private val clientContext by lazy { intent.getStringExtra(Ge360Contracts.EXTRA_CLIENT_ID).orEmpty() }
     private val jobsiteContext by lazy { intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty() }
     private val contextLabel by lazy { intent.getStringExtra(Ge360Contracts.EXTRA_AGENDA_CONTEXT_LABEL).orEmpty() }
@@ -59,7 +80,11 @@ class AgendaActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (hasContext) filter = "Collegati"
+        filter = savedInstanceState?.getString("agenda_filter")?.takeIf { it in modes } ?: filter
+        periodAnchor = savedInstanceState?.getLong("agenda_anchor", periodAnchor) ?: periodAnchor
+        selectedDay = savedInstanceState?.getLong("agenda_day", 0L)?.takeIf { it > 0L }
         setContentView(buildScreen())
+        search.setText(savedInstanceState?.getString("agenda_query").orEmpty())
         refresh()
         if (savedInstanceState == null) {
             val kind = intent.getStringExtra(EXTRA_CREATE_KIND).orEmpty()
@@ -81,6 +106,14 @@ class AgendaActivity : AppCompatActivity() {
         if (::list.isInitialized) refresh()
         reloadSources()
         runCatching { AgendaReminderScheduler.reschedule(applicationContext) }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("agenda_filter", filter)
+        outState.putString("agenda_query", search.text.toString())
+        outState.putLong("agenda_anchor", periodAnchor)
+        outState.putLong("agenda_day", selectedDay ?: 0L)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {
@@ -118,86 +151,63 @@ class AgendaActivity : AppCompatActivity() {
     }
 
     private fun buildScreen(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(15), dp(18), dp(15), dp(10))
-            setBackgroundColor(Ge360Brand.Background)
-        }
-        root.addView(TextView(this).apply {
-            text = "‹  GE360 · ORGANIZZAZIONE"
-            textSize = 12f
-            setTextColor(Ge360Brand.PrimaryDark)
-            setPadding(0, 0, 0, dp(12))
-            setOnClickListener { finish() }
-            contentDescription = "Torna indietro"
-        })
-        root.addView(TextView(this).apply {
-            text = "Note e Agenda"
-            textSize = 27f
-            setTextColor(Ge360Brand.ForestDark)
-            setTypeface(typeface, Typeface.BOLD)
-        })
-        root.addView(TextView(this).apply {
-            text = if (hasContext) "Collegati a " + contextLabel.ifBlank { "questa scheda" } else "Appunti liberi, cose da fare e appuntamenti, anche offline."
-            textSize = 13f
-            setTextColor(Ge360Brand.TextSecondary)
-            setPadding(0, dp(4), 0, dp(13))
-        })
-
-        val creation = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf(
-            "＋ Nota" to AgendaEntry.NOTE,
-            "＋ Attivita'" to AgendaEntry.TASK,
-            "＋ Appuntamento" to AgendaEntry.EVENT
-        ).forEach { (title, kind) ->
-            creation.addView(MaterialButton(this).apply {
-                text = title
-                textSize = 11f
-                isAllCaps = false
-                setOnClickListener { edit(newEntry(kind)) }
-            }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(3) })
-        }
-        root.addView(creation)
-
-        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        (if (hasContext) listOf("Collegati") else emptyList())
-            .plus(listOf("Oggi", "Settimana", "Mese", "Attivita'", "Note", "Agenda")).forEach { mode ->
-            tabs.addView(MaterialButton(this).apply {
-                text = mode
-                textSize = 11f
-                isAllCaps = false
-                setOnClickListener { filter = mode; selectedDay = null; refresh() }
-            }, LinearLayout.LayoutParams(dp(99), dp(46)).apply { marginEnd = dp(3) })
-        }
-        root.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(tabs)
-        })
-
-        search = EditText(this).apply {
-            hint = "Cerca appunti, materiali, clienti..."
-            isSingleLine = true
-            textSize = 14f
-            setPadding(dp(12), 0, dp(12), 0)
+        val root = geScreen()
+        root.isFocusableInTouchMode = true
+        root.addView(buildScreenHeaderWithSubtitle(this, "Note e Agenda",
+            if (hasContext) "Collegati a " + contextLabel.ifBlank { "questa scheda" } else "Il tuo taccuino di lavoro",
+            onBack = { finish() }))
+        search = geSearchInput("Cerca note e impegni…").apply {
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = refresh()
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
-        root.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
-
+        root.addView(search)
+        viewButton = geSecondaryButton("Vista: ${modeLabel(filter)} ▾") {
+            AlertDialog.Builder(this).setTitle("Scegli vista")
+                .setSingleChoiceItems(modes.map(::modeLabel).toTypedArray(), modes.indexOf(filter)) { dialog, index ->
+                    dialog.dismiss(); selectMode(modes[index])
+                }.setNegativeButton("Chiudi", null).show()
+        }
+        root.addView(viewButton, LinearLayout.LayoutParams(-1,-2))
+        val shortcuts = LinearLayout(this).apply {
+            orientation = if (resources.configuration.screenWidthDp >= 360 && resources.configuration.fontScale <= 1.25f)
+                LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            val wide = orientation == LinearLayout.HORIZONTAL
+            listOf("Oggi","Note","Attivita'").forEach { mode ->
+                addView(geSecondaryButton(modeLabel(mode)) { selectMode(mode) },
+                    if (wide) LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd = dp(4) }
+                    else LinearLayout.LayoutParams(-1,-2))
+            }
+        }
+        root.addView(shortcuts)
         list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(12), 0, dp(36))
+            setPadding(0, dp(8), 0, dp(12))
         }
-        root.addView(ScrollView(this).apply { addView(list) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1,0,1f))
+        val create = gePrimaryButton("+ Nuova nota") { edit(newEntry(AgendaEntry.NOTE)) }
+        val other = geSecondaryButton("+ Impegno") {
+            AlertDialog.Builder(this).setTitle("Nuovo impegno")
+                .setItems(arrayOf("Attività da fare","Appuntamento")) { _, index ->
+                    edit(newEntry(if (index == 0) AgendaEntry.TASK else AgendaEntry.EVENT))
+                }.setNegativeButton("Annulla", null).show()
+        }
+        root.addView(LinearLayout(this).apply {
+            orientation = if (resources.configuration.screenWidthDp >= 360 && resources.configuration.fontScale <= 1.25f)
+                LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            val wide = orientation == LinearLayout.HORIZONTAL
+            addView(create, if (wide) LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd = dp(4) } else LinearLayout.LayoutParams(-1,-2))
+            addView(other, if (wide) LinearLayout.LayoutParams(0,-2,1f) else LinearLayout.LayoutParams(-1,-2))
+        })
+        root.requestFocus()
         return root
     }
 
     private fun refresh() {
         if (!::list.isInitialized || !::search.isInitialized) return
+        viewButton.text = "Vista: ${modeLabel(filter)} ▾"
         list.removeAllViews()
         val now = System.currentTimeMillis()
         val query = search.text.toString().trim()
@@ -254,7 +264,8 @@ class AgendaActivity : AppCompatActivity() {
             setPadding(0, dp(10), 0, dp(8))
         })
         if (filtered.isEmpty()) list.addView(TextView(this).apply {
-            text = if (filter == "Oggi") "Nessuna scadenza oggi. Gli appunti liberi sono nella scheda Note."
+            text = if (filter == "Oggi") "Nessun impegno da ricordare oggi."
+                else if (filter == "Note") "Nessuna nota. Tocca + Nuova nota per iniziare."
                 else "Nessun elemento per questa selezione."
             textSize = 14f
             setTextColor(Ge360Brand.TextSecondary)
@@ -355,7 +366,8 @@ class AgendaActivity : AppCompatActivity() {
         strokeWidth = dp(1)
         isClickable = true
         isFocusable = true
-        setOnClickListener { actions(entry) }
+        setOnClickListener { edit(entry) }
+        setOnLongClickListener { actions(entry); true }
         val inner = LinearLayout(this@AgendaActivity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(14))
@@ -393,6 +405,7 @@ class AgendaActivity : AppCompatActivity() {
             textSize = 11f
             setTextColor(Ge360Brand.PrimaryDark)
         })
+        inner.addView(geSecondaryButton("⋯ Opzioni") { actions(entry) })
         addView(inner)
     }
 
@@ -438,13 +451,14 @@ class AgendaActivity : AppCompatActivity() {
             setPadding(dp(17), dp(8), dp(17), dp(10))
         }
         val title = EditText(this).apply {
-            hint = "Titolo o cosa ricordare"
+            hint = if (entry.kind == AgendaEntry.NOTE) "Cosa vuoi ricordare?" else if (entry.kind == AgendaEntry.EVENT) "Con chi o dove?" else "Cosa devi fare?"
             isSingleLine = true
             setText(entry.title)
         }
         form.addView(title)
+        val advanced = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val body = EditText(this).apply {
-            hint = "Dettagli, misure, cose da comprare, checklist..."
+            hint = "Dettagli (facoltativi)"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             minLines = 3
             maxLines = 6
@@ -471,15 +485,23 @@ class AgendaActivity : AppCompatActivity() {
                 }, c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), true).show()
             }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
         }
-        form.addView(dateButton)
-        form.addView(MaterialButton(this).apply {
-            text = "Rimuovi data"
-            isAllCaps = false
-            setOnClickListener { dueAt = 0; dateButton.text = "＋ Imposta data e ora" }
-        })
+        dateButton.applyGe360Secondary()
+        val removeDate = geSecondaryButton("Rimuovi data") {
+            dueAt = 0L; dateButton.text = "＋ Imposta data e ora"
+        }
+        val dateGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(dateButton)
+            if (entry.kind != AgendaEntry.EVENT) addView(removeDate)
+        }
+        if (entry.kind == AgendaEntry.NOTE && dueAt == 0L) advanced.addView(dateGroup) else form.addView(dateGroup)
+        removeDate.visibility = if (dueAt > 0L) View.VISIBLE else View.GONE
+        dateButton.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            removeDate.visibility = if (dueAt > 0L) View.VISIBLE else View.GONE
+        }
         val high = CheckBox(this).apply { text = "Priorita' alta"; isChecked = entry.priority == AgendaEntry.HIGH }
         val privateScope = CheckBox(this).apply { text = "Privato (non inviare al Data Hub)"; isChecked = entry.scope == AgendaEntry.PRIVATE }
-        form.addView(high)
+        advanced.addView(high)
         form.addView(privateScope)
         val notifyMe = CheckBox(this).apply {
             text = "Notifica sul telefono"
@@ -489,7 +511,8 @@ class AgendaActivity : AppCompatActivity() {
         if (entry.kind != AgendaEntry.NOTE) {
             val labels = arrayOf("Non ripetere", "Ogni giorno", "Ogni settimana", "Ogni mese")
             val options = AgendaEntry.REPEAT_OPTIONS
-            form.addView(MaterialButton(this).apply {
+            advanced.addView(MaterialButton(this).apply {
+                applyGe360Secondary()
                 text = "Ripeti: " + labels[options.indexOf(repeatRule).coerceAtLeast(0)]
                 isAllCaps = false
                 setOnClickListener {
@@ -505,7 +528,8 @@ class AgendaActivity : AppCompatActivity() {
             form.addView(notifyMe)
             val times = listOf(0, 15, 60, 1440)
             val descriptions = arrayOf("All'orario", "15 minuti prima", "1 ora prima", "1 giorno prima")
-            form.addView(MaterialButton(this).apply {
+            advanced.addView(MaterialButton(this).apply {
+                applyGe360Secondary()
                 text = "Avvisa: " + descriptions[times.indexOf(leadMinutes).coerceAtLeast(0)]
                 isAllCaps = false
                 setOnClickListener {
@@ -532,7 +556,8 @@ class AgendaActivity : AppCompatActivity() {
                     }.show()
             }.onFailure { message("Clienti non disponibili") }
         }
-        form.addView(clientButton)
+        clientButton.applyGe360Secondary()
+        advanced.addView(clientButton)
         val jobButton = MaterialButton(this).apply { text = if (jobsiteId.isEmpty()) "Collega cantiere (facoltativo)" else "Cantiere collegato ✓" }
         jobButton.setOnClickListener {
             runCatching {
@@ -546,9 +571,25 @@ class AgendaActivity : AppCompatActivity() {
                     }.show()
             }.onFailure { message("Cantieri non disponibili") }
         }
-        form.addView(jobButton)
+        jobButton.applyGe360Secondary()
+        advanced.addView(jobButton)
+        val hasAdvanced = entry.priority == AgendaEntry.HIGH || entry.repeat != AgendaEntry.REPEAT_NONE ||
+            entry.clientGe360Id.isNotBlank() || entry.jobsiteGe360Id.isNotBlank()
+        advanced.visibility = if (hasAdvanced) View.VISIBLE else View.GONE
+        val toggle = geSecondaryButton(if (hasAdvanced) "Meno opzioni" else "Altre opzioni · collegamenti e priorità") {}
+        toggle.setOnClickListener {
+            val show = advanced.visibility != View.VISIBLE
+            advanced.visibility = if (show) View.VISIBLE else View.GONE
+            toggle.text = if (show) "Meno opzioni" else "Altre opzioni · collegamenti e priorità"
+        }
+        form.addView(toggle)
+        form.addView(advanced)
         val dialog = AlertDialog.Builder(this)
-            .setTitle(if (entry.title.isBlank()) "Nuovo elemento" else "Modifica elemento")
+            .setTitle((if (entry.title.isBlank()) "Nuovo" else "Modifica") + when (entry.kind) {
+                AgendaEntry.NOTE -> " · Nota"
+                AgendaEntry.TASK -> " · Attività"
+                else -> " · Appuntamento"
+            })
             .setView(ScrollView(this).apply { addView(form) })
             .setPositiveButton("Salva", null)
             .setNegativeButton("Annulla", null)
@@ -586,7 +627,7 @@ class AgendaActivity : AppCompatActivity() {
                         reminderLeadMinutes = leadMinutes
                     ))
                 }.onSuccess {
-                        filter = when (entry.kind) {
+                        filter = if (hasContext) "Collegati" else when (entry.kind) {
                             AgendaEntry.NOTE -> "Note"
                             AgendaEntry.TASK -> "Attivita'"
                             else -> "Agenda"
