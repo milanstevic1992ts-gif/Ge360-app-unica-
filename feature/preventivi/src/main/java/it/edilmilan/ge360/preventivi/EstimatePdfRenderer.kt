@@ -1,7 +1,7 @@
 package it.edilmilan.ge360.preventivi
 
 import android.content.Context
-import android.graphics.Color
+import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
@@ -36,7 +36,7 @@ internal object EstimatePdfRenderer {
         // Unique directory is not necessary: a random prefix ensures no overwrite.
         val file = File(folder, "${UUID.randomUUID()}-${content.filename}")
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(27, 35, 44)
+            color = Ge360Brand.PrintText
             textSize = 11.5f
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         }
@@ -58,22 +58,22 @@ internal object EstimatePdfRenderer {
                 try {
                     val canvas = page.canvas
                     val header = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.rgb(21, 33, 47)
+                        color = Ge360Brand.PrintHeading
                         typeface = Typeface.create("sans-serif", Typeface.BOLD)
                         textSize = 18f
                     }
                     canvas.drawText("EDIL MILAN STEVIC", LEFT.toFloat(), 43f, header)
                     header.textSize = 11f
-                    if (content.draft) header.color = Color.rgb(150, 58, 25)
+                    if (content.draft) header.color = Ge360Brand.PrintDraft
                     canvas.drawText(content.heading, LEFT.toFloat(), 64f, header)
-                    header.color = Color.rgb(166, 119, 43)
+                    header.color = Ge360Brand.PrintAccent
                     canvas.drawRect(LEFT.toFloat(), 77f, (WIDTH - LEFT).toFloat(), 79f, header)
                     canvas.save()
                     canvas.clipRect(LEFT.toFloat(), TOP.toFloat(), (WIDTH - LEFT).toFloat(), (TOP + bottom - start).toFloat())
                     canvas.translate(LEFT.toFloat(), (TOP - start).toFloat())
                     layout.draw(canvas)
                     canvas.restore()
-                    header.color = Color.rgb(80, 90, 100)
+                    header.color = Ge360Brand.PrintSecondary
                     header.textSize = 10f
                     header.typeface = Typeface.DEFAULT
                     canvas.drawText("GE360 · Documento preventivo", LEFT.toFloat(), 813f, header)

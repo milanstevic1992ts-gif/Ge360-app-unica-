@@ -100,6 +100,10 @@ class DailyWorkActivity : AppCompatActivity() {
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(body)
 
+        body.addView(MaterialButton(this).apply {
+            text = "Personale · paghe e cantieri"
+            setOnClickListener { startActivity(android.content.Intent(this@DailyWorkActivity, CompensationActivity::class.java)) }
+        }, full(dp(52)))
         body.addView(sectionTitle("OGGI · ${LocalDate.now()}"))
         jobsiteSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(

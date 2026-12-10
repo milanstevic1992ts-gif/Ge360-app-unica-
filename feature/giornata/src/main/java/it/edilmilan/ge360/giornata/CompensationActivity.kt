@@ -149,7 +149,7 @@ class CompensationActivity : AppCompatActivity() {
         }
         root.addView(buildScreenHeaderWithSubtitle(
             context = this, title = "Compensi",
-            subtitle = "Settimanali e a cottimo · archivio locale",
+            subtitle = "Personale · paghe · cantieri",
             onBack = { finish() }
         ))
         val scroll = ScrollView(this)
@@ -179,6 +179,41 @@ class CompensationActivity : AppCompatActivity() {
         val unresolvedGuards = guards.count { linkedPayments[it.paymentUuid]?.financeRecordGe360Id != it.financeUuid }
         val confirmed = rows.filter { it.status == CompensationAccrualStatus.CONFIRMED }
         val remaining = confirmed.sumOf { ledger.balance(it).remainingCents }
+        body.addView(text("PERSONALE E PAGHE", 21f, true))
+        body.addView(text("Imposta la paga una volta. Poi registra ciò che è maturato e assegna il costo ai cantieri. Le ore sono distinte dai pagamenti.", 13f, false))
+        body.addView(action("+ REGISTRA PERSONA") { registerPayPerson() })
+        personnel.values.filter { it.active }.sortedBy { it.name.lowercase(Locale.ITALY) }.forEach { person ->
+            val profile = PersonnelPayRules.current(agreements.values.toList(), person.ge360Id)
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(8))
+                setBackgroundColor(Ge360Brand.Surface)
+            }
+            box.addView(text(person.name + " · " + person.role, 18f, true))
+            box.addView(text(profile?.let { "${it.type.label} · ${money(it.rateCents)}" +
+                if (it.type == PersonnelPayType.SQUARE_METRE) "/m²" else "" }
+                ?: "Paga predefinita da impostare", 13f, false))
+            val week = CompensationLedgerRulesV1.currentWeekStart()
+            val actual = daily.sessionsForPersonnel(person, week, week.plusDays(6)).sumOf { it.durationMinutes() }
+            val plans = daily.assignments(week, week.plusDays(6), personnelId = person.ge360Id)
+            val scheduled = plans.sumOf { it.plannedMinutes }
+            box.addView(text("Settimana · Ore registrate ${actual / 60}h ${actual % 60}m · Pianificate ${scheduled / 60}h ${scheduled % 60}m", 12f, false))
+            val thisWeek = confirmed.filter { row -> agreements[row.agreementGe360Id]?.collaboratorGe360Id == person.ge360Id &&
+                !row.periodStart.isAfter(week.plusDays(6)) && !row.periodEnd.isBefore(week) }
+            val balances = thisWeek.map { ledger.balance(it) }
+            box.addView(text("Maturato ${money(balances.sumOf { it.accruedCents })} · Registrato pagato ${money(balances.sumOf { it.paidCents })} · Residuo ${money(balances.sumOf { it.remainingCents })}", 13f, true))
+            if (plans.isNotEmpty()) box.addView(action("VEDI ASSEGNAZIONI DELLA SETTIMANA") {
+                androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Cantieri · ${person.name}")
+                    .setMessage(plans.joinToString("\n") { "${it.workDate} · ${it.jobsiteTitle} · ${it.plannedMinutes / 60}h ${it.plannedMinutes % 60}m" })
+                    .setPositiveButton("Chiudi", null).show()
+            })
+            box.addView(action(if (profile == null) "IMPOSTA PAGA" else "REGISTRA MATURATO") {
+                if (profile == null) editPayProfile(person) else accrueFromProfile(person, profile)
+            })
+            if (profile != null) box.addView(action("MODIFICA PAGA PREDEFINITA") { editPayProfile(person) })
+            box.addView(action("ASSEGNA A CANTIERE") { planPerson(person) })
+            body.addView(box, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
         body.addView(text("REGISTRO COMPENSI", 21f, true))
         body.addView(text(
             "${rows.size} maturati registrati · Residuo dichiarato ${money(remaining)}",
@@ -190,7 +225,7 @@ class CompensationActivity : AppCompatActivity() {
             12f, false
         ))
         if (unresolvedGuards > 0) body.addView(text("$unresolvedGuards collegamenti Spese riservati ma non completati: riprova il collegamento allo stesso pagamento.",13f,true))
-        body.addView(action("+ NUOVO COMPENSO") { newCompensation() })
+        body.addView(action("+ COMPENSO MANUALE / EXTRA") { newCompensation() })
         if (rows.isEmpty()) {
             body.addView(text("Nessun compenso nel nuovo registro. Premi Nuovo compenso.", 13f, false))
         }
@@ -312,6 +347,209 @@ class CompensationActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
             body.addView(card, box)
         }
+    }
+
+    private fun registerPayPerson() {
+        val name = edit("Nome e cognome")
+        val role = edit("Ruolo").apply { setText("Dipendente") }
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(name); addView(role) }
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Registra personale")
+            .setView(form).setNegativeButton("Annulla", null).setPositiveButton("Continua", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                runCatching {
+                    val n = name.text.toString().trim()
+                    require(n.isNotBlank()) { "Inserisci il nome" }
+                    require(daily.personnelByName(n) == null) { "Persona già registrata: apri la scheda esistente" }
+                    PersonnelRecord(name = n, role = role.text.toString().trim().ifBlank { "Dipendente" }).also { daily.savePersonnel(it) }
+                }.onSuccess { person -> dialog.dismiss(); refresh(); editPayProfile(person) }
+                    .onFailure { toast(it.message ?: "Persona non registrata") }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun editPayProfile(person: PersonnelRecord) {
+        val previous = PersonnelPayRules.current(ledger.agreements(), person.ge360Id)
+        val types = PersonnelPayType.values().toList()
+        val mode = Spinner(this).apply {
+            adapter = ArrayAdapter(this@CompensationActivity, android.R.layout.simple_spinner_dropdown_item, types.map { it.label })
+            setSelection(types.indexOf(previous?.type ?: PersonnelPayType.WEEKLY))
+        }
+        val rate = edit("Importo € / tariffa €/m²", true).apply {
+            previous?.let { setText(BigDecimal.valueOf(it.rateCents, 2).toPlainString()) }
+        }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text("Tipo di paga", 13f, true)); addView(mode)
+            addView(text("Importo settimanale, tariffa al m² o importo a corpo", 13f, false)); addView(rate)
+        }
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Paga di ${person.name}")
+            .setMessage("Valore gestionale predefinito per le prossime registrazioni. Non crea un debito, un pagamento o una busta paga. I compensi storici restano invariati.")
+            .setView(form).setNegativeButton("Annulla", null).setPositiveButton("Salva", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                runCatching {
+                    require(daily.getPersonnel(person.ge360Id)?.active == true) { "Persona non più attiva" }
+                    val current = PersonnelPayRules.current(ledger.agreements(), person.ge360Id)
+                    require(current == previous) { "Profilo aggiornato: riapri la scheda" }
+                    val next = PersonnelPayDefault(person.ge360Id, types[mode.selectedItemPosition],
+                        parseMoney(rate.text.toString()), maxOf(System.currentTimeMillis(), (current?.revision ?: 0L) + 1))
+                    ledger.savePayDefault(previous, next)
+                }.onSuccess { dialog.dismiss(); refresh(); toast("Paga predefinita salvata") }
+                    .onFailure { toast(it.message ?: "Paga non salvata") }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun accrueFromProfile(person: PersonnelRecord, profile: PersonnelPayDefault) {
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(6), dp(12), dp(6)) }
+        val rate = edit("Importo / tariffa €", true).apply { setText(BigDecimal.valueOf(profile.rateCents, 2).toPlainString()) }
+        val date = edit("Data AAAA-MM-GG").apply { setText(LocalDate.now().toString()) }
+        val quantity = edit("m² effettivamente eseguiti", true)
+        val description = edit("Descrizione prestazione / nota")
+        form.addView(text(profile.type.label, 16f, true)); form.addView(rate)
+        if (profile.type == PersonnelPayType.SQUARE_METRE) form.addView(quantity)
+        form.addView(date); form.addView(description)
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Maturato · ${person.name}")
+            .setMessage("Verifica l'importo maturato. Puoi cambiare il prezzo per questa registrazione senza cambiare la paga predefinita.")
+            .setView(ScrollView(this).apply { addView(form) }).setNegativeButton("Annulla", null).setPositiveButton("Scegli cantieri", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                runCatching {
+                    val cents = parseMoney(rate.text.toString())
+                    val qty = if (profile.type == PersonnelPayType.SQUARE_METRE)
+                        BigDecimal(quantity.text.toString().trim().replace(',', '.')) else null
+                    val amount = PersonnelPayRules.amount(profile.type, cents, qty)
+                    val day = LocalDate.parse(date.text.toString().trim())
+                    val start = if (profile.type == PersonnelPayType.WEEKLY) CompensationLedgerRulesV1.isoWeekStart(day) else day
+                    val end = if (profile.type == PersonnelPayType.WEEKLY) start.plusDays(6) else start
+                    val note = description.text.toString().trim()
+                    require(profile.type == PersonnelPayType.WEEKLY || note.isNotBlank()) { "Descrivi la prestazione a cottimo / a corpo" }
+                    val label = when (profile.type) {
+                        PersonnelPayType.WEEKLY -> "Fisso settimanale"
+                        PersonnelPayType.SQUARE_METRE -> "${qty!!.stripTrailingZeros().toPlainString()} m² × ${money(cents)}/m²"
+                        PersonnelPayType.BODY -> "A corpo"
+                    } + if (note.isBlank()) "" else " · $note"
+                    val agreement = CompensationAgreementV1(UUID.randomUUID().toString(), person.ge360Id,
+                        profile.type.mode, amount, label)
+                    val accrual = CompensationAccrualV1(UUID.randomUUID().toString(), agreement.ge360Id, amount,
+                        CompensationAccrualStatus.CONFIRMED, start, end, label)
+                    agreement to accrual
+                }.onSuccess { (agreement, accrual) ->
+                    dialog.dismiss(); selectCostSites(person, profile, agreement, accrual)
+                }.onFailure { toast(it.message ?: "Dati non validi") }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun selectCostSites(person: PersonnelRecord, profile: PersonnelPayDefault,
+                                agreement: CompensationAgreementV1, accrual: CompensationAccrualV1) {
+        val sites = jobs.list().filter { it.ge360Id.isNotBlank() }
+        val chosen = BooleanArray(sites.size)
+        val builder = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Attribuisci ${money(accrual.amountCents)}")
+            .setMultiChoiceItems(sites.map { it.displayTitle() }.toTypedArray(), chosen) { _, i, checked -> chosen[i] = checked }
+            .setNegativeButton("Annulla", null)
+            .setNeutralButton("Senza cantiere") { _, _ -> confirmProfileAccrual(person, profile, agreement, accrual, emptyList(), emptyList()) }
+            .setPositiveButton("Ripartisci", null)
+        val dialog = builder.create()
+        dialog.setOnShowListener {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val selected = sites.filterIndexed { i, _ -> chosen[i] }
+                if (selected.isEmpty()) { toast("Scegli almeno un cantiere oppure Senza cantiere"); return@setOnClickListener }
+                runCatching { PersonnelPayRules.equalSplit(accrual.amountCents, selected.map { it.ge360Id }) }
+                    .onSuccess { split ->
+                        dialog.dismiss()
+                        val fields = selected.mapIndexed { i, site ->
+                            site to edit("Quota €", true).apply { setText(BigDecimal.valueOf(split[i], 2).toPlainString()) }
+                        }
+                        val form = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(6), dp(12), dp(6))
+                            fields.forEach { (site, field) -> addView(text(site.displayTitle(), 14f, true)); addView(field) }
+                        }
+                        val review = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Ripartisci il costo")
+                            .setMessage("Proposta in parti uguali modificabile. Il totale delle quote deve essere ${money(accrual.amountCents)}.")
+                            .setView(ScrollView(this).apply { addView(form) }).setNegativeButton("Annulla", null).setPositiveButton("Verifica", null).create()
+                        review.setOnShowListener {
+                            review.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                                runCatching {
+                                    val amounts = fields.map { parseMoney(it.second.text.toString()) }
+                                    require(it.edilmilan.ge360.core.common.economy.ExpenseControlPolicy.remainingAllocation(accrual.amountCents, amounts) == 0L) {
+                                        "Le quote devono coprire esattamente il maturato"
+                                    }
+                                    amounts
+                                }.onSuccess { amounts ->
+                                    review.dismiss()
+                                    confirmProfileAccrual(person, profile, agreement, accrual,
+                                        selected.map { it.ge360Id }, amounts)
+                                }.onFailure { toast(it.message ?: "Quote non valide") }
+                            }
+                        }
+                        review.show()
+                    }.onFailure { toast(it.message ?: "Ripartizione non valida") }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun confirmProfileAccrual(person: PersonnelRecord, profile: PersonnelPayDefault,
+                                      agreement: CompensationAgreementV1, accrual: CompensationAccrualV1,
+                                      sites: List<String>, amounts: List<Long>) {
+        val summary = buildString {
+            append("${person.name} · ${accrual.description}\n${accrual.periodStart} – ${accrual.periodEnd}\nMaturato: ${money(accrual.amountCents)}")
+            if (sites.isEmpty()) append("\nCosto non attribuito a un cantiere")
+            else sites.forEachIndexed { index, id ->
+                append("\n${jobs.getByGe360Id(id)?.displayTitle() ?: "Cantiere non disponibile"}: ${money(amounts[index])}")
+            }
+            append("\n\nNon viene registrato alcun pagamento o uscita in Spese. Non sommare questo costo alla stima oraria della stessa prestazione.")
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Conferma costo maturato").setMessage(summary)
+            .setNegativeButton("Annulla", null).setPositiveButton("Registra") { _, _ ->
+                runCatching {
+                    require(daily.getPersonnel(person.ge360Id)?.active == true)
+                    require(PersonnelPayRules.current(ledger.agreements(), person.ge360Id) == profile) { "Paga cambiata: riapri la scheda" }
+                    require(sites.all { jobs.getByGe360Id(it) != null }) { "Cantiere non disponibile" }
+                    val parts = sites.mapIndexed { i, id -> CompensationStore.Allocation(UUID.randomUUID().toString(),
+                        accrual.ge360Id, id, amounts[i], System.currentTimeMillis(), "Ripartizione confermata da scheda personale") }
+                    ledger.saveConfirmedAccrual(agreement, accrual, parts)
+                }.onSuccess { refresh(); toast("Maturato e ripartizione registrati") }
+                    .onFailure { toast(it.message ?: "Maturato non registrato") }
+            }.show()
+    }
+
+    private fun planPerson(person: PersonnelRecord) {
+        val sites = jobs.list().filter { it.ge360Id.isNotBlank() }
+        if (sites.isEmpty()) { toast("Nessun cantiere disponibile"); return }
+        val picker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@CompensationActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Scegli cantiere") + sites.map { it.displayTitle() })
+        }
+        val date = edit("Data AAAA-MM-GG").apply { setText(LocalDate.now().toString()) }
+        val hours = edit("Ore pianificate", true).apply { setText("8") }
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(picker); addView(date); addView(hours) }
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Assegna ${person.name}")
+            .setMessage("Pianifica la presenza; non registra ore effettive né un costo maturato. Puoi assegnare più cantieri in giorni diversi o dividere le ore della giornata.")
+            .setView(form).setNegativeButton("Annulla", null).setPositiveButton("Assegna", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                runCatching {
+                    val site = sites.getOrNull(picker.selectedItemPosition - 1) ?: error("Scegli il cantiere")
+                    require(jobs.getByGe360Id(site.ge360Id) != null && daily.getPersonnel(person.ge360Id)?.active == true)
+                    val day = LocalDate.parse(date.text.toString().trim())
+                    val minutes = BigDecimal(hours.text.toString().trim().replace(',', '.')).multiply(BigDecimal(60))
+                        .setScale(0, RoundingMode.UNNECESSARY).intValueExact()
+                    require(minutes in 15..1440) { "Inserisci da 15 minuti a 24 ore" }
+                    daily.saveAssignment(PersonnelAssignment(personnelId = person.ge360Id, personnelName = person.name,
+                        jobsiteId = site.ge360Id, jobsiteCode = site.code, jobsiteTitle = site.displayTitle(),
+                        workDate = day.toString(), plannedMinutes = minutes, hourlyRate = 0.0,
+                        note = "Pianificazione presenza da scheda personale; costo separato"), requireNew = true)
+                }.onSuccess { dialog.dismiss(); refresh(); toast("Presenza pianificata") }
+                    .onFailure { toast(it.message ?: "Assegnazione non riuscita") }
+            }
+        }
+        dialog.show()
     }
 
     private fun allocateCost(row: CompensationAccrualV1, fixedJob: String?, remaining: Long) {

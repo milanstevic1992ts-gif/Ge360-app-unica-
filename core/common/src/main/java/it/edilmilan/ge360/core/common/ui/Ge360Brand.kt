@@ -132,6 +132,14 @@ data class Ge360Palette(
  */
 object Ge360Brand {
 
+    /** Paper is always light, regardless of the phone's theme. */
+    val PrintPaper: Int get() = Ge360Palette.LIGHT_FALLBACK.surface
+    val PrintText: Int get() = Ge360Palette.LIGHT_FALLBACK.text
+    val PrintHeading: Int get() = Ge360Palette.LIGHT_FALLBACK.forestDark
+    val PrintDraft: Int get() = Ge360Palette.LIGHT_FALLBACK.danger
+    val PrintAccent: Int get() = Ge360Palette.LIGHT_FALLBACK.accent
+    val PrintSecondary: Int get() = Ge360Palette.LIGHT_FALLBACK.textSecondary
+
     @Volatile
     private var palette: Ge360Palette = Ge360Palette.LIGHT_FALLBACK
 

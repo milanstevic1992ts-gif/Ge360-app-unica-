@@ -2,6 +2,7 @@ package it.edilmilan.ge360.giornata
 
 import android.content.ContentValues
 import android.content.Context
+import it.edilmilan.ge360.spese.FinanceStore
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
@@ -183,7 +184,8 @@ class CompensationStore(context: Context) :
         }
 
     /** Both rows are written in one SQLite transaction, never as a half-created compensation. */
-    fun saveConfirmedAccrual(agreement: CompensationAgreementV1, accrual: CompensationAccrualV1) {
+    fun saveConfirmedAccrual(agreement: CompensationAgreementV1, accrual: CompensationAccrualV1,
+                             initialAllocations: List<Allocation> = emptyList()) {
         require(accrual.agreementGe360Id == agreement.ge360Id) {
             "Accordo e maturato non corrispondenti"
         }
@@ -194,15 +196,42 @@ class CompensationStore(context: Context) :
         val db = writableDatabase
         db.beginTransaction()
         try {
-            require(agreements().none { it.ge360Id == agreement.ge360Id }) { "Accordo già registrato" }
-            require(accruals().none { it.ge360Id == accrual.ge360Id }) { "Maturato già registrato" }
+            val existingAgreements = agreements()
+            val existingAccruals = accruals()
+            require(existingAgreements.none { it.ge360Id == agreement.ge360Id }) { "Accordo già registrato" }
+            require(existingAccruals.none { it.ge360Id == accrual.ge360Id }) { "Maturato già registrato" }
+            require(!PersonnelPayRules.isDefault(agreement)) { "Un profilo paga non è un costo maturato" }
+            if (agreement.mode == CompensationMode.WEEKLY) {
+                require(!PersonnelPayRules.weeklyExists(agreement.collaboratorGe360Id, accrual.periodStart,
+                    existingAgreements, existingAccruals)) { "Compenso settimanale già registrato per questa persona" }
+                FinanceStore(appContext).use { finance ->
+                    require(finance.getByGe360Id("weekly-pay:${agreement.collaboratorGe360Id}:${accrual.periodStart}") == null) {
+                        "Pagamento settimanale storico già presente in Spese: non duplicarlo"
+                    }
+                }
+            }
+            require(initialAllocations.distinctBy { it.uuid }.size == initialAllocations.size)
+            val knownIds = allocationHistory().map { it.uuid }.toSet()
+            initialAllocations.forEach {
+                require(it.accrualId == accrual.ge360Id && it.uuid !in knownIds)
+                validateAllocation(it, accrual, agreement)
+            }
+            ExpenseControlPolicy.remainingAllocation(accrual.amountCents, initialAllocations.map { it.cents })
             db.insertOrThrow("agreements", null, agreementValues(agreement))
             db.insertOrThrow("accruals", null, accrualValues(accrual))
+            initialAllocations.forEach { insertAllocation(db, it) }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
     }
+
+    internal fun savePayDefault(expected: PersonnelPayDefault?, next: PersonnelPayDefault) =
+        writableDatabase.atomicWrite {
+            require(PersonnelPayRules.current(agreements(), next.personId) == expected) { "Paga cambiata: riapri la scheda" }
+            require(next.revision > (expected?.revision ?: 0L))
+            writableDatabase.insertOrThrow("agreements", null, agreementValues(next.agreement()))
+        }
 
     fun saveAgreement(agreement: CompensationAgreementV1) {
         writableDatabase.beginTransaction()
@@ -222,8 +251,13 @@ class CompensationStore(context: Context) :
         try {
             val agreement = agreements().singleOrNull { it.ge360Id == accrual.agreementGe360Id }
                 ?: error("Accordo non trovato")
+            require(!PersonnelPayRules.isDefault(agreement)) { "Un profilo paga non è un maturato" }
             require(accruals().none { it.ge360Id == accrual.ge360Id }) { "Maturato già registrato" }
             CompensationLedgerRulesV1.validatePeriod(agreement.mode, accrual)
+            if (agreement.mode == CompensationMode.WEEKLY) require(!PersonnelPayRules.weeklyExists(
+                agreement.collaboratorGe360Id, accrual.periodStart, agreements(), accruals())) {
+                "Compenso settimanale già registrato"
+            }
             writableDatabase.insertOrThrow("accruals", null, accrualValues(accrual))
             writableDatabase.setTransactionSuccessful()
         } finally {
@@ -457,6 +491,7 @@ class CompensationStore(context: Context) :
             ac.forEach { candidate ->
                 val parent = allAgreements[candidate.agreementGe360Id]
                     ?: error("Accordo del maturato mancante")
+                require(!PersonnelPayRules.isDefault(parent)) { "Un profilo paga non può avere maturati" }
                 CompensationLedgerRulesV1.validatePeriod(parent.mode, candidate)
                 val existing = accruals().singleOrNull { it.ge360Id == candidate.ge360Id }
                 if (existing != null) {
