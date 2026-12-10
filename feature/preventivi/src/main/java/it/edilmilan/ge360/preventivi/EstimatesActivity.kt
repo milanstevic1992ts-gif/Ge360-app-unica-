@@ -933,6 +933,7 @@ class EstimatesActivity : AppCompatActivity() {
         // Keep unsaved header edits, but isolate the working copy from cancellation.
         val r = source.copy(items = source.items.map { it.copy() }.toMutableList())
         val metricConfirmations = mutableMapOf<String, String>()
+        val roomSession = QuickRoomSession()
         val root = quickPage()
         val dialog = quickPageDialog(root)
         val heading = r.title.ifBlank { r.jobsiteTitle.ifBlank { "Nuovo preventivo" } }
@@ -953,8 +954,8 @@ class EstimatesActivity : AppCompatActivity() {
         var roomFilter: String? = null
         val activePriceCodes = store.priceList().map { it.code }.toSet()
         val itemAdapter = ItemAdapter(
-            edit = { item -> editQuickItem(item, r, metricConfirmations, done = changed) },
-            actions = { item -> showQuickItemActions(item, r, metricConfirmations, activePriceCodes, changed) }
+            edit = { item -> editQuickItem(item, r, metricConfirmations, roomSession = roomSession, done = changed) },
+            actions = { item -> showQuickItemActions(item, r, metricConfirmations, activePriceCodes, roomSession, changed) }
         )
         val roomButton = quickButton("Tutti gli ambienti", secondary = true) {
             val rooms = EstimateCart.rooms(r.items)
@@ -979,10 +980,10 @@ class EstimatesActivity : AppCompatActivity() {
             clipToPadding = false
             setPadding(0, dp(8), 0, dp(8))
             setOnItemClickListener { _, _, p, _ ->
-                itemAdapter.itemAt(p)?.let { editQuickItem(it, r, metricConfirmations, done = changed) }
+                itemAdapter.itemAt(p)?.let { editQuickItem(it, r, metricConfirmations, roomSession = roomSession, done = changed) }
             }
             setOnItemLongClickListener { _, _, p, _ ->
-                itemAdapter.itemAt(p)?.let { showQuickItemActions(it, r, metricConfirmations, activePriceCodes, changed) }
+                itemAdapter.itemAt(p)?.let { showQuickItemActions(it, r, metricConfirmations, activePriceCodes, roomSession, changed) }
                 true
             }
         }
@@ -1017,21 +1018,21 @@ class EstimatesActivity : AppCompatActivity() {
             addView(total, LinearLayout.LayoutParams(-2, -2))
         })
         controls.addView(quickButton("+ Aggiungi lavorazione") {
-            pickQuickWork(r, metricConfirmations) {
+            pickQuickWork(r, metricConfirmations, roomSession) {
                 roomFilter = null
                 changed()
             }
         },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         controls.addView(quickButton("+ Pacchetto di lavori", secondary = true) {
-            pickWorkPackage(r) { roomFilter = null; changed() }
+            pickWorkPackage(r, roomSession) { roomFilter = null; changed() }
         }, LinearLayout.LayoutParams(-1, -2))
         controls.addView(LinearLayout(this).apply {
             orientation = if (resources.configuration.screenWidthDp >= 360 &&
                 resources.configuration.fontScale <= 1.25f) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             val stacked = orientation == LinearLayout.VERTICAL
             addView(quickButton("Altre opzioni", secondary = true) {
-                val options = mutableListOf("Lavorazione libera", "Configuratori guidati", "Capitolato multiplo",
+                val options = mutableListOf("Lavorazione libera", "Misure rapide ambienti", "Configuratori guidati", "Capitolato multiplo",
                     "Sconto, maggiorazione, arrotondamento")
                 val history = store.metricEvents(r.ge360Id)
                 if (history.isNotEmpty()) options.add("Storico conferme metriche")
@@ -1041,10 +1042,11 @@ class EstimatesActivity : AppCompatActivity() {
                         when (options[index]) {
                             "Lavorazione libera" -> {
                                 val item = EstimateItem(ge360Id = UUID.randomUUID().toString(), name = "")
-                                editQuickItem(item, r, metricConfirmations, isNew = true, priceMissing = true) {
+                                editQuickItem(item, r, metricConfirmations, isNew = true, priceMissing = true, roomSession = roomSession) {
                                     r.items += item; roomFilter = null; changed()
                                 }
                             }
+                            "Misure rapide ambienti" -> showQuickRooms(r, roomSession, emptyList()) { _, _ -> }
                             "Configuratori guidati" -> GuidedWorkConfigurator.openForEstimate(this@EstimatesActivity, r) {
                                 roomFilter = null; changed()
                             }
@@ -1071,6 +1073,90 @@ class EstimatesActivity : AppCompatActivity() {
         root.addView(footer)
         changed()
         showQuickPage(dialog, ::confirmClose)
+    }
+
+    private fun storedQuickRooms(record: EstimateRecord): List<QuickRoomSurface> {
+        if (record.ge360Id.isBlank()) return emptyList()
+        return runCatching {
+            val custom = PreventiviCustomizationStore(this)
+            EstimateRoomStore(this).use { roomStore ->
+                roomStore.list(record.ge360Id).map { QuickRoomSurface.fromStored(it, custom.manualMeasures(it.ge360Id)) }
+            }
+        }.getOrElse { toast("Ambienti salvati non disponibili"); emptyList() }
+    }
+
+    private fun showQuickRooms(record: EstimateRecord, session: QuickRoomSession, bases: List<QuantityBasis>,
+                               onQuantity: (QuickRoomSurface, Double) -> Unit) {
+        val rooms = storedQuickRooms(record) + session.rooms()
+        val labels = rooms.map { "${it.name} · ${it.source}" } + "＋ Misura nuovo ambiente"
+        AlertDialog.Builder(this).setTitle("Ambienti e superfici")
+            .setItems(labels.toTypedArray()) { _, index ->
+                val room = rooms.getOrNull(index)
+                if (room == null) createQuickRoom(record, session, bases, onQuantity)
+                else showRoomSurfaces(room, bases, onQuantity)
+            }.setNegativeButton("Annulla", null).show()
+    }
+
+    private fun createQuickRoom(record: EstimateRecord, session: QuickRoomSession, bases: List<QuantityBasis>,
+                                onQuantity: (QuickRoomSurface, Double) -> Unit) {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+        val name = EditText(this).apply { hint = "Nome ambiente (es. Soggiorno)"; isSingleLine = true }
+        val length = amountField(null, "Lunghezza (m)")
+        val width = amountField(null, "Larghezza (m)")
+        val height = amountField(null, "Altezza (m, facoltativa)")
+        root.addView(name, lp52())
+        listOf("Lunghezza (m)" to length, "Larghezza (m)" to width, "Altezza (m, facoltativa)" to height).forEach { (label, field) ->
+            root.addView(quickText(label, 13)); root.addView(field, lp52())
+        }
+        root.addView(quickText("Misure lorde rettangolari: porte e finestre non sottratte. Disponibili fino alla chiusura del carrello; per conservarle usa il configuratore ambienti.", 13))
+        val dialog = AlertDialog.Builder(this).setTitle("Misura ambiente").setView(ScrollView(this).apply { addView(root) })
+            .setNegativeButton("Annulla", null).setPositiveButton("Calcola", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val n = name.text.toString().trim()
+                val l = QuickEstimateInput.number(length.text.toString())
+                val w = QuickEstimateInput.number(width.text.toString())
+                val rawHeight = height.text.toString().trim()
+                val h = QuickEstimateInput.number(rawHeight)
+                if (n.isBlank() || l == null || w == null || l <= 0 || w <= 0 ||
+                    (rawHeight.isNotBlank() && (h == null || h <= 0))) {
+                    toast("Inserisci nome e dimensioni positive"); return@setOnClickListener
+                }
+                if (storedQuickRooms(record).any { QuickEstimateInput.normalized(it.name) == QuickEstimateInput.normalized(n) }) {
+                    toast("Ambiente già salvato: usa le sue misure"); return@setOnClickListener
+                }
+                val room = QuickRoomSurface.rectangle(n, l, w, h, "Misura rapida in sessione")
+                if (room.floor == null || room.perimeter == null || (h != null && room.walls == null) || !session.add(room)) {
+                    toast("Misure non valide o nome ambiente già utilizzato"); return@setOnClickListener
+                }
+                dialog.dismiss()
+                showRoomSurfaces(room, bases, onQuantity)
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showRoomSurfaces(room: QuickRoomSurface, bases: List<QuantityBasis>,
+                                 onQuantity: (QuickRoomSurface, Double) -> Unit) {
+        val all = if (bases.isEmpty()) QuickRoomMeasures.bases("m²", false) + QuantityBasis.PERIMETER else bases
+        val values = all.mapNotNull { basis -> room.quantity(basis)?.let { basis to it } }
+        val labels = values.map { (basis, value) ->
+            "${QuickRoomMeasures.label(basis)} · ${qty(value)} ${if (basis == QuantityBasis.PERIMETER) "ml" else "m²"}"
+        }
+        val builder = AlertDialog.Builder(this).setTitle(room.name)
+        if (values.isEmpty()) builder.setMessage("Nessuna superficie valida per questa unità. Inserisci manualmente la quantità.")
+        else if (bases.isEmpty()) builder.setMessage(labels.joinToString("\n") + "\n\nSuperfici da verificare prima del preventivo.")
+        else builder.setItems(labels.toTypedArray()) { _, index ->
+            val value = values[index].second
+            AlertDialog.Builder(this).setTitle("Usare questa quantità?")
+                .setMessage("${labels[index]}\nVerifica aperture, detrazioni e superficie effettivamente interessata. Non è un rilievo certificato.")
+                .setNegativeButton("Annulla", null)
+                .setPositiveButton("Usa quantità") { _, _ -> onQuantity(room, value) }.show()
+        }
+        builder.setNegativeButton("Chiudi", null).show()
     }
 
     private fun packagePreferences() = getSharedPreferences("quick_estimate_packages", MODE_PRIVATE)
@@ -1119,7 +1205,7 @@ class EstimatesActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun pickWorkPackage(record: EstimateRecord, done: () -> Unit) {
+    private fun pickWorkPackage(record: EstimateRecord, roomSession: QuickRoomSession, done: () -> Unit) {
         val catalog = SmartPackages.catalog(store.priceList(), StandardWorkCatalog.entries)
         val custom = readCustomPackages()
         val models = SmartPackages.builtIn + custom
@@ -1136,10 +1222,10 @@ class EstimatesActivity : AppCompatActivity() {
                         }.setNegativeButton("Annulla", null)
                         .setPositiveButton("Salva modello") { _, _ ->
                             saveCustomPackage(options.filterIndexed { i, _ -> checked[i] }.map { it.item.priceListCode }) {
-                                pickWorkPackage(record, done)
+                                pickWorkPackage(record, roomSession, done)
                             }
                         }.show()
-                } else openWorkPackage(selected, catalog, record, done)
+                } else openWorkPackage(selected, catalog, record, roomSession, done)
             }
             .setNeutralButton("Gestisci modelli") { _, _ ->
                 if (custom.isEmpty()) toast("Nessun modello personale")
@@ -1156,7 +1242,7 @@ class EstimatesActivity : AppCompatActivity() {
             }.setNegativeButton("Chiudi", null).show()
     }
 
-    private fun openWorkPackage(model: WorkPackage, catalog: Map<String, PackageWork>, record: EstimateRecord, done: () -> Unit) {
+    private fun openWorkPackage(model: WorkPackage, catalog: Map<String, PackageWork>, record: EstimateRecord, roomSession: QuickRoomSession, done: () -> Unit) {
         val root = quickPage()
         val dialog = quickPageDialog(root)
         root.addView(quickHeader(model.name, "Seleziona, quantifica e aggiungi", "Annulla") { dialog.dismiss() })
@@ -1208,9 +1294,23 @@ class EstimatesActivity : AppCompatActivity() {
             val fields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
             val qty = amountField(if (body) 1.0 else null, "Quantità (${item.unit})")
             val price = amountField(work.listPrice, if (body) "Importo a corpo (€)" else "Prezzo per ${item.unit} (€)")
+            var selectedRoom = ""
             if (!body) {
                 fields.addView(quickText("Quantità (${item.unit})", 13))
                 fields.addView(qty, lp52())
+                val bases = QuickRoomMeasures.bases(item.unit, body)
+                if (bases.isNotEmpty()) {
+                    val roomLabel = quickText("Quantità manuale", 13)
+                    fields.addView(quickButton("Da misure ambiente", secondary = true) {
+                        showQuickRooms(record, roomSession, bases) { room, value ->
+                            selectedRoom = room.name
+                            roomLabel.text = "${room.name} · quantità proposta, modificabile"
+                            qty.setText(value.toString().replace('.', ','))
+                            recalc()
+                        }
+                    })
+                    fields.addView(roomLabel)
+                }
             }
             fields.addView(quickText(if (body) "Importo a corpo (€)" else "Prezzo per ${item.unit} (€)", 13))
             fields.addView(price, lp52())
@@ -1225,7 +1325,8 @@ class EstimatesActivity : AppCompatActivity() {
             card.addView(content)
             rows.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
             update += {
-                if (check.isChecked) selected[code] = PackageSelection(work, qty.text.toString(), price.text.toString())
+                if (check.isChecked) selected[code] = PackageSelection(
+                    work.copy(item = item.copy(room = selectedRoom)), qty.text.toString(), price.text.toString())
             }
             check.setOnCheckedChangeListener { _, checked ->
                 fields.visibility = if (checked) View.VISIBLE else View.GONE
@@ -1313,7 +1414,7 @@ class EstimatesActivity : AppCompatActivity() {
 
     private fun showQuickItemActions(item: EstimateItem, record: EstimateRecord,
                                      confirmations: MutableMap<String, String>, activePriceCodes: Set<String>,
-                                     done: () -> Unit) {
+                                     roomSession: QuickRoomSession, done: () -> Unit) {
         val measured = isMeasuredItem(item)
         val ordinary = EstimateCart.canOrganize(item, activePriceCodes, measured)
         val actions = mutableListOf("Quantità e prezzo")
@@ -1335,12 +1436,12 @@ class EstimatesActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this).setTitle(item.name).setItems(actions.toTypedArray()) { _, position ->
             when (actions[position]) {
-                "Quantità e prezzo", "Apri voce collegata" -> editQuickItem(item, record, confirmations, done = done)
+                "Quantità e prezzo", "Apri voce collegata" -> editQuickItem(item, record, confirmations, roomSession = roomSession, done = done)
                 "Dettagli" -> editQuickItem(item, record, confirmations, done = done, openDetails = true)
                 "Duplica lavorazione" -> {
                     val copy = EstimateCart.duplicate(item, activePriceCodes, isMeasuredItem(item))
                     if (copy == null) toast("Voce collegata: usa la gestione originale")
-                    else editQuickItem(copy, record, confirmations, isNew = true, done = {
+                    else editQuickItem(copy, record, confirmations, isNew = true, roomSession = roomSession, done = {
                         record.items.add(copy); done()
                     })
                 }
@@ -1407,7 +1508,7 @@ class EstimatesActivity : AppCompatActivity() {
         item.internalNote.contains(MeasuredEstimateDraftV1.SOURCE_MARKER) ||
             store.metricProvenance(item.ge360Id) != null
 
-    private fun pickQuickWork(r: EstimateRecord, confirmations: MutableMap<String, String>, done: () -> Unit) {
+    private fun pickQuickWork(r: EstimateRecord, confirmations: MutableMap<String, String>, roomSession: QuickRoomSession, done: () -> Unit) {
         val prices = store.priceList()
         val history = SmartPricing(runCatching { store.smartPricingHistory(r.id) }.getOrElse {
             toast("Storico prezzi non disponibile: puoi usare il listino o inserire un prezzo")
@@ -1500,7 +1601,7 @@ class EstimatesActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             addView(quickButton("+ Voce libera", secondary = true) {
                 val item = EstimateItem(ge360Id = UUID.randomUUID().toString(), name = "")
-                editQuickItem(item, r, confirmations, isNew = true, priceMissing = true) {
+                editQuickItem(item, r, confirmations, isNew = true, priceMissing = true, roomSession = roomSession) {
                     r.items += item; added++; finish.text = "Fatto ($added)"; redraw(); done()
                 }
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
@@ -1565,7 +1666,7 @@ class EstimatesActivity : AppCompatActivity() {
             (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
                 .hideSoftInputFromWindow(query.windowToken, 0)
             editQuickItem(item, r, confirmations, isNew = true, priceMissing = choice.price == null,
-                historical = saved ?: history.latest(item)) {
+                historical = saved ?: history.latest(item), roomSession = roomSession) {
                 r.items += item
                 recent = (listOf(choice.code) + recent).filter { it.isNotBlank() }.distinct().take(20)
                 preferences.edit().putString("recent_codes", recent.joinToString("|")).apply()
@@ -1588,7 +1689,7 @@ class EstimatesActivity : AppCompatActivity() {
     private fun editQuickItem(
         item: EstimateItem, record: EstimateRecord, confirmations: MutableMap<String, String>,
         isNew: Boolean = false, priceMissing: Boolean = false, openDetails: Boolean = false,
-        historical: SavedWorkPrice? = null, done: () -> Unit
+        historical: SavedWorkPrice? = null, roomSession: QuickRoomSession? = null, done: () -> Unit
     ) {
         if (isMeasuredItem(item)) {
             editItem(item, confirmations, done = done)
@@ -1674,6 +1775,28 @@ class EstimatesActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             addView(priceLabel); addView(price, lp52())
         }
+        // Never attach provisional quantities to source-owned rows.
+        val usableRoomSession = roomSession?.takeIf {
+            EstimateCart.canOrganize(item, store.priceList().map { it.code }.toSet(), false) ||
+                (item.priceListCode.startsWith("CAP-") && EstimateCart.isStandaloneTechnical(item))
+        }
+        var pendingRoom = item.room
+        var appliedRoomUnit: String? = null
+        val roomLabel = quickText("", 13)
+        val roomMeasureButton = quickButton("Da misure ambiente", secondary = true) {
+            val selected = units.getOrElse(unit.selectedItemPosition) { item.unit }
+            val bases = QuickRoomMeasures.bases(selected, selected in listOf("corpo", "forfait") ||
+                (selected == item.unit && SmartPricing.body(item)))
+            if (usableRoomSession != null && bases.isNotEmpty()) showQuickRooms(record, usableRoomSession, bases) { room, value ->
+                pendingRoom = room.name
+                appliedRoomUnit = selected
+                quantity.setText(value.toString().replace('.', ','))
+            }
+        }
+        if (usableRoomSession != null) {
+            root.addView(roomMeasureButton, LinearLayout.LayoutParams(-1, -2))
+            root.addView(roomLabel)
+        }
         val wide = resources.configuration.screenWidthDp >= 360 && resources.configuration.fontScale <= 1.25f
         root.addView(LinearLayout(this).apply {
             orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
@@ -1698,13 +1821,21 @@ class EstimatesActivity : AppCompatActivity() {
                 (selected == item.unit && item.priceMode == "body")
             val q = if (body) item.quantity else QuickEstimateInput.number(quantity.text.toString()) ?: return null
             val value = QuickEstimateInput.number(price.text.toString()) ?: return null
-            return item.copy(name = name.text.toString().trim(), unit = selected, quantity = q, unitPrice = value,
+            return item.copy(name = name.text.toString().trim(), unit = selected, quantity = q, unitPrice = value, room = pendingRoom,
                 priceMode = if (selected == item.unit) item.priceMode else if (body) "body" else "unit")
         }
         fun redraw() {
             val selected = units.getOrElse(unit.selectedItemPosition) { item.unit }
             val body = selected in listOf("corpo", "forfait") || (selected == item.unit && item.priceMode == "body")
             quantityBox.visibility = if (body) View.GONE else View.VISIBLE
+            roomMeasureButton.visibility = if (usableRoomSession != null && QuickRoomMeasures.bases(selected, body).isNotEmpty()) View.VISIBLE else View.GONE
+            roomLabel.text = pendingRoom.takeIf { it.isNotBlank() }?.let { "Ambiente: $it" } ?: ""
+            roomLabel.visibility = if (usableRoomSession != null && pendingRoom.isNotBlank()) View.VISIBLE else View.GONE
+            if (appliedRoomUnit != null && appliedRoomUnit != selected) {
+                appliedRoomUnit = null
+                quantity.setText("")
+                return
+            }
             if (historical != null) {
                 val current = item.copy(name = name.text.toString().trim(), unit = selected,
                     priceMode = if (selected == item.unit) item.priceMode else if (body) "body" else "unit")
@@ -1739,7 +1870,7 @@ class EstimatesActivity : AppCompatActivity() {
             .setNeutralButton("Dettagli", null).setNegativeButton("Annulla", null).create()
         fun applyCandidate(value: EstimateItem) {
             item.name = value.name; item.unit = value.unit; item.quantity = value.quantity
-            item.unitPrice = value.unitPrice; item.priceMode = value.priceMode
+            item.unitPrice = value.unitPrice; item.priceMode = value.priceMode; item.room = value.room
         }
         dialog.setOnShowListener {
             dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)

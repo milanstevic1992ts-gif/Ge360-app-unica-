@@ -77,7 +77,7 @@ internal object SmartPackages {
             }
             added += template.copy(id = 0, estimateId = 0, ge360Id = UUID.randomUUID().toString(),
                 quantity = quantity, unitPrice = price, total = 0.0, included = true, optional = false,
-                room = "", internalNote = "")
+                room = template.room.trim(), internalNote = "")
         }
         return added
     }
