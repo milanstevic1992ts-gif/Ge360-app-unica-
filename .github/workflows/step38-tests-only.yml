@@ -5,10 +5,12 @@ on:
     branches:
       - 'audit/step-38-estimate-ux-final'
       - 'feat/step-39-personnel-payroll'
+      - 'feat/step-40-smart-workforce'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'
       - 'audit/step-38-estimate-ux-final'
+      - 'feat/step-39-personnel-payroll'
 
 permissions:
   contents: read
