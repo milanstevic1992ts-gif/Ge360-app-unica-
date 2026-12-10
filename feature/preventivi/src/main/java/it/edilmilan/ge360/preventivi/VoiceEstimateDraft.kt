@@ -13,9 +13,10 @@ internal object VoiceEstimateDraft {
     const val MAX_TEXT = 3000
     const val MAX_FRAGMENTS = 30
     private val numberPattern = """[0-9]+(?:[.,][0-9]+)*"""
-    private val unitPattern = """metri?\s+quadrat[oi]|metr[oi]\s+quadr[oi]|mq|m²|m2|metri?\s+linear[ei]|ml|pezzi|pezzo|cad\.?|ore|ora|giornat[ae]"""
+    private val unitPattern = """metr[oi]\s+quadrat[oi]|metr[oi]\s+quadr[oi]|mq|m²|m2|metr[oi]\s+linear[ei]|ml|pezzi|pezzo|cad\.?|ore|ora|giornat[ae]"""
     private val quantityRegex = Regex("""(?<![\d.,-])($numberPattern)\s*($unitPattern)(?![\p{L}\d])""")
-    private val moneyRegex = Regex("""(?<![\d.,-])($numberPattern)\s*(?:€|euro\b)(?:\s*(?:/|al(?:la)?\s+|per\s+)(metri?\s+quadrat[oi]|metr[oi]\s+quadr[oi]|mq|m²|m2|metri?\s+linear[ei]|ml|pezzo|cad\.?|ora|giornata))?""")
+    private val rateSuffix = Regex("""^\s*(?:/|al(?:la)?\b|per\b)""")
+    private val moneyRegex = Regex("""(?<![\d.,-])($numberPattern)\s*(?:€|euro\b)(?:\s*(?:/|al(?:la)?\s+|per\s+)(metr[oi]\s+quadrat[oi]|metr[oi]\s+quadr[oi]|mq|m²|m2|metr[oi]\s+linear[ei]|ml|pezzo|cad\.?|ora|giornata))?""")
     private val split = Regex("""[;\n]+|,(?!\d)|\.(?=\s|$)|\s+(?:e|poi)\s+(?=(?:devo\s+)?(?:stuccar\w*|rasar\w*|pitturar\w*|tinteggiar\w*|posar\w*|montar\w*|rifar\w*|ristrutturar\w*|demolir\w*|rimuover\w*|impermeabilizzar\w*|realizzar\w*|chiuder\w*|smaltir\w*|fare)\b)""", RegexOption.IGNORE_CASE)
 
     private val aliases = mapOf(
@@ -58,6 +59,10 @@ internal object VoiceEstimateDraft {
         if (raw.contains('.') && raw.substringAfter('.').length == 3) return null
         return QuickEstimateInput.number(raw)
     }
+    private fun negativePrefix(text: String, match: MatchResult): Boolean {
+        val before = text.substring(0, match.range.first).trimEnd()
+        return before.endsWith("-") || before.endsWith("−") || Regex("""\bmeno$""").containsMatchIn(before)
+    }
     private fun phrase(haystack: String, needle: String): Boolean {
         if (needle.isBlank()) return false
         return Regex("""(?<![\p{L}\d])${Regex.escape(needle)}(?![\p{L}\d])""").containsMatchIn(haystack)
@@ -90,12 +95,15 @@ internal object VoiceEstimateDraft {
             val q = quantities.singleOrNull()?.let { match ->
                 val value = number(match.groupValues[1])
                 val u = unit(match.groupValues[2])
-                if (value != null && value > 0 && u != null) VoiceNumber(value, u) else null
+                if (value != null && value > 0 && u != null && !negativePrefix(normalized, match)) VoiceNumber(value, u) else null
             }
             val p = money.singleOrNull()?.let { match ->
                 val value = number(match.groupValues[1])
                 val rate = match.groupValues[2]
-                if (value != null && (rate.isBlank() || unit(rate) != null)) VoiceMoney(value, unit(rate)) else null
+                val suffix = normalized.substring(match.range.last + 1)
+                val unknownRate = rate.isBlank() && rateSuffix.containsMatchIn(suffix)
+                if (value != null && !negativePrefix(normalized, match) && !unknownRate &&
+                    (rate.isBlank() || unit(rate) != null)) VoiceMoney(value, unit(rate)) else null
             }
             VoiceFragment(original, hits, q, p)
         }

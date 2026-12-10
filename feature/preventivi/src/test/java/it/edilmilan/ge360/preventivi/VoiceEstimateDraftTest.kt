@@ -36,6 +36,9 @@ class VoiceEstimateDraftTest {
         val multiple = VoiceEstimateDraft.parse("posare 10 m² e 20 m² di piastrelle a 40 euro al metro quadrato", catalog).single()
         assertNull(multiple.quantity)
         assertNull(VoiceEstimateDraft.parse("bagno completo a 3.200 euro", catalog).single().money)
+        assertNull(VoiceEstimateDraft.parse("bagno completo a 40 euro al metro", catalog).single().money)
+        assertNull(VoiceEstimateDraft.parse("bagno completo a meno 40 euro", catalog).single().money)
+        assertNull(VoiceEstimateDraft.parse("posare - 40 m² di piastrelle", catalog).single().quantity)
     }
 
     @Test fun bathroomTotalRequiresChoiceNotAnInventedVariant() {

@@ -1104,8 +1104,7 @@ class EstimatesActivity : AppCompatActivity() {
             minLines = 5
             gravity = Gravity.TOP
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            filters = arrayOf(android.text.InputFilter.LengthFilter(VoiceEstimateDraft.MAX_TEXT))
-        }
+         }
         lateinit var dialog: AlertDialog
         content.addView(quickButton("Avvia dettatura", secondary = true) {
             if (voiceResult != null) return@quickButton
@@ -1194,13 +1193,18 @@ class EstimatesActivity : AppCompatActivity() {
             val current = quickText("", 13)
             status += current
             body.addView(current)
-            body.addView(quickButton("Configura e conferma", secondary = true) {
-                chooseVoiceWork(fragment, catalog) { work ->
-                    configureVoiceWork(fragment, work) { item ->
-                        configured[index] = item
-                        redraw()
-                    }
+            fun configure(work: VoiceWork?) {
+                configureVoiceWork(fragment, work) { item ->
+                    configured[index] = item
+                    redraw()
                 }
+            }
+            if (candidates.size == 1) {
+                body.addView(quickButton("Verifica quantità e prezzo") { configure(candidates.single()) },
+                    LinearLayout.LayoutParams(-1, -2))
+            }
+            body.addView(quickButton(if (candidates.size == 1) "Cambia lavorazione" else "Configura e conferma", secondary = true) {
+                chooseVoiceWork(fragment, catalog, ::configure)
             }, LinearLayout.LayoutParams(-1, -2))
             body.addView(quickButton("Escludi questa frase", secondary = true) {
                 configured.remove(index)
@@ -1283,17 +1287,24 @@ class EstimatesActivity : AppCompatActivity() {
             quantity.setText(VoiceEstimateDraft.proposedQuantity(fragment, u, lump)?.toString()?.replace('.', ',').orEmpty())
             price.setText(VoiceEstimateDraft.proposedPrice(fragment, u, lump)?.toString()?.replace('.', ',').orEmpty())
         }
+        var lastUnit = selected()
         if (work == null) {
             val initial = fragment.quantity?.unit
             if (initial != null && initial in units) unit.setSelection(units.indexOf(initial))
-            unit.onItemSelectedListener = Selected { suggest() }
-        }
+            lastUnit = selected()
+            unit.onItemSelectedListener = Selected {
+                if (selected() != lastUnit) {
+                    lastUnit = selected()
+                    suggest()
+                }
+            }
+        } else unit.setSelection(0)
         work?.listPrice?.let { value ->
             content.addView(quickButton("Usa prezzo listino: ${euro(value)}", secondary = true) {
                 price.setText(value.toString().replace('.', ','))
             })
         }
-        content.addView(quickText("Verifica quantità, unità e prezzo. Un prezzo senza unità non viene interpretato come tariffa per m²/ml. Se manca un dato, inseriscilo tu; zero è consentito solo se lo digiti esplicitamente.", 12))
+        content.addView(quickText("Verifica quantità, unità e prezzo. Un prezzo senza unità non viene interpretato come tariffa per m²/ml. Se manca un dato, inseriscilo tu. Zero richiede conferma esplicita.", 12))
         suggest()
         val dialog = AlertDialog.Builder(this).setTitle("Conferma lavorazione")
             .setView(ScrollView(this).apply { addView(content) }).setNegativeButton("Annulla", null)
