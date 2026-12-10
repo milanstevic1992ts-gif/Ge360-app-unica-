@@ -1,6 +1,7 @@
 package it.edilmilan.ge360.scanner
 
 import java.text.Normalizer
+import it.edilmilan.ge360.core.common.economy.EconomicEngine
 
 data class ParsedDocument(
     val type: String = "ALTRO",
@@ -62,7 +63,8 @@ object DocumentParser {
         }
 
         // Sul FIR numeri come peso, EER, albo e targa non devono mai essere interpretati come importi.
-        val total = if (type in setOf("FIR", "DDT")) null else {
+        val invoice = if (type == "FATTURA") InvoiceIntelligence.extract(clean) else null
+        val total = if (type == "FATTURA") invoice?.total?.let { runCatching { EconomicEngine.euroDouble(it) }.getOrNull() } else if (type in setOf("FIR", "DDT")) null else {
             documentTotalRx.findAll(clean).mapNotNull { it.groupValues.getOrNull(1)?.toMoney() }.lastOrNull()
                 ?: totalRx.findAll(clean).mapNotNull { it.groupValues.getOrNull(1)?.toMoney() }.lastOrNull()
                 ?: if (type == "SCONTRINO" || type == "RICEVUTA") {
@@ -70,15 +72,16 @@ object DocumentParser {
                 } else null
         }
 
-        val taxable = if (type in setOf("FIR", "DDT")) null else labeledMoney(
+        val taxable = if (type == "FATTURA") invoice?.taxable?.let { runCatching { EconomicEngine.euroDouble(it) }.getOrNull() } else if (type in setOf("FIR", "DDT")) null else labeledMoney(
             clean,
             "tot\\.?\\s*imponibile|totale\\s+imponibile|imponibile"
         )
-        val vat = if (type in setOf("FIR", "DDT")) null else labeledMoney(
+        val vat = if (type == "FATTURA") invoice?.vat?.let { runCatching { EconomicEngine.euroDouble(it) }.getOrNull() } else if (type in setOf("FIR", "DDT")) null else labeledMoney(
             clean,
             "tot\\.?\\s*(?:imposta|iva)|totale\\s+(?:imposta|iva)|imposta|iva"
         )
         val correctedTotal = when {
+            type == "FATTURA" -> total
             total != null -> total
             taxable != null && vat != null -> roundMoney(taxable + vat)
             else -> null

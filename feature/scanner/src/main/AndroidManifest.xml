@@ -9,6 +9,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <activity android:name=".InvoiceReviewActivity" android:exported="false" />
         <activity
             android:name=".FirActivity"
             android:exported="false" />

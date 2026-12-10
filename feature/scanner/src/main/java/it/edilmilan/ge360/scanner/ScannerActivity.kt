@@ -49,6 +49,7 @@ import it.edilmilan.ge360.core.common.JobsiteContextPolicy
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
 import it.edilmilan.ge360.core.common.ui.applyGe360Input
 import it.edilmilan.ge360.core.common.economy.EconomicEngine
+import it.edilmilan.ge360.spese.InvoicePaymentLink
 import it.edilmilan.ge360.spese.FinanceRecord
 import it.edilmilan.ge360.spese.FinanceScope
 import it.edilmilan.ge360.spese.FinanceStore
@@ -464,10 +465,12 @@ class ScannerActivity : AppCompatActivity() {
                 staleExpenseLink -> "Ricrea la voce Uscita mancante in Spese"
                 else -> "Crea anche una voce Uscita in Spese"
             }
-            isChecked = linkedExpense != null
+            isChecked = linkedExpense != null && record.type != "FATTURA"
             setPadding(0, dp(10), 0, dp(4))
         }
         content.addView(createExpense)
+        if (record.type == "FATTURA") content.addView(geSignatureText(
+            "La fattura non è un pagamento. Verifica e collega i pagamenti effettivi dalla scheda fattura.", GeType.BODY_SM))
         if (record.type == "FIR") content.addView(TextView(this).apply {
             text = "♻ Per EER, quantità, trasportatore, destinatario e stato usa il modulo FIR / Smaltimento ruderi. Qui resta archiviato il PDF/scansione."
             textSize = 12f
@@ -507,6 +510,11 @@ class ScannerActivity : AppCompatActivity() {
                 }
                 val chosenType = typeSpinner.selectedItem.toString()
                 val typeChanged = chosenType != source.type
+                if (createExpense.isChecked && (chosenType == "FATTURA" || source.type == "FATTURA" ||
+                    reviewClassification?.type == "FATTURA")) {
+                    Toast.makeText(this, "Fattura: collega i pagamenti dalla scheda dedicata, senza creare uscite qui", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
                 if (reviewClassification != null && (draft != null || source.type == "ALTRO" || typeChanged) &&
                     !DocumentClassificationEngine.canArchiveType(reviewClassification, chosenType)) {
                     Toast.makeText(this, "Fascicolo misto: conserva come ALTRO oppure scansiona separatamente", Toast.LENGTH_LONG).show()
@@ -568,7 +576,18 @@ class ScannerActivity : AppCompatActivity() {
                     applyJobsite(record, chosen)
                 }
                 // Position 1 with missingJob preserves the original UUID/code/title.
-                if (staleExpenseLink && !createExpense.isChecked) {
+                if (source.type == "FATTURA") {
+                    val markers = financeStore.search(source.ge360Id, FinanceStore.FILTER_ALL).filter {
+                        InvoicePaymentLink.refs(it.note).any { ref -> ref.documentId == source.ge360Id }
+                    }
+                    if (markers.isNotEmpty() && (record.type != source.type || record.supplier != source.supplier ||
+                        record.documentNumber != source.documentNumber || record.documentDate != source.documentDate ||
+                        record.totalAmount != source.totalAmount || record.jobsiteId != source.jobsiteId)) {
+                        Toast.makeText(this, "Scollega prima i pagamenti dalla scheda fattura", Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
+                }
+                if (staleExpenseLink && !createExpense.isChecked && source.type != "FATTURA" && chosenType != "FATTURA") {
                     record.expenseGe360Id = ""
                     record.status = ScannerDocument.STATUS_REVIEWED
                 }
@@ -608,6 +627,10 @@ class ScannerActivity : AppCompatActivity() {
                 loadDocuments()
                 Toast.makeText(this, if (createExpense.isChecked) "Documento e spesa salvati" else "Documento salvato", Toast.LENGTH_SHORT).show()
                 if (record.type == "FIR") offerFirReview(record)
+                else if (record.type == "FATTURA") MaterialAlertDialogBuilder(this).setTitle("Fattura archiviata")
+                    .setMessage("Verifica importi e pagamenti effettivi. Nessuna uscita creata dalla scansione.")
+                    .setNegativeButton("Più tardi", null)
+                    .setPositiveButton("Verifica fattura") { _, _ -> openInvoiceReview(record) }.show()
                 else if (record.type == "DDT") MaterialAlertDialogBuilder(this).setTitle("DDT archiviato")
                     .setMessage("Verifica le righe dei materiali prima di un eventuale carico.")
                     .setNegativeButton("Più tardi", null)
@@ -673,6 +696,7 @@ class ScannerActivity : AppCompatActivity() {
 
         if (record.type == "FIR") body.addView(gePrimaryButton("Verifica dati e pesi FIR") { openFirReview(record) })
         if (record.type == "DDT") body.addView(gePrimaryButton("Verifica materiali DDT") { openDdtReview(record) })
+        if (record.type == "FATTURA") body.addView(gePrimaryButton("Importi e pagamenti fattura") { openInvoiceReview(record) })
         body.addView(MaterialButton(this).apply {
             text = "Apri PDF"
             setOnClickListener { openPdf(record) }
@@ -701,6 +725,12 @@ class ScannerActivity : AppCompatActivity() {
     }
 
     private fun confirmDelete(record: ScannerDocument) {
+        if (record.type == "FATTURA" && financeStore.search(record.ge360Id, FinanceStore.FILTER_ALL).any {
+                InvoicePaymentLink.refs(it.note).any { ref -> ref.documentId == record.ge360Id }
+            }) {
+            Toast.makeText(this, "Scollega prima i pagamenti dalla scheda fattura", Toast.LENGTH_LONG).show()
+            return
+        }
         AlertDialog.Builder(this)
             .setTitle("Elimina documento")
             .setMessage("Eliminare il documento e il PDF locale? L'eventuale movimento Spese collegato non verrà cancellato automaticamente.")
@@ -744,6 +774,10 @@ class ScannerActivity : AppCompatActivity() {
         val uuid = intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty()
         val localId = intent.getLongExtra(Ge360Contracts.EXTRA_JOBSITE_LOCAL_ID, 0L)
         return JobsiteContextPolicy.resolve(uuid, localId, jobsiteStore::getByGe360Id, jobsiteStore::get)
+    }
+
+    private fun openInvoiceReview(record: ScannerDocument) {
+        startActivity(Intent(this, InvoiceReviewActivity::class.java).putExtra(InvoiceReviewActivity.EXTRA_DOCUMENT_ID, record.ge360Id))
     }
 
     private fun openDdtReview(record: ScannerDocument) {

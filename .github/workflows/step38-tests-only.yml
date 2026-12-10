@@ -20,6 +20,7 @@ on:
       - 'feat/step-52-document-classification-engine'
       - 'feat/step-53-fir-intelligence'
       - 'feat/step-54-ddt-intelligence'
+      - 'feat/step-55-invoice-intelligence'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'
@@ -39,6 +40,7 @@ on:
       - 'feat/step-51-universal-scanner-engine'
       - 'feat/step-52-document-classification-engine'
       - 'feat/step-53-fir-intelligence'
+      - 'feat/step-54-ddt-intelligence'
 
 permissions:
   contents: read
