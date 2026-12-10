@@ -251,7 +251,10 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         }
     }
 
-    fun save(record: FinanceRecord, duplicateReason: String? = null): Long = writableDatabase.atomicWrite {
+    fun save(record: FinanceRecord, duplicateReason: String? = null): Long =
+        saveInternal(record, duplicateReason, false)
+
+    private fun saveInternal(record: FinanceRecord, duplicateReason: String?, invoiceLinkChange: Boolean): Long = writableDatabase.atomicWrite {
         val db = writableDatabase
         val previous = if (record.id > 0) get(record.id) ?: error("Movimento non più presente") else null
         require(previous == null || (previous.ge360Id == record.ge360Id && previous.updatedAt == record.updatedAt)) {
@@ -268,6 +271,16 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         if (previous != null) {
             require(!ExpenseControlPolicy.generatedCompensation(previous.ge360Id) && !guarded(previous.ge360Id)) {
                 "Movimento generato da Compensi: rettifica dal registro dedicato"
+            }
+        }
+        if (!invoiceLinkChange && (InvoicePaymentLink.hasMarker(record.note) ||
+                previous?.let { InvoicePaymentLink.hasMarker(it.note) } == true)) {
+            require(previous != null && InvoicePaymentLink.refs(previous.note).isNotEmpty() &&
+                InvoicePaymentLink.refs(previous.note) == InvoicePaymentLink.refs(record.note) &&
+                record.note.split("[GE360-INVOICE:").size == previous.note.split("[GE360-INVOICE:").size &&
+                previous.type == record.type && previous.scope == record.scope &&
+                previous.amount == record.amount && previous.date == record.date && previous.jobsiteId == record.jobsiteId) {
+                "Pagamento fattura collegato: scollega dalla scheda fattura prima di modificare"
             }
         }
         val changedKey = previous == null || key(previous) != key(record)
@@ -300,6 +313,34 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         record.fireflyId = persisted.fireflyId; record.fireflySyncedAt = persisted.fireflySyncedAt
         id
     }
+
+    /** Attach a confirmed existing expense, never insert a new one. */
+    fun linkInvoicePayment(recordId: String, ref: InvoicePaymentLink.Ref, totalCents: Long,
+                           site: String, expectedUpdatedAt: Long) = writableDatabase.atomicWrite {
+        val current = getByGe360Id(recordId) ?: error("Pagamento non disponibile")
+        require(current.updatedAt == expectedUpdatedAt && InvoicePaymentLink.eligible(current, site)) {
+            "Pagamento cambiato o non valido"
+        }
+        require(!InvoicePaymentLink.hasMarker(current.note) && !guarded(current.ge360Id)) {
+            "Movimento già collegato o protetto"
+        }
+        val existing = InvoicePaymentLink.linked(search("[GE360-INVOICE:", FILTER_ALL), ref)
+        val balance = InvoicePaymentLink.balance(totalCents, existing, ref, site)
+        require(EconomicEngine.cents(current.amount) <= balance.remaining) { "Pagamento superiore al residuo" }
+        current.note = listOf(current.note.trimEnd(), ref.marker()).filter { it.isNotBlank() }.joinToString("\n")
+        saveInternal(current, null, true)
+    }
+
+    /** Unlink changes only reference metadata; the payment stays in Spese. */
+    fun unlinkInvoicePayment(recordId: String, ref: InvoicePaymentLink.Ref, expectedUpdatedAt: Long) =
+        writableDatabase.atomicWrite {
+            val current = getByGe360Id(recordId) ?: error("Pagamento non disponibile")
+            require(current.updatedAt == expectedUpdatedAt && InvoicePaymentLink.refs(current.note) == listOf(ref)) {
+                "Collegamento cambiato: riapri la fattura"
+            }
+            current.note = current.note.lines().filterNot { it == ref.marker() }.joinToString("\n").trimEnd()
+            saveInternal(current, null, true)
+        }
 
     fun delete(id: Long) = writableDatabase.atomicWrite {
         val current = get(id) ?: return@atomicWrite
