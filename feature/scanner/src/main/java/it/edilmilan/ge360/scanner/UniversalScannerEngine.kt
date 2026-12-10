@@ -1,7 +1,7 @@
 package it.edilmilan.ge360.scanner
 
 import android.graphics.Bitmap
-import android.graphics.Color
+import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import com.google.android.gms.tasks.Tasks
@@ -34,7 +34,7 @@ internal object UniversalScannerEngine {
                                 pdf.openPage(index).use { page ->
                                     val (w, h) = ScanQualityPolicy.renderSize(page.width, page.height)
                                     bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                                    bitmap!!.eraseColor(Color.WHITE)
+                                    bitmap!!.eraseColor(Ge360Brand.PrintPaper)
                                     page.render(bitmap!!, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                 }
                                 val image = bitmap!!
