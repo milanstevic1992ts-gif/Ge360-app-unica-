@@ -11,7 +11,7 @@
   in values-night/themes.xml.
 -->
 <resources>
-    <style name="Theme.GE360" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+    <style name="Theme.GE360.Base" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <!-- EDIL MILAN STEVIC: arancione cantiere + verde scuro del marchio -->
         <item name="colorPrimary">@color/ge360_primary_dark</item>
         <item name="colorPrimaryVariant">@color/ge360_primary_dark</item>
@@ -23,10 +23,11 @@
         <item name="colorOnSurface">@color/ge360_text</item>
         <item name="colorOnBackground">@color/ge360_text</item>
         <item name="colorError">@color/ge360_danger</item>
-        <item name="android:colorAccent">@color/ge360_primary</item>
+        <item name="android:colorAccent">@color/ge360_accent</item>
+        <item name="colorControlActivated">@color/ge360_accent</item>
+        <item name="colorControlNormal">@color/ge360_text_secondary</item>
 
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowBackground">@color/ge360_background</item>
         <item name="android:colorBackground">@color/ge360_background</item>
         <item name="android:textColorPrimary">@color/ge360_text</item>
@@ -39,6 +40,12 @@
         <item name="materialButtonStyle">@style/Widget.GE360.Button</item>
         <item name="materialCardViewStyle">@style/Widget.GE360.Card</item>
         <item name="materialAlertDialogTheme">@style/ThemeOverlay.GE360.Dialog</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.GE360.LegacyDialog</item>
+    </style>
+
+    <style name="Theme.GE360" parent="Theme.GE360.Base">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 
     <style name="Widget.GE360.Button" parent="Widget.MaterialComponents.Button">
@@ -47,6 +54,9 @@
         <item name="android:textAllCaps">false</item>
         <item name="android:textStyle">bold</item>
         <item name="android:letterSpacing">0.01</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
     </style>
 
     <style name="Widget.GE360.Card" parent="Widget.MaterialComponents.CardView">
@@ -65,5 +75,11 @@
         <item name="android:textColorPrimary">@color/ge360_text</item>
         <item name="android:textColorSecondary">@color/ge360_text_secondary</item>
         <item name="colorPrimary">@color/ge360_accent</item>
+    </style>
+    <style name="ThemeOverlay.GE360.LegacyDialog" parent="ThemeOverlay.AppCompat.Dialog.Alert">
+        <item name="android:windowBackground">@color/ge360_surface</item>
+        <item name="android:textColorPrimary">@color/ge360_text</item>
+        <item name="android:textColorSecondary">@color/ge360_text_secondary</item>
+        <item name="colorAccent">@color/ge360_accent</item>
     </style>
 </resources>

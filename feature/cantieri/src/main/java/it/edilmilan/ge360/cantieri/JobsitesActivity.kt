@@ -1,6 +1,9 @@
 package it.edilmilan.ge360.cantieri
 
 import androidx.appcompat.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import it.edilmilan.ge360.core.common.ui.applyGe360Input
+import it.edilmilan.ge360.core.common.ui.geChoiceButton
 import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
@@ -99,13 +102,11 @@ class JobsitesActivity : AppCompatActivity() {
             })
         }
         root.addView(searchInput)
-        statusButton = geSecondaryButton("Stato: ${if (activeStatus == "Tutti") "Non archiviati" else activeStatus} ▾") {
-            val states = listOf("Tutti") + JobsiteStore.STATUSES
-            AlertDialog.Builder(this).setTitle("Filtra cantieri")
-                .setSingleChoiceItems(states.map { if (it == "Tutti") "Tutti non archiviati" else it }.toTypedArray(),
-                    states.indexOf(activeStatus)) { dialog, index ->
-                    dialog.dismiss(); activeStatus = states[index]; renderRows()
-                }.setNegativeButton("Chiudi",null).show()
+        statusButton = geChoiceButton("Stato: ${if (activeStatus == "Tutti") "Non archiviati" else activeStatus} ▾",
+            "Filtra cantieri", options = { listOf("Tutti non archiviati") + JobsiteStore.STATUSES },
+            selectedIndex = { (listOf("Tutti") + JobsiteStore.STATUSES).indexOf(activeStatus) }) { index ->
+            activeStatus = (listOf("Tutti") + JobsiteStore.STATUSES)[index]
+            renderRows()
         }
         root.addView(statusButton, LinearLayout.LayoutParams(-1,-2))
         countLabel = geSignatureText("Caricamento cantieri…", GeType.BODY_SM)
@@ -139,7 +140,7 @@ class JobsitesActivity : AppCompatActivity() {
             list.emptyView = empty
         }, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(gePrimaryButton("+ Nuovo cantiere") { editJobsite(null) },
-            LinearLayout.LayoutParams(-1, dp(GeTouch.COMFORTABLE)))
+            LinearLayout.LayoutParams(-1, -2))
         return root
     }
 
@@ -191,7 +192,7 @@ class JobsitesActivity : AppCompatActivity() {
             return
         }
         val archived = current.status == JobsiteStore.STATUS_ARCHIVED
-        AlertDialog.Builder(this).setTitle(current.displayTitle())
+        MaterialAlertDialogBuilder(this).setTitle(current.displayTitle())
             .setItems(arrayOf("Scheda e modifica", "Cambia stato", if (archived) "Riapri cantiere" else "Fine cantiere / archivia")) { _, index ->
                 when (index) {
                     0 -> showDetail(current)
@@ -202,7 +203,7 @@ class JobsitesActivity : AppCompatActivity() {
     }
 
     private fun closeJobsite(jobsite: JobsiteRecord) {
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("Fine cantiere · ${jobsite.code}")
             .setMessage(
                 "Confermi la chiusura di ${jobsite.displayTitle()}?\n\n" +
@@ -223,7 +224,7 @@ class JobsitesActivity : AppCompatActivity() {
     }
 
     private fun reopenJobsite(jobsite: JobsiteRecord) {
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("Riapri cantiere")
             .setMessage("Riportare ${jobsite.displayTitle()} nell’operativo come In corso?")
             .setPositiveButton("RIAPRI") { _, _ ->
@@ -258,7 +259,7 @@ class JobsitesActivity : AppCompatActivity() {
             append("Fine prevista: ").append(current.targetEndDate.ifBlank { "—" })
             if (current.notes.isNotBlank()) append("\n\n").append(current.notes)
         }
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle(current.displayTitle())
             .setMessage(text)
             .setPositiveButton("Modifica") { _, _ -> editJobsite(current) }
@@ -269,7 +270,7 @@ class JobsitesActivity : AppCompatActivity() {
 
     private fun chooseStatus(jobsite: JobsiteRecord) {
         val values = JobsiteStore.STATUSES.toTypedArray()
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("Stato · ${jobsite.code}")
             .setItems(values) { _, which ->
                 store.setStatus(jobsite.id, values[which])
@@ -347,7 +348,7 @@ class JobsitesActivity : AppCompatActivity() {
         content.addView(advanced)
 
         val scroll = ScrollView(this).apply { addView(content) }
-        val dialog = AlertDialog.Builder(this)
+        val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(if (existing == null) "Nuovo cantiere" else "Modifica ${existing.code}")
             .setView(scroll)
             .setPositiveButton("Salva", null)
@@ -386,7 +387,7 @@ class JobsitesActivity : AppCompatActivity() {
             }
             if (existing != null) {
                 dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                    AlertDialog.Builder(this)
+                    MaterialAlertDialogBuilder(this)
                         .setTitle("Elimina cantiere")
                         .setMessage("Eliminare ${existing.code}? Questa operazione non elimina il cliente.")
                         .setPositiveButton("Elimina") { _, _ ->
@@ -463,6 +464,7 @@ class JobsitesActivity : AppCompatActivity() {
     }
 
     private fun field(hintText: String, value: String, multiline: Boolean = false) = EditText(this).apply {
+        applyGe360Input()
         hint = hintText
         setText(value)
         if (multiline) {

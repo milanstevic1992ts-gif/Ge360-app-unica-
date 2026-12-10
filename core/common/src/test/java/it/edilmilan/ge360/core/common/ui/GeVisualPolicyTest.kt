@@ -15,6 +15,14 @@ class GeVisualPolicyTest {
         assertEquals(92, GeVisualPolicy.navigationHeight(1.5f))
         assertEquals(108, GeVisualPolicy.navigationHeight(2f))
     }
+    @Test fun actionRowsStackForNarrowScreensAndLargeText() {
+        assertTrue(GeVisualPolicy.stackActions(320, 1f, 3))
+        assertFalse(GeVisualPolicy.stackActions(360, 1f, 2))
+        assertTrue(GeVisualPolicy.stackActions(360, 1.3f, 2))
+        assertTrue(GeVisualPolicy.stackActions(600, 2f, 2))
+        assertFalse(GeVisualPolicy.stackActions(280, 2f, 1))
+        assertFalse(GeVisualPolicy.stackActions(600, 1f, 3))
+    }
     @Test fun motionOnlyForUserNavigationWithSystemEnabled() {
         assertTrue(GeVisualPolicy.animateNavigation(true,true))
         assertFalse(GeVisualPolicy.animateNavigation(true,false))

@@ -34,6 +34,9 @@ class Ge360PaletteContrastTest {
     )
     private val pairs = listOf(
         Pair("ge360_text", "ge360_surface", 4.5, "testo su card"),
+        Pair("ge360_accent", "ge360_surface_warm", 4.5, "azione su superficie calda"),
+        Pair("ge360_text_secondary", "ge360_surface_warm", 4.5, "testo secondario su superficie calda"),
+        Pair("ge360_on_inverse", "ge360_inverse", 4.5, "testo su card inversa"),
         Pair("ge360_text", "ge360_background", 4.5, "testo su fondo schermata"),
         Pair("ge360_text", "ge360_surface_warm", 4.5, "testo su card calda"),
         Pair("ge360_text_secondary", "ge360_surface", 4.5, "testo secondario su card"),

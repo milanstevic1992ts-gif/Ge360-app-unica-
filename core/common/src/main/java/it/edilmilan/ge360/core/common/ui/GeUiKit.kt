@@ -27,20 +27,27 @@ fun buildScreenHeader(
     onBack: (() -> Unit)? = null,
     actions: List<HeaderAction> = emptyList()
 ): LinearLayout {
+    val stacked = GeVisualPolicy.stackedHeader(context.resources.configuration.screenWidthDp,
+        context.resources.configuration.fontScale) || actions.size > 2
     val header = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
+        orientation = if (stacked && actions.isNotEmpty()) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(0, 0, 0, context.dp(GeSpace.SM))
     }
 
+    val titleRow = if (stacked && actions.isNotEmpty()) LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        header.addView(this, LinearLayout.LayoutParams(-1, -2))
+    } else header
     if (onBack != null) {
-        header.addView(
+        titleRow.addView(
             headerIconButton(context, R.drawable.ic_ge360_back, "Indietro", onBack),
             LinearLayout.LayoutParams(context.dp(GeTouch.MINIMUM), context.dp(GeTouch.MINIMUM))
         )
     }
 
-    header.addView(
+    titleRow.addView(
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(context.ge360Eyebrow("EDIL MILAN STEVIC"))
@@ -56,8 +63,13 @@ fun buildScreenHeader(
         }
     )
 
+    val actionRow = if (stacked && actions.isNotEmpty()) LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.END
+        header.addView(this, LinearLayout.LayoutParams(-1, -2))
+    } else header
     actions.forEach { action ->
-        header.addView(
+        actionRow.addView(
             headerIconButton(context, action.icon, action.description, action.onClick),
             LinearLayout.LayoutParams(context.dp(GeTouch.MINIMUM), context.dp(GeTouch.MINIMUM))
         )
@@ -87,18 +99,25 @@ fun buildScreenHeaderWithSubtitle(
     trailingLabel: String? = null,
     onTrailingClick: (() -> Unit)? = null
 ): LinearLayout {
+    val stacked = trailingLabel != null && GeVisualPolicy.stackedHeader(
+        context.resources.configuration.screenWidthDp, context.resources.configuration.fontScale)
     val header = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
+        orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(0, 0, 0, context.dp(GeSpace.SM))
     }
 
-    header.addView(
+    val titleRow = if (stacked) LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        header.addView(this, LinearLayout.LayoutParams(-1, -2))
+    } else header
+    titleRow.addView(
         headerIconButton(context, R.drawable.ic_ge360_back, "Indietro", onBack),
         LinearLayout.LayoutParams(context.dp(GeTouch.MINIMUM), context.dp(GeTouch.MINIMUM))
     )
 
-    header.addView(
+    titleRow.addView(
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(context.ge360Eyebrow("EDIL MILAN STEVIC"))
@@ -126,7 +145,7 @@ fun buildScreenHeaderWithSubtitle(
             minHeight = context.dp(GeTouch.MINIMUM)
             applyGe360Secondary()
             setOnClickListener { onTrailingClick() }
-        })
+        }, LinearLayout.LayoutParams(if (stacked) -1 else -2, -2))
     }
 
     return header
