@@ -35,9 +35,9 @@ jobs:
           gradle.taskGraph.whenReady { graph ->
               def forbidden = graph.allTasks.findAll { t ->
                   def name = t.name.toLowerCase(java.util.Locale.ROOT)
-                  name.startsWith("assemble") || name.startsWith("installdebug") ||
-                      name.startsWith("connected") || name.startsWith("bundle") ||
-                      name ==~ /package.*(debug|release|androidtest)/ && !name.endsWith("resources") ||
+                  name.startsWith("assemble") || name.startsWith("install") ||
+                      name.startsWith("connected") || name ==~ /bundle(debug|release)/ ||
+                      name ==~ /package(debug|release|debugandroidtest|releaseandroidtest)/ ||
                       name.contains("packageapk")
               }
               if (!forbidden.empty) throw new GradleException("NO APK: prohibited tasks " + forbidden*.path)
