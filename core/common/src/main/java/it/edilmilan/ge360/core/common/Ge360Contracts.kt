@@ -26,6 +26,7 @@ object Ge360Contracts {
     const val ACTION_OPEN_CLIENT = "it.edilmilan.ge360.action.OPEN_CLIENT"
     const val ACTION_OPEN_JOBSITES = "it.edilmilan.ge360.action.OPEN_JOBSITES"
     const val ACTION_OPEN_JOBSITE = "it.edilmilan.ge360.action.OPEN_JOBSITE"
+    const val ACTION_SCAN_EXPENSE = "it.edilmilan.ge360.action.SCAN_EXPENSE"
 }
 
 data class Ge360EntityRef(

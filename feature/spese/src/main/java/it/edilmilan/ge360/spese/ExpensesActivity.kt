@@ -2,6 +2,7 @@ package it.edilmilan.ge360.spese
 
 import android.app.Activity
 import android.content.Intent
+import it.edilmilan.ge360.core.common.economy.EconomicEngine
 import android.graphics.Typeface
 import android.os.Bundle
 import android.text.Editable
@@ -38,6 +39,9 @@ import it.edilmilan.ge360.core.common.ui.brandRounded
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
 import it.edilmilan.ge360.core.common.ui.dp
 import it.edilmilan.ge360.core.common.ui.geActionBar
+import it.edilmilan.ge360.core.common.ui.geAdvancedSection
+import it.edilmilan.ge360.core.common.ui.geSearchChoice
+import it.edilmilan.ge360.core.common.ui.geChoiceButton
 import it.edilmilan.ge360.core.common.ui.geCancelPending
 import it.edilmilan.ge360.core.common.ui.geEmptyState
 import it.edilmilan.ge360.core.common.ui.geFieldLabel
@@ -82,7 +86,9 @@ class ExpensesActivity : BaseGeActivity() {
     private lateinit var privateDetail: TextView
     private lateinit var visibleCountLabel: TextView
     private lateinit var listContainer: GeListContainer
-    private lateinit var filterRow: GeFilterRow
+    private lateinit var filterButton: com.google.android.material.button.MaterialButton
+    private var siteScope = ""
+    private var loadGeneration = 0L
 
     private val adapter = FinanceAdapter()
     private var activeFilter = FinanceStore.FILTER_ALL
@@ -101,7 +107,15 @@ class ExpensesActivity : BaseGeActivity() {
         super.onCreate(savedInstanceState)
         store = FinanceStore(this).managed()
         jobsiteStore = JobsiteStore(this).managed()
+        siteScope = savedInstanceState?.getString("expense_site_scope") ?: intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty()
+        activeFilter = savedInstanceState?.getString("expense_filter")?.takeIf { it in FinanceStore.FILTERS } ?: FinanceStore.FILTER_ALL
+        if (siteScope.isNotBlank() && jobsiteStore.getByGe360Id(siteScope) == null) {
+            toast("Cantiere non disponibile")
+            finish()
+            return
+        }
         setContentView(buildScreen())
+        searchInput.setText(savedInstanceState?.getString("expense_query").orEmpty())
         reload()
 
         // Arrivo diretto da "Oggi": apre subito il form, cosi' segnare uno
@@ -112,17 +126,30 @@ class ExpensesActivity : BaseGeActivity() {
             } else {
                 FinanceType.EXPENSE
             }
-            val uuid = intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty()
-            val job = if (uuid.isBlank()) null else jobsiteStore.getByGe360Id(uuid)
-            if (uuid.isNotBlank() && job == null) {
-                toast("Cantiere non disponibile: movimento non avviato")
-                finish()
-                return
-            }
-            showEditor(FinanceRecord(date = LocalDate.now().toString(), type = type,
-                jobsiteId = job?.ge360Id.orEmpty(), jobsiteCode = job?.code.orEmpty(),
-                jobsiteTitle = job?.displayTitle().orEmpty()), type)
+            newMovement(type)
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("expense_site_scope", siteScope)
+        outState.putString("expense_filter", activeFilter)
+        outState.putString("expense_query", if (::searchInput.isInitialized) searchInput.text.toString() else "")
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun newMovement(type: FinanceType) {
+        val job = if (siteScope.isBlank()) null else jobsiteStore.getByGe360Id(siteScope)
+        if (siteScope.isNotBlank() && job == null) { toast("Cantiere non disponibile"); return }
+        showEditor(FinanceRecord(date = LocalDate.now().toString(), type = type,
+            jobsiteId = job?.ge360Id.orEmpty(), jobsiteCode = job?.code.orEmpty(),
+            jobsiteTitle = job?.displayTitle().orEmpty()), type)
+    }
+
+    private fun scanExpense() {
+        val launch = Intent(Ge360Contracts.ACTION_SCAN_EXPENSE).setPackage(packageName)
+        if (siteScope.isNotBlank()) launch.putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, siteScope)
+        if (launch.resolveActivity(packageManager) == null) toast("Scanner non disponibile")
+        else startActivity(launch)
     }
 
     override fun onResume() {
@@ -153,7 +180,29 @@ class ExpensesActivity : BaseGeActivity() {
             )
         )
 
+        val scopeButton = geSecondaryButton("") {}
+        fun updateScopeLabel() {
+            scopeButton.text = if (siteScope.isBlank()) "Tutti i movimenti · cambia"
+                else "Cantiere: " + (jobsiteStore.getByGe360Id(siteScope)?.displayTitle() ?: "non disponibile")
+        }
+        updateScopeLabel()
+        scopeButton.setOnClickListener {
+            val sites = jobsiteStore.list()
+            val labels = listOf("Tutti i movimenti") + sites.map { it.code + " · " + it.displayTitle() }
+            val selected = if (siteScope.isBlank()) 0 else sites.indexOfFirst { it.ge360Id == siteScope }.let { if (it < 0) -1 else it + 1 }
+            geSearchChoice("Filtra per cantiere", labels, selected, fixedCount = 1) { index ->
+                siteScope = if (index == 0) "" else sites[index - 1].ge360Id
+                updateScopeLabel()
+                setActiveFilter(FinanceStore.FILTER_ALL)
+            }
+        }
+        root.addView(scopeButton)
+        root.addView(geActionBar(
+            gePrimaryButton("+ Uscita") { newMovement(FinanceType.EXPENSE) },
+            geSecondaryButton("Scansiona scontrino") { scanExpense() }
+        ))
         val scrollable = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val stats = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         monthLabel = TextView(this).apply {
             applyGe360Title(GeType.H2)
@@ -176,7 +225,7 @@ class ExpensesActivity : BaseGeActivity() {
             )
         )
 
-        scrollable.addView(
+        stats.addView(
             geStatRow(
                 geStatTile(
                     label = "Entrate",
@@ -195,7 +244,7 @@ class ExpensesActivity : BaseGeActivity() {
             ).apply { topMargin = dp(GeSpace.SM) }
         )
 
-        scrollable.addView(
+        stats.addView(
             geStatRow(
                 geStatTile(
                     label = "Azienda",
@@ -219,6 +268,7 @@ class ExpensesActivity : BaseGeActivity() {
             ).apply { topMargin = dp(GeSpace.SM) }
         )
 
+        geAdvancedSection(scrollable, stats, false, "Entrate, uscite e ambiti")
         root.addView(
             ScrollView(this).apply {
                 isFillViewport = true
@@ -241,8 +291,11 @@ class ExpensesActivity : BaseGeActivity() {
         }
         root.addView(searchInput)
 
-        filterRow = geFilterRow(FinanceStore.FILTERS, activeFilter) { setActiveFilter(it) }
-        root.addView(filterRow)
+        filterButton = geChoiceButton("Filtro: $activeFilter ▾", "Filtra movimenti",
+            options = { FinanceStore.FILTERS }, selectedIndex = { FinanceStore.FILTERS.indexOf(activeFilter) }) {
+            setActiveFilter(FinanceStore.FILTERS[it])
+        }
+        root.addView(filterButton)
 
         visibleCountLabel = TextView(this).apply {
             applyGe360Subtitle(GeType.CAPTION)
@@ -260,23 +313,10 @@ class ExpensesActivity : BaseGeActivity() {
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         )
 
-        root.addView(
-            geActionBar(
-                geSecondaryButton("Cantieri") { showJobsiteSummary() },
-                gePrimaryButton("+ Uscita") {
-                    showEditor(
-                        FinanceRecord(date = LocalDate.now().toString(), type = FinanceType.EXPENSE),
-                        FinanceType.EXPENSE
-                    )
-                },
-                gePrimaryButton("+ Entrata") {
-                    showEditor(
-                        FinanceRecord(date = LocalDate.now().toString(), type = FinanceType.INCOME),
-                        FinanceType.INCOME
-                    )
-                }
-            )
-        )
+        root.addView(geActionBar(
+            geSecondaryButton("Riepilogo cantieri") { showJobsiteSummary() },
+            geSecondaryButton("+ Entrata") { newMovement(FinanceType.INCOME) }
+        ))
 
         return root
     }
@@ -287,7 +327,7 @@ class ExpensesActivity : BaseGeActivity() {
 
     private fun setActiveFilter(filter: String) {
         activeFilter = filter
-        filterRow.select(filter)
+        filterButton.text = "Filtro: $filter ▾"
         reload()
     }
 
@@ -303,15 +343,17 @@ class ExpensesActivity : BaseGeActivity() {
         val query = if (::searchInput.isInitialized) searchInput.text.toString() else ""
         val filter = activeFilter
         val month = YearMonth.now()
+        val scope = siteScope
+        val generation = ++loadGeneration
 
         val work = {
             Screen(
-                rows = store.search(query, filter),
-                month = store.monthSummary(month.toString())
+                rows = store.search(query, filter, scope),
+                month = store.monthSummary(month.toString(), scope)
             )
         }
         val onResult: (Result<Screen>) -> Unit = { outcome ->
-            outcome
+            if (generation == loadGeneration && !isFinishing && !isDestroyed) outcome
                 .onSuccess { render(month, it) }
                 .onFailure { showLoadError(it) }
         }
@@ -329,7 +371,7 @@ class ExpensesActivity : BaseGeActivity() {
         monthLabel.text = "${
             month.month.getDisplayName(TextStyle.FULL, Locale.ITALIAN)
                 .replaceFirstChar { it.uppercase() }
-        } ${month.year}"
+        } ${month.year}" + if (siteScope.isBlank()) " · tutti i movimenti" else " · cantiere"
 
         balanceValue.text = euro(summary.balance)
         balanceValue.setTextColor(
@@ -379,10 +421,7 @@ class ExpensesActivity : BaseGeActivity() {
                 message = "Registra la prima uscita o entrata: il saldo del mese si aggiorna da solo.",
                 actionLabel = "+ Uscita"
             ) {
-                showEditor(
-                    FinanceRecord(date = LocalDate.now().toString(), type = FinanceType.EXPENSE),
-                    FinanceType.EXPENSE
-                )
+                newMovement(FinanceType.EXPENSE)
             }
         }
     }
@@ -565,26 +604,34 @@ class ExpensesActivity : BaseGeActivity() {
 
         val category = Spinner(this)
 
-        val jobsites: List<JobsiteRecord> = runCatching { jobsiteStore.list() }.getOrDefault(emptyList())
-        val jobsiteLabels = mutableListOf("Nessun cantiere").apply {
-            addAll(jobsites.map { "${it.code} · ${it.displayTitle()}" })
+        val jobsites: List<JobsiteRecord> = runCatching { jobsiteStore.list() }.getOrElse {
+            toast("Archivio cantieri non disponibile"); return
         }
-        val jobsiteSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(
-                this@ExpensesActivity,
-                android.R.layout.simple_spinner_dropdown_item,
-                jobsiteLabels
-            )
-            val index = jobsites.indexOfFirst { it.ge360Id == record.jobsiteId }
-            setSelection(if (index >= 0) index + 1 else 0)
+        var selectedJobId = record.jobsiteId
+        val jobButton = geSecondaryButton("") {}
+        fun refreshJobLabel() {
+            jobButton.text = jobsites.firstOrNull { it.ge360Id == selectedJobId }?.displayTitle()
+                ?: if (selectedJobId.isBlank()) "Nessun cantiere" else "Collegamento non disponibile · mantenuto"
+        }
+        refreshJobLabel()
+        jobButton.setOnClickListener {
+            val recent = SmartExpenseEntry.recentSites(store.search("", "Azienda").map { it.jobsiteId },
+                jobsites.filter { it.status != JobsiteStore.STATUS_ARCHIVED }.map { it.ge360Id }.toSet())
+            val ordered = jobsites.sortedBy { recent.indexOf(it.ge360Id).let { i -> if (i < 0) Int.MAX_VALUE else i } }
+            val missing = selectedJobId.isNotBlank() && ordered.none { it.ge360Id == selectedJobId }
+            val fixed = if (missing) listOf("Nessun cantiere", "Mantieni collegamento non disponibile") else listOf("Nessun cantiere")
+            val labels = fixed + ordered.map { (if (it.ge360Id in recent) "Recente · " else "") + it.code + " · " + it.displayTitle() }
+            val selected = if (selectedJobId.isBlank()) 0 else if (missing) 1 else ordered.indexOfFirst { it.ge360Id == selectedJobId } + fixed.size
+            geSearchChoice("Scegli cantiere", labels, selected, fixedCount = fixed.size) { index ->
+                if (index == 0) selectedJobId = ""
+                else if (index >= fixed.size) selectedJobId = ordered[index - fixed.size].ge360Id
+                refreshJobLabel()
+            }
         }
         val jobsiteBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(geFieldLabel("Cantiere (facoltativo)"))
-            addView(
-                jobsiteSpinner,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))
-            )
+            addView(jobButton)
         }
 
         val date = geInput(initial = record.date.ifBlank { LocalDate.now().toString() })
@@ -650,33 +697,54 @@ class ExpensesActivity : BaseGeActivity() {
             refreshCategories(previous)
         }
 
-        // Montaggio del form, nell'ordine in cui lo si legge.
+        content.addView(geFieldLabel("Importo €"))
+        content.addView(amount, LinearLayout.LayoutParams(-1, -2))
         content.addView(geFieldLabel("Tipo movimento"))
         content.addView(typeSelector)
         content.addView(geFieldLabel("È un movimento aziendale o privato?"))
         content.addView(scopeSelector)
         content.addView(scopeHint)
-        content.addView(geFieldLabel("Importo €"))
-        content.addView(
-            amount,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56))
-        )
         content.addView(geFieldLabel("Categoria"))
         content.addView(
             category,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))
         )
         content.addView(jobsiteBlock)
-        content.addView(geFieldLabel("Data (AAAA-MM-GG)"))
-        content.addView(
-            date,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))
-        )
-        content.addView(geFieldLabel("Nota"))
-        content.addView(
-            note,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(90))
-        )
+        val advanced = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(geFieldLabel("Data (AAAA-MM-GG)"))
+            addView(date)
+            addView(geSecondaryButton("Scegli data") {
+                val day = runCatching { LocalDate.parse(date.text.toString()) }.getOrDefault(LocalDate.now())
+                android.app.DatePickerDialog(this@ExpensesActivity, { _, y, m, d ->
+                    date.setText(LocalDate.of(y, m + 1, d).toString())
+                }, day.year, day.monthValue - 1, day.dayOfMonth).show()
+            })
+        }
+        geAdvancedSection(content, advanced, record.id > 0, "Data: " + date.text)
+        content.addView(geFieldLabel("Nota / fornitore"))
+        content.addView(note, LinearLayout.LayoutParams(-1, -2))
+        content.addView(geSecondaryButton("Suggerisci categoria dalla nota") {
+            val values = categoriesFor(selectedType, selectedScope)
+            val suggested = SmartExpenseEntry.suggestedCategory(note.text.toString(), values)
+            if (suggested == null) toast("Nessun suggerimento univoco")
+            else AlertDialog.Builder(this).setTitle("Categoria suggerita: $suggested")
+                .setMessage("Applica solo se corrisponde alla spesa.")
+                .setNegativeButton("Annulla", null)
+                .setPositiveButton("Applica") { _, _ -> category.setSelection(values.indexOf(suggested)) }.show()
+        })
+        content.addView(geSecondaryButton("Fornitori già registrati") {
+            if (selectedScope == FinanceScope.BUSINESS && selectedType == FinanceType.EXPENSE) {
+                val suppliers = SmartExpenseEntry.frequentSuppliers(store.search("", "Uscite azienda").map { it.note })
+                if (suppliers.isEmpty()) toast("Nessun fornitore ricavabile dagli scontrini registrati")
+                else geSearchChoice("Scegli fornitore", suppliers) { index ->
+                    val old = note.text.toString().trim()
+                    val name = suppliers[index]
+                    if (old.isBlank()) note.setText(name)
+                    else if (!old.startsWith(name + " · ") && old != name) note.setText("$name · $old")
+                }
+            } else toast("Suggerimenti disponibili per uscite aziendali")
+        })
 
         refreshScopeUi()
         refreshCategories(record.category)
@@ -687,7 +755,7 @@ class ExpensesActivity : BaseGeActivity() {
             else -> "Nuova uscita"
         }
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle(title)
             .setView(ScrollView(this).apply { addView(content) })
             .setPositiveButton("Salva", null)
@@ -697,12 +765,15 @@ class ExpensesActivity : BaseGeActivity() {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val value = amount.text.toString().replace(',', '.').toDoubleOrNull()
-                if (value == null || value <= 0) {
+                if (value == null || !value.isFinite() || value <= 0 || !runCatching {
+                        EconomicEngine.euroDouble(EconomicEngine.cents(value)) == value
+                    }.getOrDefault(false)) {
                     amount.error = "Inserisci un importo valido"
                     return@setOnClickListener
                 }
                 val parsedDate = runCatching { LocalDate.parse(date.text.toString().trim()) }.getOrNull()
                 if (parsedDate == null) {
+                    if (advanced.visibility != View.VISIBLE) content.getChildAt(content.indexOfChild(advanced) - 1).performClick()
                     date.error = "Usa il formato AAAA-MM-GG"
                     return@setOnClickListener
                 }
@@ -714,11 +785,20 @@ class ExpensesActivity : BaseGeActivity() {
                 record.note = note.text.toString().trim()
                 record.date = parsedDate.toString()
 
-                if (record.scope == FinanceScope.BUSINESS && jobsiteSpinner.selectedItemPosition > 0) {
-                    val jobsite = jobsites[jobsiteSpinner.selectedItemPosition - 1]
-                    record.jobsiteId = jobsite.ge360Id
-                    record.jobsiteCode = jobsite.code
-                    record.jobsiteTitle = jobsite.displayTitle()
+                if (record.scope == FinanceScope.BUSINESS && selectedJobId.isNotBlank()) {
+                    val jobsite = jobsiteStore.getByGe360Id(selectedJobId)
+                    if (jobsite != null) {
+                        record.jobsiteId = jobsite.ge360Id
+                        record.jobsiteCode = jobsite.code
+                        record.jobsiteTitle = jobsite.displayTitle()
+                    } else if (selectedJobId == source.jobsiteId) {
+                        record.jobsiteId = source.jobsiteId
+                        record.jobsiteCode = source.jobsiteCode
+                        record.jobsiteTitle = source.jobsiteTitle
+                    } else {
+                        toast("Cantiere non disponibile: scegli di nuovo")
+                        return@setOnClickListener
+                    }
                 } else {
                     record.jobsiteId = ""
                     record.jobsiteCode = ""
@@ -726,7 +806,16 @@ class ExpensesActivity : BaseGeActivity() {
                 }
 
                 fun saveConfirmed(reason: String? = null) {
+                val positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                if (!positive.isEnabled) return
+                positive.isEnabled = false
+                dialog.setCancelable(false)
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled = false
                 geLoad({ store.save(record, reason) }) { outcome ->
+                    if (isFinishing || isDestroyed) return@geLoad
+                    positive.isEnabled = true
+                    dialog.setCancelable(true)
+                    dialog.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled = true
                     outcome.onSuccess {
                         dialog.dismiss()
                         reload()

@@ -195,9 +195,14 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         return queryInternal("scope=? AND date>=? AND date<=?", arrayOf(FinanceScope.BUSINESS.name,start.toString(),end.toString()))
     }
 
-    fun search(query: String = "", filter: String = "Tutti"): List<FinanceRecord> {
+    fun search(query: String = "", filter: String = "Tutti", jobsiteId: String = ""): List<FinanceRecord> {
         val clauses = mutableListOf<String>()
         val args = mutableListOf<String>()
+        if (jobsiteId.isNotBlank()) {
+            clauses += "jobsite_id=? AND scope=?"
+            args += jobsiteId
+            args += FinanceScope.BUSINESS.name
+        }
         val q = query.trim()
         if (q.isNotEmpty()) {
             val like = "%$q%"
@@ -362,11 +367,12 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
      * Una sola query aggregata: restituisce al massimo quattro righe
      * (entrata/uscita per azienda/privato) invece dell'intero archivio.
      */
-    fun monthSummary(yearMonth: String): MonthFinanceSummary {
+    fun monthSummary(yearMonth: String, jobsiteId: String = ""): MonthFinanceSummary {
         var summary = MonthFinanceSummary()
         readableDatabase.rawQuery(
-            "SELECT type, scope, SUM(amount) FROM $TABLE WHERE date LIKE ? GROUP BY type, scope",
-            arrayOf("$yearMonth%")
+            "SELECT type, scope, SUM(amount) FROM $TABLE WHERE date LIKE ?" +
+                (if (jobsiteId.isBlank()) "" else " AND jobsite_id=? AND scope=?") + " GROUP BY type, scope",
+            if (jobsiteId.isBlank()) arrayOf("$yearMonth%") else arrayOf("$yearMonth%", jobsiteId, FinanceScope.BUSINESS.name)
         ).use { c ->
             while (c.moveToNext()) {
                 val income = parseType(c.getString(0)) == FinanceType.INCOME

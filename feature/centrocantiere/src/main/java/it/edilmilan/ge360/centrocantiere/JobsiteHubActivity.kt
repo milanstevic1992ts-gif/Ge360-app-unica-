@@ -180,7 +180,7 @@ class JobsiteHubActivity : AppCompatActivity() {
                 ActionSpec("", "Costi e statistiche", "Quadro economico del cantiere") { openContext(JobsiteCostAnalyticsActivity::class.java) }
             ))
             addView(actionRow(
-                ActionSpec("", "Registro spese", "Registro generale dell'impresa") { openContext(ExpensesActivity::class.java) },
+                ActionSpec("", "Registro spese", "Movimenti del cantiere") { openContext(ExpensesActivity::class.java) },
                 ActionSpec("", "Compensi", "Prestazioni collegate e riconciliazione") { openContext(CompensationActivity::class.java) }
             ))
         }
