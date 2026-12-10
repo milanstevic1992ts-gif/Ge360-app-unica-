@@ -11,6 +11,7 @@ grep -q 'financeStore.jobsiteSummary(jobsite.ge360Id)' "$HUB"
 grep -q '"ENTRATE"' "$HUB"
 grep -q '"USCITE"' "$HUB"
 grep -q '"SALDO"' "$HUB"
-grep -q 'Cronologia / lavori' "$HUB"
+grep -q 'Checklist e cronologia' "$HUB"
+grep -q 'JobsiteCenterActivity::class.java' "$HUB"
 
 echo "Jobsite Hub finance coverage: OK"

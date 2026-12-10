@@ -33,7 +33,8 @@ class JobsiteProgressActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = JobsiteStore(applicationContext)
-        val jobId = intent.getStringExtra(EXTRA_JOB_ID).orEmpty()
+        val jobId = intent.getStringExtra(it.edilmilan.ge360.core.common.Ge360Contracts.EXTRA_JOBSITE_ID)
+            .orEmpty().ifBlank { intent.getStringExtra(EXTRA_JOB_ID).orEmpty() }
         val found = store.getByGe360Id(jobId)
         if (found == null) {
             Toast.makeText(this, "Cantiere non trovato", Toast.LENGTH_LONG).show()

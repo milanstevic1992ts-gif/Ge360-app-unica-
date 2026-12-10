@@ -38,6 +38,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.core.common.Ge360Contracts
+import it.edilmilan.ge360.core.common.JobsiteContextPolicy
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
 import it.edilmilan.ge360.spese.FinanceRecord
 import it.edilmilan.ge360.spese.FinanceScope
@@ -91,6 +92,13 @@ class ScannerActivity : AppCompatActivity() {
         jobsiteStore = JobsiteStore(this)
         financeStore = FinanceStore(this)
         contextJobsite = resolveRequestedJobsite()
+        if (contextJobsite == null && JobsiteContextPolicy.hasRequest(
+                intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty(),
+                intent.getLongExtra(Ge360Contracts.EXTRA_JOBSITE_LOCAL_ID, 0L))) {
+            Toast.makeText(this, "Cantiere non disponibile", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
         setContentView(buildScreen())
         loadDocuments()
 
@@ -510,9 +518,7 @@ class ScannerActivity : AppCompatActivity() {
     private fun resolveRequestedJobsite(): JobsiteRecord? {
         val uuid = intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty()
         val localId = intent.getLongExtra(Ge360Contracts.EXTRA_JOBSITE_LOCAL_ID, 0L)
-        return jobsiteStore.list().firstOrNull {
-            (uuid.isNotBlank() && it.ge360Id == uuid) || (localId > 0 && it.id == localId)
-        }
+        return JobsiteContextPolicy.resolve(uuid, localId, jobsiteStore::getByGe360Id, jobsiteStore::get)
     }
 
     private fun openFirModule() {

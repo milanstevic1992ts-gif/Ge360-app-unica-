@@ -20,6 +20,7 @@ import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteProgressActivity
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.core.common.Ge360Contracts
+import it.edilmilan.ge360.core.common.JobsiteContextPolicy
 import it.edilmilan.ge360.core.common.JarvisContextLink
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.applyGe360Card
@@ -54,6 +55,10 @@ import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.core.common.ui.geActionTile
 import it.edilmilan.ge360.core.common.ui.geResponsiveTiles
 import it.edilmilan.ge360.core.common.ui.geScreen
+import it.edilmilan.ge360.core.common.ui.geAdvancedSection
+import it.edilmilan.ge360.core.common.ui.geActionBar
+import it.edilmilan.ge360.core.common.ui.geStatRow
+import it.edilmilan.ge360.core.common.ui.geSectionLabel
 
 class JobsiteHubActivity : AppCompatActivity() {
     private lateinit var jobsiteStore: JobsiteStore
@@ -106,11 +111,7 @@ class JobsiteHubActivity : AppCompatActivity() {
     }
 
     private fun buildScreen(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(14))
-            setBackgroundColor(Ge360Brand.Background)
-        }
+        val root = geScreen().apply { setBackgroundColor(Ge360Brand.Background) }
         root.addView(
             buildScreenHeaderWithSubtitle(
                 context = this,
@@ -127,57 +128,66 @@ class JobsiteHubActivity : AppCompatActivity() {
         }
         scroll.addView(body)
 
-        body.addView(sectionTitle("AZIONI RAPIDE", "Lavorazioni, ore, materiali e foto."))
+        body.addView(geSignatureText(listOf(jobsite.clientName, jobsite.address)
+            .filter { it.isNotBlank() }.distinct().joinToString(" · "), GeType.BODY_SM))
+        body.addView(geSectionLabel("Oggi"))
         body.addView(actionRow(
-            ActionSpec("✅", "Cronologia / lavori", "Checklist, fasi e attività registrate") { openContext(JobsiteCenterActivity::class.java) },
-            ActionSpec("👷", "Ore / manodopera", "Calendario, operatori e costo per giornata") { openContext(JobsiteLaborActivity::class.java) }
+            ActionSpec("", "Ore e squadra", "Calendario e operatori") { openContext(JobsiteLaborActivity::class.java) },
+            ActionSpec("", "Nuova spesa", "Movimento con cantiere precompilato") { openExpense() }
         ))
         body.addView(actionRow(
-            ActionSpec("🧰", "Attrezzi / materiali", "Preparazione del lavoro") { openContext(WorkPreparationActivity::class.java) },
-            ActionSpec("📸", "Foto", "Prima, durante e dopo") { openContext(GalleryActivity::class.java) }
+            ActionSpec("", "Foto", "Galleria di questo cantiere") { openContext(GalleryActivity::class.java) },
+            ActionSpec("", "Materiali e attrezzi", "Preparazione del lavoro") { openContext(WorkPreparationActivity::class.java) }
+        ))
+        body.addView(geActionBar(
+            gePrimaryButton("+ Nota") { openAgenda("NOTE") },
+            geSecondaryButton("+ Attività") { openAgenda("TASK") }
         ))
 
-        body.addView(geSecondaryButton("Chiedi a Jarvis") {
-            JarvisContextLink.open(this, JarvisContextLink.Kind.JOBSITE, jobsite.ge360Id)
-        })
-        body.addView(sectionTitle("CONTROLLO OPERATIVO", "Priorità dai dati registrati."))
+        body.addView(geSectionLabel("Situazione del cantiere"))
         controlContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(controlContainer)
 
-        body.addView(sectionTitle("PIANIFICAZIONE", "Organizza il lavoro e controlla le scadenze."))
-        body.addView(actionRow(
-            ActionSpec("🗓", "Piano lavorazioni", "Durate, dipendenze e sequenza del cantiere") { openContext(JobsiteTaskPlanActivity::class.java) },
-            ActionSpec("📈", "Avanzamento & SAL", "Fasi fisiche, storico, scenari e acconti") { openContext(JobsiteProgressActivity::class.java) }
-        ))
-        body.addView(actionRow(
-            ActionSpec("📅", "Piano settimanale", "Squadra e materiali della settimana") { openWeeklyPlanner() },
-            ActionSpec("🗓", "Note e Agenda", "Scadenze del cantiere e note collegate") { openAgenda(null) }
-        ))
-        body.addView(actionRow(
-            ActionSpec("✍", "Nota veloce", "Salva una nota già collegata al cantiere") { openAgenda("NOTE") },
-            ActionSpec("✅", "Nuova attività", "Promemoria collegato al cantiere") { openAgenda("TASK") }
-        ))
+        val planning = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(actionRow(
+                ActionSpec("", "Checklist e cronologia", "Fasi, attività e note operative") { openContext(JobsiteCenterActivity::class.java) },
+                ActionSpec("", "Avanzamento e SAL", "Progressi e acconti") { openContext(JobsiteProgressActivity::class.java) }
+            ))
+            addView(actionRow(
+                ActionSpec("", "Piano lavorazioni", "Durate e dipendenze") { openContext(JobsiteTaskPlanActivity::class.java) },
+                ActionSpec("", "Piano settimanale", "Squadre e materiali") { openWeeklyPlanner() }
+            ))
+            addView(geSecondaryButton("Note e Agenda del cantiere") { openAgenda(null) })
+        }
+        geAdvancedSection(body, planning, false, "Lavori e pianificazione")
 
-        body.addView(sectionTitle("DOCUMENTI E CLIENTE", "FIR, DDT, fatture, piante e appunti nello stesso archivio cantiere."))
-        body.addView(actionRow(
-            ActionSpec("📄", "Documenti / FIR", "PDF, fatture, DDT e formulari rifiuti") { openContext(ScannerActivity::class.java) },
-            ActionSpec("📐", "Planimetrie / cliente", "Piante, scansioni e documenti consegnati") { openArchive() }
-        ))
-        body.addView(actionRow(
-            ActionSpec("👤", "Appunti cliente", "Richieste, scelte, misure e decisioni") { openArchive() },
-            ActionSpec("🔒", "Appunti interni", "Note riservate, mai condivise automaticamente") { openArchive() }
-        ))
+        val documents = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(actionRow(
+                ActionSpec("", "Documenti e FIR", "Scanner e archivio del cantiere") { openContext(ScannerActivity::class.java) },
+                ActionSpec("", "Cartella cantiere", "Planimetrie, documenti cliente e appunti riservati") { openArchive() }
+            ))
+            addView(geSecondaryButton("Magazzino materiali · generale") { openContext(MaterialsActivity::class.java) })
+            addView(geSecondaryButton("Evidenze materiali") { openContext(MaterialEvidenceActivityV13::class.java) })
+        }
+        geAdvancedSection(body, documents, false, "Documenti e archivio")
 
-        body.addView(sectionTitle("ECONOMICO", "Preventivo, entrate, costi, utile e margine sempre riferiti al cantiere."))
-        body.addView(actionRow(
-            ActionSpec("🧾", "Preventivi", "Preventivi collegati al lavoro") { openContext(EstimatesActivity::class.java) },
-            ActionSpec("📊", "Costi / statistiche", "Torte, totale costi, utile e margine") { openContext(JobsiteCostAnalyticsActivity::class.java) }
-        ))
-
-        body.addView(actionRow(
-            ActionSpec("€", "Spese / entrate", "Apri il registro dei movimenti aziendali") { openContext(ExpensesActivity::class.java) },
-            ActionSpec("€", "Compensi", "Apri il registro compensi e riconciliazione") { openContext(CompensationActivity::class.java) }
-        ))
+        val economics = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(actionRow(
+                ActionSpec("", "Preventivi", "Preventivi del cantiere") { openContext(EstimatesActivity::class.java) },
+                ActionSpec("", "Costi e statistiche", "Quadro economico del cantiere") { openContext(JobsiteCostAnalyticsActivity::class.java) }
+            ))
+            addView(actionRow(
+                ActionSpec("", "Registro spese", "Registro generale dell'impresa") { openContext(ExpensesActivity::class.java) },
+                ActionSpec("", "Compensi", "Registro generale e riconciliazione") { openContext(CompensationActivity::class.java) }
+            ))
+        }
+        geAdvancedSection(body, economics, false, "Preventivi, spese e compensi")
+        body.addView(geSecondaryButton("Chiedi a Jarvis") {
+            JarvisContextLink.open(this, JarvisContextLink.Kind.JOBSITE, jobsite.ge360Id)
+        })
         body.addView(sectionTitle("RIEPILOGO", "Dati amministrativi e archivio completo."))
         summaryContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -194,6 +204,13 @@ class JobsiteHubActivity : AppCompatActivity() {
 
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         return root
+    }
+
+    private fun openExpense() {
+        startActivity(Intent(this, ExpensesActivity::class.java).apply {
+            putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, jobsite.ge360Id)
+            putExtra(ExpensesActivity.EXTRA_NEW_EXPENSE, true)
+        })
     }
 
     private fun openWeeklyPlanner() {
@@ -533,6 +550,9 @@ class JobsiteHubActivity : AppCompatActivity() {
             putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, jobsite.ge360Id)
             putExtra(Ge360Contracts.EXTRA_JOBSITE_LOCAL_ID, jobsite.id)
             putExtra(Ge360Contracts.EXTRA_JOBSITE_CODE, jobsite.code)
+            if (target == JobsiteProgressActivity::class.java) {
+                putExtra(JobsiteProgressActivity.EXTRA_JOB_ID, jobsite.ge360Id)
+            }
         })
     }
 
@@ -540,8 +560,7 @@ class JobsiteHubActivity : AppCompatActivity() {
         val uuid = intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty()
         val localId = intent.getLongExtra(Ge360Contracts.EXTRA_JOBSITE_LOCAL_ID, 0L)
         // A supplied canonical UUID takes precedence; never open a different row via local ID.
-        return if (uuid.isNotBlank()) jobsiteStore.getByGe360Id(uuid)
-            else if (localId > 0) jobsiteStore.get(localId) else null
+        return JobsiteContextPolicy.resolve(uuid, localId, jobsiteStore::getByGe360Id, jobsiteStore::get)
     }
 
     private fun sectionTitle(title: String, subtitle: String): View = LinearLayout(this).apply {
@@ -562,12 +581,8 @@ class JobsiteHubActivity : AppCompatActivity() {
         })
     }
 
-    private fun metricRow(l1: String, v1: String, l2: String, v2: String, l3: String, v3: String): View = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        addView(metric(l1, v1), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(metric(l2, v2), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(metric(l3, v3), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    }
+    private fun metricRow(l1: String, v1: String, l2: String, v2: String, l3: String, v3: String): View =
+        geStatRow(metric(l1, v1), metric(l2, v2), metric(l3, v3))
 
     private fun metric(label: String, value: String): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -586,12 +601,14 @@ class JobsiteHubActivity : AppCompatActivity() {
         })
     }
 
-    private fun financeMetricRow(income: Double, expense: Double, balance: Double): View = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        addView(financeMetric("ENTRATE", money(income), Ge360Brand.SuccessSoft, Ge360Brand.Success), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
-        addView(financeMetric("USCITE", money(expense), Ge360Brand.WarningSoft, Ge360Brand.Warning), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
+    private fun financeMetricRow(income: Double, expense: Double, balance: Double): View {
         val positive = balance >= 0.0
-        addView(financeMetric("SALDO", money(balance), if (positive) Ge360Brand.ForestSoft else Ge360Brand.DangerSoft, if (positive) Ge360Brand.Forest else Ge360Brand.Danger), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        return geStatRow(
+            financeMetric("ENTRATE", money(income), Ge360Brand.SuccessSoft, Ge360Brand.Success),
+            financeMetric("USCITE", money(expense), Ge360Brand.WarningSoft, Ge360Brand.Warning),
+            financeMetric("SALDO", money(balance), if (positive) Ge360Brand.ForestSoft else Ge360Brand.DangerSoft,
+                if (positive) Ge360Brand.Forest else Ge360Brand.Danger)
+        )
     }
 
     private fun financeMetric(label: String, value: String, fill: Int, color: Int): View = LinearLayout(this).apply {

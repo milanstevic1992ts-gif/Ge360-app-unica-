@@ -963,11 +963,13 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
     }
 
     /** UI-only projection: cannot be passed to save or economic mutation methods. */
-    internal fun archiveRows(): List<EstimateArchiveRow> {
+    internal fun archiveRows(jobsiteId: String = ""): List<EstimateArchiveRow> {
         val out = mutableListOf<EstimateArchiveRow>()
         readableDatabase.query("estimates", arrayOf("id", "ge360_id", "number", "client_name",
             "jobsite_code", "jobsite_title", "title", "work_type", "status", "final_total"),
-            null, null, null, null, "updated_at DESC, id DESC").use { c ->
+            if (jobsiteId.isBlank()) null else "jobsite_id=?",
+            if (jobsiteId.isBlank()) null else arrayOf(jobsiteId),
+            null, null, "updated_at DESC, id DESC").use { c ->
             while (c.moveToNext()) out += EstimateArchiveRow(c.long("id"), c.str("ge360_id"),
                 c.str("number"), c.str("client_name"), c.str("jobsite_code"), c.str("jobsite_title"),
                 c.str("title"), c.str("work_type"), c.str("status"), c.dbl("final_total"))
