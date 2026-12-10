@@ -1,0 +1,3 @@
+# STEP 40 — Smart Workforce (NO APK)
+
+Integrazione della patch precedentemente predisposta sullo STEP 39. Corretto anche il riferimento ExpenseControlPolicy oscurato dal parametro implicito it (errore CI 48599339394). Calendario giornaliero per settimana, assegnazione e annullamento senza modificare ore reali; revisione paghe settimanali con profilo corrente e controllo storico. Ripartizione proporzionale per minuti chiusi, soltanto se tutti i cantieri coincidono; fallback esplicito a quote manuali in parti uguali. Nessun automatismo di pagamento, nessuna migrazione o APK. Limiti: dati incompleti o sovrapposti richiedono verifica; settimane storiche possono usare un profilo attuale da correggere. Test JVM aggiunti; esito CI da verificare.
