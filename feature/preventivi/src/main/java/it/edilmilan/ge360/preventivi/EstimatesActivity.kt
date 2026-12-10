@@ -960,8 +960,8 @@ class EstimatesActivity : AppCompatActivity() {
             val rooms = EstimateCart.rooms(r.items)
             val labels = listOf("Tutti gli ambienti") + rooms.map(EstimateCart::roomLabel)
             AlertDialog.Builder(this).setTitle("Mostra lavorazioni per ambiente")
-                .setSingleChoiceItems(labels.toTypedArray(), if (roomFilter == null) 0 else
-                    rooms.indexOf(roomFilter).let { if (it < 0) 0 else it + 1 }) { picker, index ->
+                .setSingleChoiceItems(labels.toTypedArray(),
+                    roomFilter?.let { rooms.indexOf(it) + 1 } ?: 0) { picker, index ->
                     roomFilter = rooms.getOrNull(index - 1)
                     picker.dismiss()
                     changed()
@@ -996,7 +996,7 @@ class EstimatesActivity : AppCompatActivity() {
             gravity = Gravity.END
         }
         changed = {
-            if (roomFilter != null && roomFilter !in EstimateCart.rooms(r.items)) roomFilter = null
+            roomFilter = roomFilter?.takeIf { it in EstimateCart.rooms(r.items) }
             val visible = EstimateCart.visible(r.items, roomFilter)
             roomButton.text = roomFilter?.let { "Ambiente: ${EstimateCart.roomLabel(it)}" } ?: "Tutti gli ambienti"
             roomButton.visibility = if (r.items.isEmpty()) View.GONE else View.VISIBLE
@@ -1055,7 +1055,8 @@ class EstimatesActivity : AppCompatActivity() {
                         }
                     }.setNegativeButton("Chiudi", null).show()
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
-            addView(quickButton("Salva preventivo") {
+            addView(quickButton(if (resources.configuration.screenWidthDp >= 400 &&
+                resources.configuration.fontScale <= 1.25f) "Salva preventivo" else "Salva") {
                 runCatching { store.save(r, metricConfirmations) }
                     .onSuccess { dialog.dismiss(); refresh(); afterSave?.invoke(); toast("Preventivo salvato") }
                     .onFailure { toast(it.message ?: "Salvataggio non consentito") }
