@@ -11,6 +11,7 @@ on:
       - 'feat/step-43-universal-design-system'
       - 'feat/step-44-smart-data-entry'
       - 'feat/step-45-smart-jobsite-experience'
+      - 'feat/step-46-smart-personnel-experience'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'
@@ -21,6 +22,7 @@ on:
       - 'feat/step-42-human-experience'
       - 'feat/step-43-universal-design-system'
       - 'feat/step-44-smart-data-entry'
+      - 'feat/step-45-smart-jobsite-experience'
 
 permissions:
   contents: read

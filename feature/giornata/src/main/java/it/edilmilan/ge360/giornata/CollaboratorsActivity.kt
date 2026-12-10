@@ -22,6 +22,12 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
+import it.edilmilan.ge360.core.common.ui.geScreen
+import it.edilmilan.ge360.core.common.ui.gePrimaryButton
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.geAdvancedSection
+import it.edilmilan.ge360.core.common.ui.applyGe360Input
+import it.edilmilan.ge360.core.common.ui.applyGe360Card
 import it.edilmilan.ge360.spese.ExpensesActivity
 import it.edilmilan.ge360.spese.FinanceRecord
 import it.edilmilan.ge360.spese.FinanceStore
@@ -59,11 +65,7 @@ class CollaboratorsActivity : AppCompatActivity() {
     }
 
     private fun buildScreen(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Ge360Brand.Background)
-            setPadding(dp(14), dp(10), dp(14), dp(18))
-        }
+        val root = geScreen()
         root.addView(
             buildScreenHeaderWithSubtitle(
                 context = this,
@@ -87,13 +89,10 @@ class CollaboratorsActivity : AppCompatActivity() {
 
         body.addView(sectionTitle("NUOVO REGISTRO COMPENSI",
             "Compensi settimanali e a cottimo, separati dalle ore e dai pagamenti storici."))
-        body.addView(MaterialButton(this).apply {
-            text = "PERSONALE · PAGHE E CANTIERI"
-            minHeight = dp(54)
-            setOnClickListener {
-                startActivity(Intent(this@CollaboratorsActivity, CompensationActivity::class.java))
-            }
-        }, full(dp(58)))
+        body.addView(gePrimaryButton("Personale e paghe") {
+            startActivity(Intent(this, CompensationActivity::class.java))
+        })
+        body.addView(textLegacyNotice())
 
         val inLedger = CompensationStore(this).use { ledger ->
             PersonnelPayRules.weeklyExists(slobodan.ge360Id, weekStart, ledger.agreements(), ledger.accruals())
@@ -290,12 +289,14 @@ class CollaboratorsActivity : AppCompatActivity() {
             setPadding(dp(20), dp(4), dp(20), 0)
         }
         val amountInput = EditText(this).apply {
+            applyGe360Input()
             hint = "Importo €"
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             setText(String.format(Locale.ITALY, "%.2f", existing?.amount ?: SlobodanWeeklyPay.WEEKLY_AMOUNT))
         }
         val noteInput = EditText(this).apply {
+            applyGe360Input()
             hint = "Nota facoltativa"
             minLines = 2
         }
@@ -355,6 +356,13 @@ class CollaboratorsActivity : AppCompatActivity() {
             this,
             Manifest.permission.POST_NOTIFICATIONS
         ) == PackageManager.PERMISSION_GRANTED
+
+    private fun textLegacyNotice() = TextView(this).apply {
+        text = "Archivio storico: non registrare due volte lo stesso pagamento in Compensi e nel registro precedente."
+        setTextColor(Ge360Brand.TextSecondary)
+        textSize = 13f
+        setPadding(dp(4), dp(8), dp(4), dp(8))
+    }
 
     private fun sectionTitle(title: String, subtitle: String): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL

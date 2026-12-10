@@ -24,6 +24,12 @@ import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
+import it.edilmilan.ge360.core.common.ui.geScreen
+import it.edilmilan.ge360.core.common.ui.gePrimaryButton
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.geAdvancedSection
+import it.edilmilan.ge360.core.common.ui.applyGe360Input
+import it.edilmilan.ge360.core.common.ui.applyGe360Card
 import it.edilmilan.ge360.spese.ExpensesActivity
 import it.edilmilan.ge360.spese.FinanceRecord
 import it.edilmilan.ge360.spese.FinanceScope
@@ -64,11 +70,7 @@ class ExternalCollaboratorsActivity : AppCompatActivity() {
     }
 
     private fun buildScreen(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Ge360Brand.Background)
-            setPadding(dp(14), dp(10), dp(14), dp(18))
-        }
+        val root = geScreen()
         root.addView(
             buildScreenHeaderWithSubtitle(
                 context = this,
@@ -92,11 +94,11 @@ class ExternalCollaboratorsActivity : AppCompatActivity() {
         val monthPaid = payments.filter { it.date.startsWith(currentMonth) }.sumOf { it.amount }
 
         body.addView(summaryCard(people.count { it.active }, payments.size, monthPaid))
-        body.addView(MaterialButton(this).apply {
-            text = "+ NUOVO COLLABORATORE ESTERNO"
-            minHeight = dp(54)
-            setOnClickListener { showPersonDialog(null) }
-        }, full(dp(58)).apply { topMargin = dp(12); bottomMargin = dp(12) })
+        body.addView(gePrimaryButton("+ Collaboratore esterno") { showPersonDialog(null) })
+        body.addView(geSecondaryButton("Personale e registro compensi") {
+            startActivity(Intent(this, CompensationActivity::class.java))
+        })
+        body.addView(emptyText("Registro storico delle uscite: non duplicare i pagamenti già riconciliati in Compensi."))
 
         body.addView(sectionTitle("COLLABORATORI", "Anagrafica separata dai collaboratori interni."))
         if (people.isEmpty()) {
@@ -284,22 +286,26 @@ class ExternalCollaboratorsActivity : AppCompatActivity() {
             setPadding(dp(20), dp(4), dp(20), 0)
         }
         val nameInput = EditText(this).apply {
+            applyGe360Input()
             hint = "Nome / azienda"
             isSingleLine = true
             setText(existing?.name.orEmpty())
         }
         val tradeInput = EditText(this).apply {
+            applyGe360Input()
             hint = "Mestiere · es. Idraulico"
             isSingleLine = true
             setText(existing?.let { ExternalCollaboratorLedger.trade(it) }.orEmpty())
         }
         val phoneInput = EditText(this).apply {
+            applyGe360Input()
             hint = "Telefono"
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_PHONE
             setText(existing?.phone.orEmpty())
         }
         val noteInput = EditText(this).apply {
+            applyGe360Input()
             hint = "Note · P.IVA, condizioni, riferimenti…"
             minLines = 3
             setText(existing?.note.orEmpty())
@@ -360,6 +366,7 @@ class ExternalCollaboratorsActivity : AppCompatActivity() {
             setPadding(dp(20), dp(4), dp(20), 0)
         }
         val amountInput = EditText(this).apply {
+            applyGe360Input()
             hint = "Importo €"
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
@@ -372,6 +379,7 @@ class ExternalCollaboratorsActivity : AppCompatActivity() {
             )
         }
         val noteInput = EditText(this).apply {
+            applyGe360Input()
             hint = "Nota · es. acconto impianto bagno"
             minLines = 2
         }

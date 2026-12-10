@@ -181,7 +181,7 @@ class JobsiteHubActivity : AppCompatActivity() {
             ))
             addView(actionRow(
                 ActionSpec("", "Registro spese", "Registro generale dell'impresa") { openContext(ExpensesActivity::class.java) },
-                ActionSpec("", "Compensi", "Registro generale e riconciliazione") { openContext(CompensationActivity::class.java) }
+                ActionSpec("", "Compensi", "Prestazioni collegate e riconciliazione") { openContext(CompensationActivity::class.java) }
             ))
         }
         geAdvancedSection(body, economics, false, "Preventivi, spese e compensi")
