@@ -19,6 +19,7 @@ on:
       - 'feat/step-51-universal-scanner-engine'
       - 'feat/step-52-document-classification-engine'
       - 'feat/step-53-fir-intelligence'
+      - 'feat/step-54-ddt-intelligence'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'
@@ -37,6 +38,7 @@ on:
       - 'audit/step-50-human-experience-final'
       - 'feat/step-51-universal-scanner-engine'
       - 'feat/step-52-document-classification-engine'
+      - 'feat/step-53-fir-intelligence'
 
 permissions:
   contents: read

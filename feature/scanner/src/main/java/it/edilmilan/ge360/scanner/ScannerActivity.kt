@@ -608,6 +608,10 @@ class ScannerActivity : AppCompatActivity() {
                 loadDocuments()
                 Toast.makeText(this, if (createExpense.isChecked) "Documento e spesa salvati" else "Documento salvato", Toast.LENGTH_SHORT).show()
                 if (record.type == "FIR") offerFirReview(record)
+                else if (record.type == "DDT") MaterialAlertDialogBuilder(this).setTitle("DDT archiviato")
+                    .setMessage("Verifica le righe dei materiali prima di un eventuale carico.")
+                    .setNegativeButton("Più tardi", null)
+                    .setPositiveButton("Verifica materiali") { _, _ -> openDdtReview(record) }.show()
                 } catch (error: Exception) {
                     if (documentSaved) {
                         dialog.dismiss()
@@ -668,6 +672,7 @@ class ScannerActivity : AppCompatActivity() {
         info("Riconoscimento campi", "${(record.confidence * 100).toInt()}% · stima del parser, non accuratezza OCR")
 
         if (record.type == "FIR") body.addView(gePrimaryButton("Verifica dati e pesi FIR") { openFirReview(record) })
+        if (record.type == "DDT") body.addView(gePrimaryButton("Verifica materiali DDT") { openDdtReview(record) })
         body.addView(MaterialButton(this).apply {
             text = "Apri PDF"
             setOnClickListener { openPdf(record) }
@@ -739,6 +744,15 @@ class ScannerActivity : AppCompatActivity() {
         val uuid = intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty()
         val localId = intent.getLongExtra(Ge360Contracts.EXTRA_JOBSITE_LOCAL_ID, 0L)
         return JobsiteContextPolicy.resolve(uuid, localId, jobsiteStore::getByGe360Id, jobsiteStore::get)
+    }
+
+    private fun openDdtReview(record: ScannerDocument) {
+        val target = Intent(Ge360Contracts.ACTION_REVIEW_DDT).setPackage(packageName)
+            .putExtra(Ge360Contracts.EXTRA_DDT_DOCUMENT_ID, record.ge360Id)
+        if (record.jobsiteId.isNotBlank()) target.putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, record.jobsiteId)
+        runCatching { startActivity(target) }.onFailure {
+            Toast.makeText(this, "Verifica materiali non disponibile", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun offerFirReview(record: ScannerDocument) {
