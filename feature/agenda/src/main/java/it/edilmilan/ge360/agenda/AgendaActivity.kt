@@ -171,17 +171,6 @@ class AgendaActivity : AppCompatActivity() {
                 }.setNegativeButton("Chiudi", null).show()
         }
         root.addView(viewButton, LinearLayout.LayoutParams(-1,-2))
-        val shortcuts = LinearLayout(this).apply {
-            orientation = if (resources.configuration.screenWidthDp >= 360 && resources.configuration.fontScale <= 1.25f)
-                LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            val wide = orientation == LinearLayout.HORIZONTAL
-            listOf("Oggi","Note","Attivita'").forEach { mode ->
-                addView(geSecondaryButton(modeLabel(mode)) { selectMode(mode) },
-                    if (wide) LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd = dp(4) }
-                    else LinearLayout.LayoutParams(-1,-2))
-            }
-        }
-        root.addView(shortcuts)
         list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(8), 0, dp(12))
@@ -460,7 +449,7 @@ class AgendaActivity : AppCompatActivity() {
         val body = EditText(this).apply {
             hint = "Dettagli (facoltativi)"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            minLines = 3
+            minLines = 2
             maxLines = 6
             gravity = Gravity.TOP
             setText(entry.body)
@@ -470,6 +459,12 @@ class AgendaActivity : AppCompatActivity() {
             text = if (dueAt == 0L) "＋ Imposta data e ora" else formatter.format(Date(dueAt))
             isAllCaps = false
         }
+        val removeDate = geSecondaryButton("Rimuovi data") {}
+        fun updateDateControls() {
+            dateButton.text = if (dueAt == 0L) "＋ Imposta data e ora" else formatter.format(Date(dueAt))
+            removeDate.visibility = if (dueAt > 0L) View.VISIBLE else View.GONE
+        }
+        removeDate.setOnClickListener { dueAt = 0L; updateDateControls() }
         dateButton.setOnClickListener {
             val c = Calendar.getInstance().apply { if (dueAt > 0) timeInMillis = dueAt }
             DatePickerDialog(this, { _, year, month, day ->
@@ -481,24 +476,18 @@ class AgendaActivity : AppCompatActivity() {
                     selected.set(Calendar.HOUR_OF_DAY, hour)
                     selected.set(Calendar.MINUTE, minute)
                     dueAt = selected.timeInMillis
-                    dateButton.text = formatter.format(Date(dueAt))
+                    updateDateControls()
                 }, c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), true).show()
             }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
         }
         dateButton.applyGe360Secondary()
-        val removeDate = geSecondaryButton("Rimuovi data") {
-            dueAt = 0L; dateButton.text = "＋ Imposta data e ora"
-        }
-        val dateGroup = LinearLayout(this).apply {
+         val dateGroup = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(dateButton)
             if (entry.kind != AgendaEntry.EVENT) addView(removeDate)
         }
         if (entry.kind == AgendaEntry.NOTE && dueAt == 0L) advanced.addView(dateGroup) else form.addView(dateGroup)
-        removeDate.visibility = if (dueAt > 0L) View.VISIBLE else View.GONE
-        dateButton.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            removeDate.visibility = if (dueAt > 0L) View.VISIBLE else View.GONE
-        }
+        updateDateControls()
         val high = CheckBox(this).apply { text = "Priorita' alta"; isChecked = entry.priority == AgendaEntry.HIGH }
         val privateScope = CheckBox(this).apply { text = "Privato (non inviare al Data Hub)"; isChecked = entry.scope == AgendaEntry.PRIVATE }
         advanced.addView(high)
@@ -574,7 +563,7 @@ class AgendaActivity : AppCompatActivity() {
         jobButton.applyGe360Secondary()
         advanced.addView(jobButton)
         val hasAdvanced = entry.priority == AgendaEntry.HIGH || entry.repeat != AgendaEntry.REPEAT_NONE ||
-            entry.clientGe360Id.isNotBlank() || entry.jobsiteGe360Id.isNotBlank()
+            entry.reminderLeadMinutes > 0 || entry.clientGe360Id.isNotBlank() || entry.jobsiteGe360Id.isNotBlank()
         advanced.visibility = if (hasAdvanced) View.VISIBLE else View.GONE
         val toggle = geSecondaryButton(if (hasAdvanced) "Meno opzioni" else "Altre opzioni · collegamenti e priorità") {}
         toggle.setOnClickListener {

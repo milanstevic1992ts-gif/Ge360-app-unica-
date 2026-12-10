@@ -283,8 +283,13 @@ class JobsitesActivity : AppCompatActivity() {
             Toast.makeText(this, "Clienti non disponibili: riprova", Toast.LENGTH_LONG).show()
             return
         }
-        val clientOptions = mutableListOf<ClientRecord?>().apply { add(null); addAll(allClients) }
-        val clientLabels = clientOptions.map { it?.fullName() ?: "Nessun cliente collegato" }
+        val missingOriginal = existing != null && (existing.clientId > 0 || existing.clientGe360Id.isNotBlank()) &&
+            allClients.none { if (existing.clientGe360Id.isNotBlank()) it.ge360Id == existing.clientGe360Id else it.id == existing.clientId }
+        val clientOptions = mutableListOf<ClientRecord?>().apply { add(null); if (missingOriginal) add(null); addAll(allClients) }
+        val clientLabels = clientOptions.mapIndexed { index, client ->
+            if (missingOriginal && index == 1) "Mantieni: ${existing?.clientName.orEmpty().ifBlank { "cliente non disponibile" }}"
+            else client?.fullName() ?: "Nessun cliente collegato"
+        }
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -294,7 +299,12 @@ class JobsitesActivity : AppCompatActivity() {
         val clientSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@JobsitesActivity, android.R.layout.simple_spinner_dropdown_item, clientLabels)
             val selected = existing?.clientId ?: intent.getLongExtra(EXTRA_CLIENT_ID, 0)
-            val index = clientOptions.indexOfFirst { it?.id == selected }.coerceAtLeast(0)
+            val index = when {
+                missingOriginal -> 1
+                existing != null && existing.clientGe360Id.isNotBlank() ->
+                    clientOptions.indexOfFirst { it?.ge360Id == existing.clientGe360Id }.coerceAtLeast(0)
+                else -> clientOptions.indexOfFirst { it?.id == selected }.coerceAtLeast(0)
+            }
             setSelection(index)
         }
         content.addView(label("Cliente (facoltativo)")); content.addView(clientSpinner)
@@ -353,9 +363,7 @@ class JobsitesActivity : AppCompatActivity() {
                 val record = existing?.copy() ?: JobsiteRecord()
                 // If the original client has disappeared, preserve the saved link
                 // instead of silently clearing it on an unrelated edit.
-                val missingOriginal = existing != null && (existing.clientId > 0 || existing.clientGe360Id.isNotBlank()) &&
-                    allClients.none { it.id == existing.clientId || (existing.clientGe360Id.isNotBlank() && it.ge360Id == existing.clientGe360Id) }
-                if (!missingOriginal || chosenClient != null) {
+                if (!(missingOriginal && clientSpinner.selectedItemPosition == 1)) {
                     record.clientId = chosenClient?.id ?: 0
                     record.clientGe360Id = chosenClient?.ge360Id.orEmpty()
                     record.clientName = chosenClient?.fullName().orEmpty()
