@@ -252,6 +252,9 @@ private fun MaterialButton.geButtonStates(fill: Int, ink: Int) {
     rippleColor = geFeedbackColor(ink)
     minimumHeight = context.dp(GeTouch.MINIMUM)
     minHeight = context.dp(GeTouch.MINIMUM)
+    textSize = GeType.BODY
+    isSingleLine = false
+    setPadding(context.dp(GeSpace.MD), context.dp(GeSpace.SM), context.dp(GeSpace.MD), context.dp(GeSpace.SM))
 }
 
 fun MaterialButton.applyGe360Primary() {

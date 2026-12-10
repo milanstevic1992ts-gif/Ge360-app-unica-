@@ -145,10 +145,14 @@ fun Context.geStatTile(
 
 /** Riga orizzontale di riquadri numerici a larghezza uguale. */
 fun Context.geStatRow(vararg tiles: View): LinearLayout = LinearLayout(this).apply {
-    orientation = LinearLayout.HORIZONTAL
+    val stacked = GeVisualPolicy.stackActions(resources.configuration.screenWidthDp,
+        resources.configuration.fontScale, tiles.size)
+    orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
     tiles.forEachIndexed { index, tile ->
-        addView(tile, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-            if (index > 0) marginStart = dp(GeSpace.SM)
+        addView(tile, LinearLayout.LayoutParams(
+            if (stacked) ViewGroup.LayoutParams.MATCH_PARENT else 0,
+            ViewGroup.LayoutParams.WRAP_CONTENT, if (stacked) 0f else 1f).apply {
+            if (index > 0) { if (stacked) topMargin = dp(GeSpace.SM) else marginStart = dp(GeSpace.SM) }
         })
     }
 }
@@ -196,7 +200,8 @@ fun Context.geFilterRow(
         setPadding(dp(GeSpace.XS), 0, dp(GeSpace.XS), 0)
     }
     val row = GeFilterRow(this).apply {
-        isHorizontalScrollBarEnabled = false
+        isHorizontalScrollBarEnabled = true
+        isScrollbarFadingEnabled = false
         clipToPadding = false
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -259,22 +264,29 @@ fun Context.geInput(
 ): EditText = EditText(this).apply {
     this.hint = hint
     isSingleLine = singleLine
-    this.inputType = inputType
+    this.inputType = if (singleLine) inputType else inputType or InputType.TYPE_TEXT_FLAG_MULTI_LINE
     setText(initial)
+    applyGe360Input()
+    if (!singleLine) gravity = Gravity.TOP
+}
+
+/** Apply visuals only: preserve existing input type, selection, text and listeners. */
+fun EditText.applyGe360Input() {
+    Ge360Brand.sync(context)
     textSize = GeType.BODY
     setTextColor(Ge360Brand.Text)
     setHintTextColor(Ge360Brand.TextSecondary)
     background = StateListDrawable().apply {
-        addState(intArrayOf(android.R.attr.state_focused), brandRounded(
+        addState(intArrayOf(android.R.attr.state_focused), context.brandRounded(
             fill = Ge360Brand.Surface, stroke = Ge360Brand.Accent,
             radiusDp = GeRadius.CONTROL, strokeDp = 2))
-        addState(intArrayOf(), brandRounded(
+        addState(intArrayOf(), context.brandRounded(
             fill = Ge360Brand.Surface, stroke = Ge360Brand.BorderStrong,
             radiusDp = GeRadius.CONTROL))
     }
-    setPadding(dp(GeSpace.MD), dp(GeSpace.SM), dp(GeSpace.MD), dp(GeSpace.SM))
-    minimumHeight = dp(GeTouch.MINIMUM)
-    if (!singleLine) gravity = Gravity.TOP
+    setPadding(context.dp(GeSpace.MD), context.dp(GeSpace.SM), context.dp(GeSpace.MD), context.dp(GeSpace.SM))
+    minimumHeight = context.dp(GeTouch.MINIMUM)
+    
 }
 
 /** Campo di ricerca, con la lente come prefisso testuale. */
@@ -323,7 +335,7 @@ fun Context.geEmptyState(
             setOnClickListener { onAction() }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                dp(GeTouch.MINIMUM)
+                ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(GeSpace.XL) }
         })
     }
@@ -366,11 +378,16 @@ class GeListContainer(context: Context) : FrameLayout(context) {
 
 /** Barra di azioni in fondo alla schermata, bersagli comodi anche con i guanti. */
 fun Context.geActionBar(vararg actions: MaterialButton): LinearLayout = LinearLayout(this).apply {
-    orientation = LinearLayout.HORIZONTAL
+    val stacked = GeVisualPolicy.stackActions(resources.configuration.screenWidthDp,
+        resources.configuration.fontScale, actions.size)
+    orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
     setPadding(0, dp(GeSpace.SM), 0, 0)
     actions.forEachIndexed { index, action ->
-        addView(action, LinearLayout.LayoutParams(0, dp(GeTouch.COMFORTABLE), 1f).apply {
-            if (index > 0) marginStart = dp(GeSpace.SM)
+        action.minimumHeight = dp(GeTouch.COMFORTABLE)
+        addView(action, LinearLayout.LayoutParams(
+            if (stacked) ViewGroup.LayoutParams.MATCH_PARENT else 0,
+            ViewGroup.LayoutParams.WRAP_CONTENT, if (stacked) 0f else 1f).apply {
+            if (index > 0) { if (stacked) topMargin = dp(GeSpace.SM) else marginStart = dp(GeSpace.SM) }
         })
     }
 }
@@ -389,4 +406,21 @@ fun Context.geSecondaryButton(label: String, onClick: () -> Unit): MaterialButto
         text = label
         applyGe360Secondary()
         setOnClickListener { onClick() }
+    }
+
+/** Compact, accessible filter: all choices remain reachable on narrow displays. */
+fun Context.geChoiceButton(label: String, dialogTitle: String, options: () -> List<String>,
+                           selectedIndex: () -> Int, onSelect: (Int) -> Unit): MaterialButton =
+    geSecondaryButton(label) {
+        val choices = options()
+        if (choices.isNotEmpty()) {
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle(dialogTitle)
+                .setSingleChoiceItems(choices.toTypedArray(), selectedIndex()) { dialog, index ->
+                    dialog.dismiss()
+                    if (index in choices.indices) onSelect(index)
+                }
+                .setNegativeButton("Chiudi", null)
+                .show()
+        }
     }

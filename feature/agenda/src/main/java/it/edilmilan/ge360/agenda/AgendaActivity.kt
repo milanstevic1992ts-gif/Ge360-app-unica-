@@ -21,6 +21,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import it.edilmilan.ge360.core.common.ui.applyGe360Input
+import it.edilmilan.ge360.core.common.ui.geChoiceButton
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -37,6 +40,8 @@ import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.core.common.ui.geSearchInput
 import it.edilmilan.ge360.core.common.ui.geSignatureText
 import it.edilmilan.ge360.core.common.ui.GeType
+import it.edilmilan.ge360.core.common.ui.applyGe360Card
+import it.edilmilan.ge360.core.common.ui.geActionBar
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
 import it.edilmilan.ge360.core.common.ui.applyGe360Secondary
 import java.text.SimpleDateFormat
@@ -164,11 +169,9 @@ class AgendaActivity : AppCompatActivity() {
             })
         }
         root.addView(search)
-        viewButton = geSecondaryButton("Vista: ${modeLabel(filter)} ▾") {
-            AlertDialog.Builder(this).setTitle("Scegli vista")
-                .setSingleChoiceItems(modes.map(::modeLabel).toTypedArray(), modes.indexOf(filter)) { dialog, index ->
-                    dialog.dismiss(); selectMode(modes[index])
-                }.setNegativeButton("Chiudi", null).show()
+        viewButton = geChoiceButton("Vista: ${modeLabel(filter)} ▾", "Scegli vista",
+            options = { modes.map(::modeLabel) }, selectedIndex = { modes.indexOf(filter) }) { index ->
+            selectMode(modes[index])
         }
         root.addView(viewButton, LinearLayout.LayoutParams(-1,-2))
         list = LinearLayout(this).apply {
@@ -178,7 +181,7 @@ class AgendaActivity : AppCompatActivity() {
         root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1,0,1f))
         val create = gePrimaryButton("+ Nuova nota") { edit(newEntry(AgendaEntry.NOTE)) }
         val other = geSecondaryButton("+ Impegno") {
-            AlertDialog.Builder(this).setTitle("Nuovo impegno")
+            MaterialAlertDialogBuilder(this).setTitle("Nuovo impegno")
                 .setItems(arrayOf("Attività da fare","Appuntamento")) { _, index ->
                     edit(newEntry(if (index == 0) AgendaEntry.TASK else AgendaEntry.EVENT))
                 }.setNegativeButton("Annulla", null).show()
@@ -305,10 +308,7 @@ class AgendaActivity : AppCompatActivity() {
         })
         sources.forEach { source ->
             list.addView(MaterialCardView(this).apply {
-                radius = dp(16).toFloat()
-                setCardBackgroundColor(Ge360Brand.Surface)
-                strokeColor = Ge360Brand.Border
-                strokeWidth = dp(1)
+                applyGe360Card()
                 isClickable = true
                 isFocusable = true
                 setOnClickListener { openOriginal(source) }
@@ -349,10 +349,7 @@ class AgendaActivity : AppCompatActivity() {
 
     private fun entryCard(entry: AgendaEntry, now: Long, shownAt: Long = entry.dueAt): View = MaterialCardView(this).apply {
 
-        radius = dp(18).toFloat()
-        setCardBackgroundColor(Ge360Brand.Surface)
-        strokeColor = Ge360Brand.Border
-        strokeWidth = dp(1)
+        applyGe360Card()
         isClickable = true
         isFocusable = true
         setOnClickListener { edit(entry) }
@@ -403,7 +400,7 @@ class AgendaActivity : AppCompatActivity() {
         if (entry.kind != AgendaEntry.NOTE) options += if (entry.completed) "Riapri" else if (entry.repeat != AgendaEntry.REPEAT_NONE) "Completa la prossima occorrenza" else "Completa"
         if (entry.kind == AgendaEntry.NOTE) options += "Trasforma in attivita'"
         options += "Elimina"
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle(entry.title)
             .setItems(options.toTypedArray()) { _, index ->
                 when (options[index]) {
@@ -414,7 +411,7 @@ class AgendaActivity : AppCompatActivity() {
                         store.promoteNote(entry.id)
                         filter = "Attivita'"
                     }
-                    "Elimina" -> AlertDialog.Builder(this)
+                    "Elimina" -> MaterialAlertDialogBuilder(this)
                         .setTitle("Eliminare questo elemento?")
                         .setMessage("Questa operazione non si puo' annullare. La nota originale non viene eliminata convertendola in attivita'.")
                         .setNegativeButton("Annulla", null)
@@ -440,6 +437,7 @@ class AgendaActivity : AppCompatActivity() {
             setPadding(dp(17), dp(8), dp(17), dp(10))
         }
         val title = EditText(this).apply {
+            applyGe360Input()
             hint = if (entry.kind == AgendaEntry.NOTE) "Cosa vuoi ricordare?" else if (entry.kind == AgendaEntry.EVENT) "Con chi o dove?" else "Cosa devi fare?"
             isSingleLine = true
             setText(entry.title)
@@ -447,6 +445,7 @@ class AgendaActivity : AppCompatActivity() {
         form.addView(title)
         val advanced = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val body = EditText(this).apply {
+            applyGe360Input()
             hint = "Dettagli (facoltativi)"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             minLines = 2
@@ -506,7 +505,7 @@ class AgendaActivity : AppCompatActivity() {
                 isAllCaps = false
                 setOnClickListener {
                     val control = this
-                    AlertDialog.Builder(this@AgendaActivity)
+                    MaterialAlertDialogBuilder(this@AgendaActivity)
                         .setTitle("Ripetizione")
                         .setItems(labels) { _, index ->
                             repeatRule = options[index]
@@ -523,7 +522,7 @@ class AgendaActivity : AppCompatActivity() {
                 isAllCaps = false
                 setOnClickListener {
                     val control = this
-                    AlertDialog.Builder(this@AgendaActivity)
+                    MaterialAlertDialogBuilder(this@AgendaActivity)
                         .setTitle("Anticipo del promemoria")
                         .setItems(descriptions) { _, index ->
                             leadMinutes = times[index]
@@ -538,7 +537,7 @@ class AgendaActivity : AppCompatActivity() {
                 val clients = ClientStore(this)
                 val options = try { clients.search().filter { it.ge360Id.isNotBlank() } } finally { clients.close() }
                 val labels = arrayOf("Nessuno") + options.map { it.fullName() }.toTypedArray()
-                AlertDialog.Builder(this).setTitle("Collega cliente")
+                MaterialAlertDialogBuilder(this).setTitle("Collega cliente")
                     .setItems(labels) { _, idx ->
                         clientId = if (idx == 0) "" else options[idx - 1].ge360Id
                         clientButton.text = if (idx == 0) "Collega cliente (facoltativo)" else labels[idx]
@@ -553,7 +552,7 @@ class AgendaActivity : AppCompatActivity() {
                 val jobs = JobsiteStore(this)
                 val options = try { jobs.list().filter { it.ge360Id.isNotBlank() } } finally { jobs.close() }
                 val labels = arrayOf("Nessuno") + options.map { it.displayTitle() }.toTypedArray()
-                AlertDialog.Builder(this).setTitle("Collega cantiere")
+                MaterialAlertDialogBuilder(this).setTitle("Collega cantiere")
                     .setItems(labels) { _, idx ->
                         jobsiteId = if (idx == 0) "" else options[idx - 1].ge360Id
                         jobButton.text = if (idx == 0) "Collega cantiere (facoltativo)" else labels[idx]
@@ -573,7 +572,7 @@ class AgendaActivity : AppCompatActivity() {
         }
         form.addView(toggle)
         form.addView(advanced)
-        val dialog = AlertDialog.Builder(this)
+        val dialog = MaterialAlertDialogBuilder(this)
             .setTitle((if (entry.title.isBlank()) "Nuovo" else "Modifica") + when (entry.kind) {
                 AgendaEntry.NOTE -> " · Nota"
                 AgendaEntry.TASK -> " · Attività"
