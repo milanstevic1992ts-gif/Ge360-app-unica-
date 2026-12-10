@@ -24,6 +24,9 @@ import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import it.edilmilan.ge360.core.common.ui.applyGe360Input
 import it.edilmilan.ge360.core.common.ui.geChoiceButton
+import it.edilmilan.ge360.core.common.ui.geAdvancedSection
+import it.edilmilan.ge360.core.common.ui.geSearchChoice
+import it.edilmilan.ge360.core.common.ui.GeSmartEntryPolicy
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -480,9 +483,22 @@ class AgendaActivity : AppCompatActivity() {
             }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
         }
         dateButton.applyGe360Secondary()
-         val dateGroup = LinearLayout(this).apply {
+        val quickDates = geSecondaryButton("Oggi / domani") {
+            val zone = java.time.ZoneId.systemDefault()
+            val now = System.currentTimeMillis()
+            val values = listOf(0L, 1L).map { GeSmartEntryPolicy.quickDueAt(now, dueAt, it, zone) }
+            val labels = arrayOf("Oggi · " + formatter.format(Date(values[0])),
+                "Domani · " + formatter.format(Date(values[1])))
+            MaterialAlertDialogBuilder(this).setTitle("Scegli una scadenza")
+                .setItems(labels) { _, i ->
+                    dueAt = values[i]
+                    updateDateControls()
+                }.setNegativeButton("Annulla", null).show()
+        }
+        val dateGroup = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(dateButton)
+            addView(quickDates)
             if (entry.kind != AgendaEntry.EVENT) addView(removeDate)
         }
         if (entry.kind == AgendaEntry.NOTE && dueAt == 0L) advanced.addView(dateGroup) else form.addView(dateGroup)
@@ -536,12 +552,14 @@ class AgendaActivity : AppCompatActivity() {
             runCatching {
                 val clients = ClientStore(this)
                 val options = try { clients.search().filter { it.ge360Id.isNotBlank() } } finally { clients.close() }
-                val labels = arrayOf("Nessuno") + options.map { it.fullName() }.toTypedArray()
-                MaterialAlertDialogBuilder(this).setTitle("Collega cliente")
-                    .setItems(labels) { _, idx ->
-                        clientId = if (idx == 0) "" else options[idx - 1].ge360Id
-                        clientButton.text = if (idx == 0) "Collega cliente (facoltativo)" else labels[idx]
-                    }.show()
+                val labels = listOf("Nessuno") + options.map {
+                    listOf(it.fullName(), it.phone, it.address).filter { part -> part.isNotBlank() }.joinToString(" · ")
+                }
+                val selected = if (clientId.isBlank()) 0 else options.indexOfFirst { it.ge360Id == clientId }.let { if (it < 0) -1 else it + 1 }
+                geSearchChoice("Collega cliente", labels, selected, fixedCount = 1) { idx ->
+                    clientId = if (idx == 0) "" else options[idx - 1].ge360Id
+                    clientButton.text = if (idx == 0) "Collega cliente (facoltativo)" else options[idx - 1].fullName()
+                }
             }.onFailure { message("Clienti non disponibili") }
         }
         clientButton.applyGe360Secondary()
@@ -551,27 +569,21 @@ class AgendaActivity : AppCompatActivity() {
             runCatching {
                 val jobs = JobsiteStore(this)
                 val options = try { jobs.list().filter { it.ge360Id.isNotBlank() } } finally { jobs.close() }
-                val labels = arrayOf("Nessuno") + options.map { it.displayTitle() }.toTypedArray()
-                MaterialAlertDialogBuilder(this).setTitle("Collega cantiere")
-                    .setItems(labels) { _, idx ->
-                        jobsiteId = if (idx == 0) "" else options[idx - 1].ge360Id
-                        jobButton.text = if (idx == 0) "Collega cantiere (facoltativo)" else labels[idx]
-                    }.show()
+                val labels = listOf("Nessuno") + options.map {
+                    listOf(it.displayTitle(), it.code, it.address).filter { part -> part.isNotBlank() }.distinct().joinToString(" · ")
+                }
+                val selected = if (jobsiteId.isBlank()) 0 else options.indexOfFirst { it.ge360Id == jobsiteId }.let { if (it < 0) -1 else it + 1 }
+                geSearchChoice("Collega cantiere", labels, selected, fixedCount = 1) { idx ->
+                    jobsiteId = if (idx == 0) "" else options[idx - 1].ge360Id
+                    jobButton.text = if (idx == 0) "Collega cantiere (facoltativo)" else options[idx - 1].displayTitle()
+                }
             }.onFailure { message("Cantieri non disponibili") }
         }
         jobButton.applyGe360Secondary()
         advanced.addView(jobButton)
         val hasAdvanced = entry.priority == AgendaEntry.HIGH || entry.repeat != AgendaEntry.REPEAT_NONE ||
             entry.reminderLeadMinutes > 0 || entry.clientGe360Id.isNotBlank() || entry.jobsiteGe360Id.isNotBlank()
-        advanced.visibility = if (hasAdvanced) View.VISIBLE else View.GONE
-        val toggle = geSecondaryButton(if (hasAdvanced) "Meno opzioni" else "Altre opzioni · collegamenti e priorità") {}
-        toggle.setOnClickListener {
-            val show = advanced.visibility != View.VISIBLE
-            advanced.visibility = if (show) View.VISIBLE else View.GONE
-            toggle.text = if (show) "Meno opzioni" else "Altre opzioni · collegamenti e priorità"
-        }
-        form.addView(toggle)
-        form.addView(advanced)
+        geAdvancedSection(form, advanced, hasAdvanced, "Collegamenti e priorità")
         val dialog = MaterialAlertDialogBuilder(this)
             .setTitle((if (entry.title.isBlank()) "Nuovo" else "Modifica") + when (entry.kind) {
                 AgendaEntry.NOTE -> " · Nota"

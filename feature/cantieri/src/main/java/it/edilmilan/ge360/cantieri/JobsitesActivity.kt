@@ -4,6 +4,9 @@ import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import it.edilmilan.ge360.core.common.ui.applyGe360Input
 import it.edilmilan.ge360.core.common.ui.geChoiceButton
+import it.edilmilan.ge360.core.common.ui.geAdvancedSection
+import it.edilmilan.ge360.core.common.ui.geSearchChoice
+import it.edilmilan.ge360.core.common.ui.GeSmartEntryPolicy
 import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
@@ -297,21 +300,46 @@ class JobsitesActivity : AppCompatActivity() {
             setPadding(dp(20), dp(4), dp(20), 0)
         }
 
-        val clientSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(this@JobsitesActivity, android.R.layout.simple_spinner_dropdown_item, clientLabels)
-            val selected = existing?.clientId ?: intent.getLongExtra(EXTRA_CLIENT_ID, 0)
-            val index = when {
-                missingOriginal -> 1
-                existing != null && existing.clientGe360Id.isNotBlank() ->
-                    clientOptions.indexOfFirst { it?.ge360Id == existing.clientGe360Id }.coerceAtLeast(0)
-                else -> clientOptions.indexOfFirst { it?.id == selected }.coerceAtLeast(0)
-            }
-            setSelection(index)
+        val selected = existing?.clientId ?: intent.getLongExtra(EXTRA_CLIENT_ID, 0)
+        var clientIndex = when {
+            missingOriginal -> 1
+            existing != null && existing.clientGe360Id.isNotBlank() ->
+                clientOptions.indexOfFirst { it?.ge360Id == existing.clientGe360Id }.coerceAtLeast(0)
+            else -> clientOptions.indexOfFirst { it?.id == selected }.coerceAtLeast(0)
         }
-        content.addView(label("Cliente (facoltativo)")); content.addView(clientSpinner)
-
         val title = field("Nome cantiere", existing?.title.orEmpty())
         val address = field("Indirizzo", existing?.address.orEmpty())
+        val addressSuggestion = geSecondaryButton("Usa indirizzo cliente") {}
+        fun updateAddressSuggestion() {
+            val suggestion = GeSmartEntryPolicy.suggestedAddress(address.text.toString(),
+                clientOptions.getOrNull(clientIndex)?.address)
+            addressSuggestion.visibility = if (suggestion == null) View.GONE else View.VISIBLE
+            addressSuggestion.text = if (suggestion == null) "Usa indirizzo cliente" else "Usa: " + suggestion
+            addressSuggestion.setOnClickListener {
+                if (suggestion != null && address.text.isBlank()) address.setText(suggestion)
+            }
+        }
+        val searchLabels = clientLabels.mapIndexed { index, label ->
+            val linked = clientOptions[index]
+            listOf(label, linked?.phone.orEmpty(), linked?.address.orEmpty())
+                .filter { it.isNotBlank() }.joinToString(" · ")
+        }
+        val clientButton = geSecondaryButton(clientLabels[clientIndex]) {}
+        clientButton.setOnClickListener {
+            geSearchChoice("Scegli cliente", searchLabels, clientIndex,
+                fixedCount = if (missingOriginal) 2 else 1) { index ->
+                clientIndex = index
+                clientButton.text = clientLabels[index]
+                updateAddressSuggestion()
+            }
+        }
+        address.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = updateAddressSuggestion()
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        updateAddressSuggestion()
+        content.addView(label("Cliente (facoltativo)")); content.addView(clientButton)
         val typeSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@JobsitesActivity, android.R.layout.simple_spinner_dropdown_item, JobsiteStore.WORK_TYPES)
             val index = JobsiteStore.WORK_TYPES.indexOf(existing?.workType).takeIf { it >= 0 } ?: 0
@@ -328,6 +356,7 @@ class JobsitesActivity : AppCompatActivity() {
 
         content.addView(label("Nome o descrizione breve")); content.addView(title)
         content.addView(label("Indirizzo (facoltativo)")); content.addView(address)
+        content.addView(addressSuggestion)
         content.addView(label("Tipo lavoro")); content.addView(typeSpinner)
         val advanced = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -335,17 +364,9 @@ class JobsitesActivity : AppCompatActivity() {
             addView(label("Inizio")); addView(start)
             addView(label("Fine prevista")); addView(end)
             addView(label("Note")); addView(notes)
-            visibility = if (existing == null) View.GONE else View.VISIBLE
         }
-        val toggle = geSecondaryButton(if (existing == null) "Altri dettagli · stato, date, note" else "Meno dettagli") {}
-        toggle.setOnClickListener {
-            val show = advanced.visibility != View.VISIBLE
-            advanced.visibility = if (show) View.VISIBLE else View.GONE
-            toggle.text = if (show) "Meno dettagli" else "Altri dettagli · stato, date, note"
-        }
-        content.addView(geSignatureText("Per iniziare basta un cliente, un nome o un indirizzo. Puoi completare la scheda in seguito.",GeType.BODY_SM))
-        content.addView(toggle)
-        content.addView(advanced)
+        content.addView(geSignatureText("Basta un cliente, un nome o un indirizzo.", GeType.BODY_SM))
+        geAdvancedSection(content, advanced, existing != null, "Stato, date e note")
 
         val scroll = ScrollView(this).apply { addView(content) }
         val dialog = MaterialAlertDialogBuilder(this)
@@ -360,17 +381,17 @@ class JobsitesActivity : AppCompatActivity() {
 
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val chosenClient = clientOptions.getOrNull(clientSpinner.selectedItemPosition)
+                val chosenClient = clientOptions.getOrNull(clientIndex)
                 val record = existing?.copy() ?: JobsiteRecord()
                 // If the original client has disappeared, preserve the saved link
                 // instead of silently clearing it on an unrelated edit.
-                if (!(missingOriginal && clientSpinner.selectedItemPosition == 1)) {
+                if (!(missingOriginal && clientIndex == 1)) {
                     record.clientId = chosenClient?.id ?: 0
                     record.clientGe360Id = chosenClient?.ge360Id.orEmpty()
                     record.clientName = chosenClient?.fullName().orEmpty()
                 }
                 record.title = title.text.toString().trim()
-                record.address = address.text.toString().trim().ifEmpty { chosenClient?.address.orEmpty() }
+                record.address = address.text.toString().trim()
                 record.workType = typeSpinner.selectedItem.toString()
                 record.status = statusSpinner.selectedItem.toString()
                 record.startDate = start.text.toString().trim()

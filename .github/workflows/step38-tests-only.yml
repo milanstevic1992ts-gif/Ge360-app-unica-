@@ -9,6 +9,7 @@ on:
       - 'feat/step-41-workforce-intelligence'
       - 'feat/step-42-human-experience'
       - 'feat/step-43-universal-design-system'
+      - 'feat/step-44-smart-data-entry'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'
@@ -17,6 +18,7 @@ on:
       - 'feat/step-40-smart-workforce'
       - 'feat/step-41-workforce-intelligence'
       - 'feat/step-42-human-experience'
+      - 'feat/step-43-universal-design-system'
 
 permissions:
   contents: read
