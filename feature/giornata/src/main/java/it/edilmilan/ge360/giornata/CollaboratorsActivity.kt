@@ -88,7 +88,7 @@ class CollaboratorsActivity : AppCompatActivity() {
         body.addView(sectionTitle("NUOVO REGISTRO COMPENSI",
             "Compensi settimanali e a cottimo, separati dalle ore e dai pagamenti storici."))
         body.addView(MaterialButton(this).apply {
-            text = "APRI COMPENSI · SETTIMANA / COTTIMO"
+            text = "PERSONALE · PAGHE E CANTIERI"
             minHeight = dp(54)
             setOnClickListener {
                 startActivity(Intent(this@CollaboratorsActivity, CompensationActivity::class.java))
@@ -177,7 +177,13 @@ class CollaboratorsActivity : AppCompatActivity() {
             addView(MaterialButton(this@CollaboratorsActivity).apply {
                 text = if (payment == null) "✓  PAGATO · ${money(SlobodanWeeklyPay.WEEKLY_AMOUNT)}" else "MODIFICA PAGAMENTO"
                 minHeight = dp(54)
-                setOnClickListener { showPaymentDialog(payment, weekStart) }
+                setOnClickListener {
+                    val exists = CompensationStore(this@CollaboratorsActivity).use { ledger ->
+                        PersonnelPayRules.weeklyExists(slobodan.ge360Id, weekStart, ledger.agreements(), ledger.accruals())
+                    }
+                    if (exists) Toast.makeText(this@CollaboratorsActivity, "Settimana già nel registro Compensi: registra il pagamento lì", Toast.LENGTH_LONG).show()
+                    else showPaymentDialog(payment, weekStart)
+                }
             }, full(dp(58)).apply { topMargin = dp(13) })
         })
     }
@@ -302,6 +308,13 @@ class CollaboratorsActivity : AppCompatActivity() {
                 val amount = parseMoney(amountInput.text.toString())
                 if (amount <= 0.0) {
                     amountInput.error = "Inserisci un importo valido"
+                    return@setOnClickListener
+                }
+                val exists = CompensationStore(this).use { ledger ->
+                    PersonnelPayRules.weeklyExists(slobodan.ge360Id, weekStart, ledger.agreements(), ledger.accruals())
+                }
+                if (exists) {
+                    Toast.makeText(this, "Settimana già nel registro Compensi", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
                 SlobodanWeeklyPay.savePayment(

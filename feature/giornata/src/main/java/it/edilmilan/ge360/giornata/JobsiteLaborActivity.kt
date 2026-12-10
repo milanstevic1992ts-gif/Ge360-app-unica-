@@ -104,6 +104,10 @@ class JobsiteLaborActivity : AppCompatActivity() {
             setOnClickListener { openDailyTimer() }
         }, full(dp(52)).apply { topMargin = dp(8) })
 
+        body.addView(MaterialButton(this).apply {
+            text = "Personale · paghe e cantieri"
+            setOnClickListener { startActivity(Intent(this@JobsiteLaborActivity, CompensationActivity::class.java)) }
+        }, full(dp(52)))
         summaryBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(summaryBox)
 

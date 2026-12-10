@@ -325,7 +325,7 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
         return out
     }
 
-    fun saveAssignment(record: PersonnelAssignment): Long = writableDatabase.atomicWrite {
+    fun saveAssignment(record: PersonnelAssignment, requireNew: Boolean = false): Long = writableDatabase.atomicWrite {
         require(record.personnelId.isNotBlank()) { "Persona obbligatoria" }
         require(record.jobsiteId.isNotBlank()) { "Cantiere obbligatorio" }
         require(runCatching { LocalDate.parse(record.workDate) }.isSuccess) { "Data non valida" }
@@ -335,6 +335,12 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
         record.updatedAt = now
         record.plannedMinutes = record.plannedMinutes.coerceIn(15, 24 * 60)
         val existing = assignmentFor(record.personnelId, record.jobsiteId, record.workDate)
+        if (requireNew) {
+            require(record.id <= 0 && existing == null) { "Assegnazione già presente: modifica quella esistente" }
+            val planned = assignments(LocalDate.parse(record.workDate), LocalDate.parse(record.workDate),
+                personnelId = record.personnelId).sumOf { it.plannedMinutes }
+            require(planned + record.plannedMinutes <= 24 * 60) { "Superate 24 ore pianificate per la giornata" }
+        }
         if (record.id <= 0 && existing != null && existing.ge360Id != record.ge360Id) {
             record.id = existing.id
             record.ge360Id = existing.ge360Id
