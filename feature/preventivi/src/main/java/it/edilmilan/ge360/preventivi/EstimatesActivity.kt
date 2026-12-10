@@ -1212,9 +1212,11 @@ class EstimatesActivity : AppCompatActivity() {
 
     private fun pickQuickWork(r: EstimateRecord, confirmations: MutableMap<String, String>, done: () -> Unit) {
         val prices = store.priceList()
-        val history = SmartPricing(runCatching { store.smartPricingHistory(r.id) }.getOrElse { emptyList() })
+        val history = SmartPricing(runCatching { store.smartPricingHistory(r.id) }.getOrElse {
+            toast("Storico prezzi non disponibile: puoi usare il listino o inserire un prezzo")
+            emptyList()
+        })
         val custom = history.customWorks()
-        val related = SmartPricing.relatedCodes(r.items)
         val pricedCodes = prices.map { it.code }.toSet()
         val technical = StandardWorkCatalog.entries.associateBy { it.code }
         val entries = prices.map {
@@ -1245,7 +1247,7 @@ class EstimatesActivity : AppCompatActivity() {
         }
         root.addView(query, lp52())
         lateinit var redraw: () -> Unit
-        val scopes = listOf("Tutte", "Preferiti", "Recenti") + if (related.isNotEmpty()) listOf("Abbinati") else emptyList()
+        val scopes = listOf("Tutte", "Preferiti", "Recenti", "Abbinati")
         root.addView(geFilterRow(scopes, "Tutte") { selected ->
             scope = when (selected) {
                 "Preferiti" -> QuickEstimateInput.Scope.FAVORITES
@@ -1311,7 +1313,7 @@ class EstimatesActivity : AppCompatActivity() {
             val searchText = query.text.toString()
             browsing = QuickEstimateInput.browsingCategories(searchText, selectedCategory, scope)
             visible = QuickEstimateInput.search(allEntries, searchText,
-                selectedCategory ?: "Tutte", recent, favorites, scope, related - r.items.map { it.priceListCode }.toSet())
+                selectedCategory ?: "Tutte", recent, favorites, scope, SmartPricing.relatedCodes(r.items))
             categoryBack.visibility = if (selectedCategory == null) View.GONE else View.VISIBLE
             query.hint = selectedCategory?.let { "Cerca in $it…" } ?: "Cerca qualsiasi lavorazione…"
             empty.text = when (scope) {
@@ -1442,6 +1444,7 @@ class EstimatesActivity : AppCompatActivity() {
             setSelection(units.indexOf(item.unit).coerceAtLeast(0))
             isEnabled = item.priceListCode.isBlank()
         }
+        var appliedHistoryText: String? = null
         val historyButton = historical?.let { sample ->
             quickButton("Usa storico: ${euro(sample.item.unitPrice)}", secondary = true) {
                 val selected = units.getOrElse(unit.selectedItemPosition) { item.unit }
@@ -1449,7 +1452,11 @@ class EstimatesActivity : AppCompatActivity() {
                     priceMode = if (selected == item.unit) item.priceMode else if (selected in listOf("corpo", "forfait")) "body" else "unit")
                 if (SmartPricing.key(current) != SmartPricing.key(sample.item)) {
                     toast("Nome, unità o ambito cambiati: verifica il prezzo manualmente")
-                } else price.setText(sample.item.unitPrice.toString().replace('.', ','))
+                } else {
+                    val value = sample.item.unitPrice.toString().replace('.', ',')
+                    appliedHistoryText = value
+                    price.setText(value)
+                }
             }.also {
                 val date = java.text.SimpleDateFormat("dd/MM/yyyy", Locale.ITALY).format(java.util.Date(sample.at))
                 root.addView(quickText("Ultimo prezzo salvato · ${sample.status} · $date. Verifica materiali e condizioni.", 12))
@@ -1504,7 +1511,16 @@ class EstimatesActivity : AppCompatActivity() {
             if (historical != null) {
                 val current = item.copy(name = name.text.toString().trim(), unit = selected,
                     priceMode = if (selected == item.unit) item.priceMode else if (body) "body" else "unit")
-                historyButton?.isEnabled = SmartPricing.key(current) == SmartPricing.key(historical.item)
+                val sameScope = SmartPricing.key(current) == SmartPricing.key(historical.item)
+                historyButton?.isEnabled = sameScope
+                if (!sameScope && appliedHistoryText != null) {
+                    val applied = appliedHistoryText
+                    appliedHistoryText = null
+                    if (price.text.toString() == applied) {
+                        price.setText("")
+                        return
+                    }
+                }
             }
             quantityLabel.text = "Quantità ($selected)"
             priceLabel.text = if (body) "Importo a corpo (€)" else "Prezzo per $selected (€)"
