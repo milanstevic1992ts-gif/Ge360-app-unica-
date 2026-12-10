@@ -476,6 +476,11 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
         return readSessions(clauses.joinToString(" AND "), args.toTypedArray(), "started_at DESC")
     }
 
+    fun sessionsBetween(start: LocalDate, end: LocalDate): List<WorkSession> {
+        require(!end.isBefore(start))
+        return readSessions("work_date>=? AND work_date<=?", arrayOf(start.toString(),end.toString()), "started_at ASC")
+    }
+
     fun sessionsForJobsite(jobsiteId: String): List<WorkSession> =
         if (jobsiteId.isBlank()) emptyList() else readSessions("jobsite_id=?", arrayOf(jobsiteId), "started_at ASC")
 

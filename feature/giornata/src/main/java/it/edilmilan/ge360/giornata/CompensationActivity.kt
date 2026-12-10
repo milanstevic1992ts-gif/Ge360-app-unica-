@@ -15,6 +15,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
+import it.edilmilan.ge360.core.common.ui.GeReadLoader
 import it.edilmilan.ge360.core.common.economy.EconomicEngine
 import it.edilmilan.ge360.core.common.economy.ExpenseControlPolicy
 import it.edilmilan.ge360.scanner.DocumentStore
@@ -31,6 +32,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.NumberFormat
 import java.time.LocalDate
+import java.time.YearMonth
 import java.util.Locale
 import java.util.UUID
 
@@ -45,6 +47,7 @@ class CompensationActivity : AppCompatActivity() {
     private lateinit var ledger: CompensationStore
     private lateinit var finance: FinanceStore
     private lateinit var body: LinearLayout
+    private val intelligenceLoader = GeReadLoader<WorkforceMonthlyReport.Report>()
     private var pendingInvoiceAccrualId: String? = null
     private var pendingProofPaymentId: String? = null
     private val proofPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -135,6 +138,7 @@ class CompensationActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        intelligenceLoader.cancel()
         ledger.close()
         finance.close()
         jobs.close()
@@ -185,6 +189,7 @@ class CompensationActivity : AppCompatActivity() {
         body.addView(action("+ REGISTRA PERSONA") { registerPayPerson() })
         body.addView(action("CALENDARIO SQUADRE") { showWorkforceWeek() })
         body.addView(action("VERIFICA PAGHE SETTIMANALI") { reviewWeeklyPay() })
+        body.addView(action("STATISTICHE PERSONALE E CANTIERI") { showMonthlyIntelligence() })
         personnel.values.filter { it.active }.sortedBy { it.name.lowercase(Locale.ITALY) }.forEach { person ->
             val profile = PersonnelPayRules.current(agreements.values.toList(), person.ge360Id)
             val box = LinearLayout(this).apply {
@@ -349,6 +354,97 @@ class CompensationActivity : AppCompatActivity() {
             val box = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
             body.addView(card, box)
+        }
+    }
+
+    private fun showMonthlyIntelligence(initial: YearMonth = YearMonth.now(java.time.ZoneId.of("Europe/Rome"))) {
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12),dp(6),dp(12),dp(12)) }
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Statistiche mensili")
+            .setView(ScrollView(this).apply { addView(form) }).setNegativeButton("Chiudi", null).create()
+        dialog.setOnDismissListener { intelligenceLoader.cancel() }
+        var month = initial
+        var showPeople = true
+        var snapshot: WorkforceMonthlyReport.Report? = null
+        val context = applicationContext
+        fun minutes(value: Long) = "${value / 60}h ${value % 60}m"
+        fun render() {
+            form.removeAllViews()
+            form.addView(text(month.atDay(1).format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy",Locale.ITALY)),20f,true))
+            form.addView(action("← Mese precedente") { month = month.minusMonths(1); snapshot = null; dialog.dismiss(); showMonthlyIntelligence(month) })
+            if (month < YearMonth.now(java.time.ZoneId.of("Europe/Rome"))) form.addView(action("Mese successivo →") {
+                month = month.plusMonths(1); snapshot = null; dialog.dismiss(); showMonthlyIntelligence(month)
+            })
+            val report = snapshot
+            if (report == null) {
+                form.addView(text("Caricamento statistiche…",14f,false))
+                return
+            }
+            form.addView(text("Compensi maturati · ${money(report.totalAccruedCents)}",18f,true))
+            form.addView(text("Pagamenti registrati per questi maturati (saldo attuale) · ${money(report.totalPaidOnAccrualsCents)}",13f,false))
+            form.addView(text("Residuo · ${money(report.totalAccruedCents - report.totalPaidOnAccrualsCents)}",14f,true))
+            form.addView(text("Maturati non attribuiti · ${money(report.unallocatedCents)}",13f,false))
+            form.addView(text("Cassa aziendale del mese · Entrate ${money(report.monthlyIncomeCents)} · Uscite ${money(report.monthlyExpenseCents)}",13f,true))
+            form.addView(text("Saldo di cassa · ${money(Math.subtractExact(report.monthlyIncomeCents,report.monthlyExpenseCents))} (non utile netto)",14f,true))
+            form.addView(text("I compensi seguono la fine del periodo (la settimana intera nel mese della domenica). La cassa segue la data dei movimenti. I valori non si sommano alle stime orarie.",12f,false))
+            if (report.unassignedSessions > 0 || report.invalidQuantityRecords > 0 || report.multiSiteQuantityRecords > 0) {
+                form.addView(text("Verifiche: ${report.unassignedSessions} sessioni senza operatore riconosciuto; ${report.invalidQuantityRecords} quantità non verificabili; ${report.multiSiteQuantityRecords} quantità non ripartibili per cantiere.",13f,true))
+            }
+            form.addView(action(if (showPeople) "VEDI CANTIERI" else "VEDI PERSONALE") { showPeople = !showPeople; render() })
+            form.addView(text(if (showPeople) "PERSONALE" else "CANTIERI",19f,true))
+            val rows = if (showPeople) report.people else report.sites
+            if (rows.isEmpty()) form.addView(text("Nessuna registrazione nel periodo",13f,false))
+            rows.forEach { row ->
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(dp(12),dp(8),dp(12),dp(8)); setBackgroundColor(Ge360Brand.Surface)
+                }
+                card.addView(text(row.label,17f,true))
+                card.addView(text("Ore chiuse ${minutes(row.closedMinutes)} · Pianificate ${minutes(row.plannedMinutes)}",13f,false))
+                if (row.openSessions > 0 || row.overlappingSessions > 0 || row.unratedMinutes > 0) {
+                    card.addView(text("Da verificare: ${row.openSessions} sessioni aperte, ${row.overlappingSessions} sovrapposizioni, ${minutes(row.unratedMinutes)} senza tariffa.",12f,true))
+                }
+                card.addView(text("Costo maturato · ${money(row.accruedCents)}",15f,true))
+                if (showPeople) {
+                    card.addView(text("Pagato registrato ${money(row.paidOnAccrualsCents)} · Residuo ${money(row.remainingCents)}",13f,false))
+                } else {
+                    card.addView(text("Entrate ${money(row.incomeCents)} · Uscite ${money(row.expenseCents)}",13f,false))
+                    card.addView(text("Saldo cassa ${money(row.cashBalanceCents)}",14f,true))
+                }
+                card.addView(text("Stima oraria storica (alternativa, non aggiuntiva) · ${money(row.hourlyEstimateCents)}",12f,false))
+                val perHour = WorkforceMonthlyReport.indicativeCostPerHour(row)
+                if (perHour != null) card.addView(text("Maturato / ore chiuse del mese · ${money(perHour)}/h (indicativo, non tariffa)",12f,false))
+                card.addView(text(if (row.measuredAccruals > 0)
+                    "m² dichiarati nei nuovi maturati: ${row.documentedSquareMetres.stripTrailingZeros().toPlainString()} · ${row.measuredAccruals} registrazioni"
+                    else "Metri quadrati documentati: non disponibili",13f,false))
+                form.addView(card,LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(8) })
+            }
+            form.addView(text("Le quantità si riferiscono a lavorazioni anche diverse: non sono un indice comparabile di produttività. Per l'utile servono ricavi di competenza, materiali, costi indiretti e riconciliazione ore/compensi.",12f,false))
+        }
+        render()
+        dialog.show()
+        val requested = month
+        intelligenceLoader.submit(work = {
+            val start = requested.atDay(1); val end = requested.atEndOfMonth()
+            DailyStore(context).use { attendance ->
+                JobsiteStore(context).use { jobStore ->
+                    CompensationStore(context).use { comp ->
+                        FinanceStore(context).use { cash ->
+                            WorkforceMonthlyReport.calculate(requested,attendance.personnel(false),
+                                jobStore.list().associate { it.ge360Id to it.displayTitle() },
+                                attendance.sessionsBetween(start,end),attendance.assignments(start,end),
+                                comp.agreements(),comp.accruals(),comp.payments(),
+                                comp.allocations().map { CompensationJobsiteAllocationV1(it.uuid,it.accrualId,it.jobsiteId,it.cents) },
+                                cash.businessBetween(start,end))
+                        }
+                    }
+                }
+            }
+        }) { result ->
+            if (!isFinishing && !isDestroyed && dialog.isShowing) result.onSuccess {
+                snapshot = it; render()
+            }.onFailure {
+                form.addView(text("Statistiche non disponibili: ${it.message ?: "controlla gli archivi"}",14f,true))
+                form.addView(action("RIPROVA") { dialog.dismiss(); showMonthlyIntelligence(requested) })
+            }
         }
     }
 
@@ -523,8 +619,10 @@ class CompensationActivity : AppCompatActivity() {
                         PersonnelPayType.SQUARE_METRE -> "${qty!!.stripTrailingZeros().toPlainString()} m² × ${money(cents)}/m²"
                         PersonnelPayType.BODY -> "A corpo"
                     } + if (note.isBlank()) "" else " · $note"
+                    val agreementDescription = if (profile.type == PersonnelPayType.SQUARE_METRE)
+                        WorkforceMonthlyReport.quantityDescription(requireNotNull(qty), cents, label) else label
                     val agreement = CompensationAgreementV1(UUID.randomUUID().toString(), person.ge360Id,
-                        profile.type.mode, amount, label)
+                        profile.type.mode, amount, agreementDescription)
                     val accrual = CompensationAccrualV1(UUID.randomUUID().toString(), agreement.ge360Id, amount,
                         CompensationAccrualStatus.CONFIRMED, start, end, label)
                     agreement to accrual
