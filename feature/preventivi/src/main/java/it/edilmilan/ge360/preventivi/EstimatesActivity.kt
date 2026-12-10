@@ -1106,11 +1106,15 @@ class EstimatesActivity : AppCompatActivity() {
         val pricedCodes = prices.map { it.code }.toSet()
         val technical = StandardWorkCatalog.entries.associateBy { it.code }
         val entries = prices.map {
-            QuickWorkChoice(it.code, it.name, it.category, it.unit, it.suggestedPrice,
-                technical[it.code]?.searchableText().orEmpty())
+            QuickWorkChoice(it.code, it.name, QuickEstimateInput.catalogCategory(it.code, it.category),
+                it.unit, it.suggestedPrice, it.category + " " + technical[it.code]?.searchableText().orEmpty())
         } + StandardWorkCatalog.entries.filter { it.code !in pricedCodes }.map {
-            QuickWorkChoice(it.code, it.title, it.group, it.unit, null, it.searchableText())
+            QuickWorkChoice(it.code, it.title, QuickEstimateInput.catalogCategory(it.code, it.group),
+                it.unit, null, it.searchableText())
         }
+        val categoryCards = QuickEstimateInput.categoryCounts(entries)
+        var selectedCategory: String? = null
+        var browsing = true
         val preferences = getSharedPreferences("quick_estimate_ui", MODE_PRIVATE)
         var recent = preferences.getString("recent_codes", "").orEmpty().split("|")
         var favorites = preferences.getStringSet("favorite_codes", emptySet()).orEmpty().toSet()
@@ -1118,8 +1122,8 @@ class EstimatesActivity : AppCompatActivity() {
         val root = quickPage()
         val dialog = quickPageDialog(root)
         var added = 0
-        root.addView(quickHeader("Lavorazioni", "Cerca nel listino e nel capitolato", "Chiudi") { dialog.dismiss() })
-        val query = geSearchInput("Cerca pittura, stucco, piastrelle…").apply {
+        root.addView(quickHeader("Aggiungi lavorazione", "Scegli una categoria o cerca un lavoro", "Chiudi") { dialog.dismiss() })
+        val query = geSearchInput("Cerca qualsiasi lavorazione…").apply {
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
             textSize = 17f
         }
@@ -1131,26 +1135,30 @@ class EstimatesActivity : AppCompatActivity() {
                 "Recenti" -> QuickEstimateInput.Scope.RECENT
                 else -> QuickEstimateInput.Scope.ALL
             }
+            selectedCategory = null
             redraw()
         })
-        val categories = listOf("Tutte") + entries.map { it.category }.distinct().sorted()
-        val category = Spinner(this).apply {
-            adapter = ArrayAdapter(this@EstimatesActivity, android.R.layout.simple_spinner_dropdown_item, categories)
-            contentDescription = "Filtra per categoria"
-        }
-        root.addView(category, lp52())
+        val categoryBack = quickButton("← Tutte le categorie", secondary = true) {
+            selectedCategory = null
+            redraw()
+        }.apply { visibility = View.GONE }
+        root.addView(categoryBack, LinearLayout.LayoutParams(-1, -2))
         val summary = quickText("", 13)
         root.addView(summary)
         var visible = emptyList<QuickWorkChoice>()
         val rows = object : BaseAdapter() {
-            override fun getCount() = visible.size
-            override fun getItem(position: Int) = visible[position]
+            override fun getCount() = if (browsing) categoryCards.size else visible.size
+            override fun getItem(position: Int): Any = if (browsing) categoryCards[position] else visible[position]
             override fun getItemId(position: Int) = position.toLong()
             override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
-                val choice = getItem(position)
+                if (browsing) {
+                    val (name, count) = categoryCards[position]
+                    return quickWorkCard(name, "", "$count lavorazioni", "›", "", null)
+                }
+                val choice = visible[position]
                 val starred = choice.code in favorites
                 return quickWorkCard(choice.name,
-                    choice.category + if (choice.code in recent) " · Recente" else "",
+                    choice.category + " · " + choice.unit + if (choice.code in recent) " · Recente" else "",
                     choice.price?.let { "${euro(it)}/${choice.unit} · Listino" } ?: "Prezzo da inserire",
                     if (starred) "★" else "☆",
                     if (starred) "Rimuovi ${choice.name} dai preferiti" else "Salva ${choice.name} nei preferiti") {
@@ -1175,20 +1183,25 @@ class EstimatesActivity : AppCompatActivity() {
             addView(quickButton("+ Voce libera", secondary = true) {
                 val item = EstimateItem(ge360Id = UUID.randomUUID().toString(), name = "")
                 editQuickItem(item, r, confirmations, isNew = true, priceMissing = true) {
-                    r.items += item; added++; finish.text = "Fatto ($added)"; summary.text = "${visible.size} risultati · $added aggiunte"; done()
+                    r.items += item; added++; finish.text = "Fatto ($added)"; redraw(); done()
                 }
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
             addView(finish, LinearLayout.LayoutParams(0, -2, 1f))
         })
         redraw = {
-            visible = QuickEstimateInput.search(entries, query.text.toString(),
-                categories.getOrElse(category.selectedItemPosition) { "Tutte" }, recent, favorites, scope)
+            val searchText = query.text.toString()
+            browsing = QuickEstimateInput.browsingCategories(searchText, selectedCategory, scope)
+            visible = QuickEstimateInput.search(entries, searchText,
+                selectedCategory ?: "Tutte", recent, favorites, scope)
+            categoryBack.visibility = if (selectedCategory == null) View.GONE else View.VISIBLE
+            query.hint = selectedCategory?.let { "Cerca in $it…" } ?: "Cerca qualsiasi lavorazione…"
             empty.text = when (scope) {
                 QuickEstimateInput.Scope.FAVORITES -> "Nessun preferito qui.\nTocca la stella in Tutte per aggiungerne."
                 QuickEstimateInput.Scope.RECENT -> "Nessuna lavorazione recente per questo filtro."
                 else -> "Nessun risultato.\nProva un altro termine o una voce libera."
             }
-            summary.text = "${visible.size} risultati · $added aggiunte · Tocca la voce per aggiungere"
+            summary.text = if (browsing) "${categoryCards.size} categorie · $added aggiunte"
+                else "${selectedCategory ?: "Lavorazioni"} · ${visible.size} risultati · $added aggiunte"
             rows.notifyDataSetChanged()
         }
         query.addTextChangedListener(object : TextWatcher {
@@ -1203,8 +1216,13 @@ class EstimatesActivity : AppCompatActivity() {
                 query.clearFocus(); true
             } else false
         }
-        category.onItemSelectedListener = Selected { redraw() }
         list.setOnItemClickListener { _, _, position, _ ->
+            if (browsing) {
+                selectedCategory = categoryCards.getOrNull(position)?.first ?: return@setOnItemClickListener
+                redraw()
+                list.setSelection(0)
+                return@setOnItemClickListener
+            }
             val choice = visible.getOrNull(position) ?: return@setOnItemClickListener
             val standard = StandardWorkCatalog.entries.firstOrNull { it.code == choice.code }
             if (standard != null && r.items.any { it.priceListCode == choice.code }) {
@@ -1214,7 +1232,7 @@ class EstimatesActivity : AppCompatActivity() {
             val price = prices.firstOrNull { it.code == choice.code }
             val item = standard?.toEstimateItem() ?: EstimateItem(
                 ge360Id = UUID.randomUUID().toString(), priceListCode = choice.code,
-                category = choice.category, name = choice.name, unit = choice.unit,
+                category = price?.category ?: choice.category, name = choice.name, unit = choice.unit,
                 priceMode = price?.priceMode ?: "unit")
             if (price != null) {
                 item.unit = price.unit
@@ -1234,7 +1252,13 @@ class EstimatesActivity : AppCompatActivity() {
             }
         }
         redraw()
-        showQuickPage(dialog) { dialog.dismiss() }
+        showQuickPage(dialog) {
+            if (selectedCategory != null) {
+                selectedCategory = null
+                redraw()
+                list.setSelection(0)
+            } else dialog.dismiss()
+        }
     }
 
     private fun editQuickItem(

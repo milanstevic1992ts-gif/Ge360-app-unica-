@@ -28,6 +28,30 @@ internal object QuickEstimateInput {
     internal fun words(text: String): List<String> = normalized(text).trim()
         .split(Regex("\\s+")).filter { it.isNotBlank() }
 
+    /** Display-only grouping: never changes persisted price-list categories or codes. */
+    fun catalogCategory(code: String, rawCategory: String): String {
+        if (code == "CAP-20" || code == "CAP-21" || code.startsWith("IMP-")) return "Impermeabilizzazioni"
+        if (code == "CAP-37") return "Isolamenti"
+        if (code == "CAP-30" || code == "CAP-31") return "Porte e serramenti"
+        if (code in setOf("CAP-18", "CAP-19")) return "Battiscopa e profili"
+        return when (normalized(rawCategory.trim())) {
+            "rasature e pitturazioni", "pitture e finiture" -> "Pitture e rasature"
+            "pavimenti", "pavimenti e rivestimenti" -> "Pavimenti e rivestimenti"
+            "cartongesso", "cartongesso e vani tecnici" -> "Cartongesso"
+            "bagni a corpo", "impermeabilizzazioni e bagno" -> "Bagni"
+            "murature e ripristini", "chiusura tracce" -> "Muratura e ripristini"
+            "massetti e supporti" -> "Massetti e sottofondi"
+            "esterni" -> "Terrazze ed esterni"
+            else -> rawCategory.trim().ifBlank { "Personalizzate" }
+        }
+    }
+
+    fun categoryCounts(rows: List<QuickWorkChoice>): List<Pair<String, Int>> =
+        rows.groupingBy { it.category }.eachCount().toList().sortedBy { normalized(it.first) }
+
+    fun browsingCategories(query: String, category: String?, scope: Scope): Boolean =
+        query.isBlank() && category == null && scope == Scope.ALL
+
     fun toggleFavorite(current: Set<String>, code: String): Set<String> =
         if (code.isBlank()) current else if (code in current) current - code else current + code
 
