@@ -12,6 +12,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -116,13 +117,18 @@ class MainActivity : BaseGeActivity() {
             }
             elevation = dp(12).toFloat()
         }
-        root.addView(
-            bottomBar,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(navigationHeightDp)
-            ).apply { gravity = Gravity.BOTTOM }
-        )
+        val scrollTabs = GeVisualPolicy.navigationNeedsScroll(resources.configuration.screenWidthDp,
+            resources.configuration.fontScale, 5)
+        val navHost = HorizontalScrollView(this).apply {
+            isFillViewport = true
+            isHorizontalScrollBarEnabled = scrollTabs
+            isScrollbarFadingEnabled = false
+            addView(bottomBar, FrameLayout.LayoutParams(
+                if (scrollTabs) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        root.addView(navHost, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(navigationHeightDp)).apply { gravity = Gravity.BOTTOM })
 
         val tabs = linkedMapOf(
             R.id.nav_home to createNavTab("Oggi", R.drawable.ic_nav_home),
@@ -135,7 +141,9 @@ class MainActivity : BaseGeActivity() {
         tabs.forEach { (destination, tab) ->
             bottomBar.addView(
                 tab.container,
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                LinearLayout.LayoutParams(
+                    if (scrollTabs) dp(GeVisualPolicy.navigationTabWidth(resources.configuration.fontScale)) else 0,
+                    ViewGroup.LayoutParams.MATCH_PARENT, if (scrollTabs) 0f else 1f).apply {
                     marginStart = dp(2)
                     marginEnd = dp(2)
                 }
@@ -169,7 +177,7 @@ class MainActivity : BaseGeActivity() {
         // qui le lasciamo lo spazio che il sistema dichiara.
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val bottom = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom
-            bottomBar.updateLayoutParams<FrameLayout.LayoutParams> { height = dp(navigationHeightDp) + bottom }
+            navHost.updateLayoutParams<FrameLayout.LayoutParams> { height = dp(navigationHeightDp) + bottom }
             bottomBar.setPadding(
                 dp(GeSpace.SM),
                 dp(GeSpace.SM),
@@ -208,7 +216,7 @@ class MainActivity : BaseGeActivity() {
             isClickable = true
             isFocusable = true
             contentDescription = label
-            setPadding(dp(2), dp(GeSpace.SM), dp(2), dp(GeSpace.SM))
+            setPadding(dp(2), dp(GeSpace.XS), dp(2), dp(GeSpace.XS))
             addView(icon)
             addView(text)
         }
@@ -340,6 +348,10 @@ class MainActivity : BaseGeActivity() {
             val tint = if (selected) Ge360Brand.Accent else Ge360Brand.TextSecondary
 
             tab.container.isSelected = selected
+            if (selected) tab.container.post {
+                tab.container.requestRectangleOnScreen(android.graphics.Rect(0, 0,
+                    tab.container.width, tab.container.height), true)
+            }
             tab.icon.setColorFilter(tint)
             tab.label.setTextColor(tint)
             tab.label.setTypeface(tab.label.typeface, if (selected) Typeface.BOLD else Typeface.NORMAL)

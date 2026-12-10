@@ -40,6 +40,8 @@ import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.core.common.Ge360Contracts
 import it.edilmilan.ge360.core.common.JobsiteContextPolicy
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
+import it.edilmilan.ge360.core.common.ui.applyGe360Input
+import it.edilmilan.ge360.core.common.economy.EconomicEngine
 import it.edilmilan.ge360.spese.FinanceRecord
 import it.edilmilan.ge360.spese.FinanceScope
 import it.edilmilan.ge360.spese.FinanceStore
@@ -273,10 +275,11 @@ class ScannerActivity : AppCompatActivity() {
             setPadding(0, dp(8), 0, 0)
         }
         fun field(value: String, hintValue: String = ""): EditText = EditText(this).apply {
+            applyGe360Input()
             setText(value)
             hint = hintValue
             isSingleLine = true
-        }.also { content.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))) }
+        }.also { content.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
 
         content.addView(label("Tipo documento"))
         val types = listOf("FIR", "FATTURA", "DDT", "SCONTRINO", "RICEVUTA", "ALTRO")
@@ -303,11 +306,14 @@ class ScannerActivity : AppCompatActivity() {
 
         content.addView(label("Cantiere"))
         val jobsites = jobsiteStore.list()
-        val jobsiteLabels = mutableListOf("Nessun cantiere").apply { addAll(jobsites.map { "${it.code} · ${it.displayTitle()}" }) }
+        val missingJob = record.jobsiteId.isNotBlank() && jobsites.none { it.ge360Id == record.jobsiteId }
+        val fixedLabels = if (missingJob) listOf("Nessun cantiere", "Mantieni collegamento non disponibile")
+            else listOf("Nessun cantiere")
+        val jobsiteLabels = fixedLabels + jobsites.map { "${it.code} · ${it.displayTitle()}" }
         val jobsiteSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@ScannerActivity, android.R.layout.simple_spinner_dropdown_item, jobsiteLabels)
             val idx = jobsites.indexOfFirst { it.ge360Id == record.jobsiteId }
-            setSelection(if (idx >= 0) idx + 1 else 0)
+            setSelection(if (idx >= 0) idx + fixedLabels.size else if (missingJob) 1 else 0)
         }
         content.addView(jobsiteSpinner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
 
@@ -349,7 +355,8 @@ class ScannerActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
                 val amount = total.text.toString().replace(',', '.').toDoubleOrNull()
-                if (createExpense.isChecked && (amount == null || !amount.isFinite() || amount <= 0.0)) {
+                if (createExpense.isChecked && (amount == null || !amount.isFinite() || amount <= 0.0 ||
+                        !runCatching { EconomicEngine.euroDouble(EconomicEngine.cents(amount)) == amount }.getOrDefault(false))) {
                     total.error = "Serve un totale valido per creare/aggiornare la Spesa"
                     return@setOnClickListener
                 }
@@ -359,8 +366,18 @@ class ScannerActivity : AppCompatActivity() {
                 record.documentDate = parsedDate
                 record.totalAmount = amount
                 record.category = categorySpinner.selectedItem.toString()
-                if (jobsiteSpinner.selectedItemPosition > 0) applyJobsite(record, jobsites[jobsiteSpinner.selectedItemPosition - 1])
-                else clearJobsite(record)
+                val position = jobsiteSpinner.selectedItemPosition
+                if (position == 0) clearJobsite(record)
+                else if (position >= fixedLabels.size) {
+                    val chosen = jobsites.getOrNull(position - fixedLabels.size)
+                        ?.let { jobsiteStore.getByGe360Id(it.ge360Id) }
+                    if (chosen == null) {
+                        Toast.makeText(this, "Cantiere non disponibile: scegli di nuovo", Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
+                    applyJobsite(record, chosen)
+                }
+                // Position 1 with missingJob preserves the original UUID/code/title.
                 if (staleExpenseLink && !createExpense.isChecked) {
                     record.expenseGe360Id = ""
                     record.status = ScannerDocument.STATUS_REVIEWED
