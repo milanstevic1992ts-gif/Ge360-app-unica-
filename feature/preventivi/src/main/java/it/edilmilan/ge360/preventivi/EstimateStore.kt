@@ -1281,6 +1281,50 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         }.toMutableList()
     ).also { save(it) }
 
+    /** Bounded history projection: one query, no customer details or per-estimate loads. */
+    internal fun smartPricingHistory(excludeEstimateId: Long): List<SavedWorkPrice> {
+        val out = mutableListOf<SavedWorkPrice>()
+        val states = SmartPricing.statuses.toList()
+        val placeholders = states.joinToString(",") { "?" }
+        readableDatabase.rawQuery("""
+            SELECT i.*, e.status AS history_status, e.updated_at AS history_at
+            FROM estimate_items i JOIN estimates e ON e.id=i.estimate_id
+            WHERE e.id<>? AND e.status IN ($placeholders)
+              AND i.included=1 AND i.optional=0 AND i.unit_price>0
+              AND NOT EXISTS (SELECT 1 FROM estimate_metric_sources m WHERE m.item_ge360_id=i.ge360_id)
+            ORDER BY e.updated_at DESC, i.id DESC LIMIT 1500
+        """.trimIndent(), (listOf(excludeEstimateId.toString()) + states).toTypedArray()).use { c ->
+            while (c.moveToNext()) out += SavedWorkPrice(itemFromCursor(c), c.str("history_status"), c.long("history_at"))
+        }
+        return out
+    }
+
+    /** Explicit list-price edit, compare-and-set to avoid overwriting newer edits. */
+    internal fun confirmSmartListPrice(previous: PriceEntry, amount: Double) {
+        require(amount.isFinite() && amount >= 0.0)
+        val count = writableDatabase.update("price_list", ContentValues().apply {
+            put("suggested_price", amount)
+            put("updated_at", maxOf(System.currentTimeMillis(), previous.updatedAt + 1))
+        }, "id=? AND code=? AND updated_at=? AND active=1",
+            arrayOf(previous.id.toString(), previous.code, previous.updatedAt.toString()))
+        check(count == 1) { "Listino cambiato: riapri la voce" }
+    }
+
+    /** New reusable entry, never replaces an existing code. */
+    internal fun insertSmartListWork(item: EstimateItem) {
+        require(item.name.isNotBlank() && item.unit.isNotBlank() && item.unitPrice.isFinite() && item.unitPrice >= 0.0)
+        writableDatabase.insertOrThrow("price_list", null, ContentValues().apply {
+            put("code", "CUS-" + UUID.randomUUID().toString().uppercase(Locale.ROOT))
+            put("name", item.name.trim())
+            put("category", item.category.trim().ifBlank { "Personalizzate" })
+            put("unit", item.unit)
+            put("suggested_price", item.unitPrice)
+            put("price_mode", if (SmartPricing.body(item)) "body" else "unit")
+            put("active", 1)
+            put("updated_at", System.currentTimeMillis())
+        })
+    }
+
     fun priceList(query: String = ""): List<PriceEntry> {
         val out = mutableListOf<PriceEntry>()
         val where = if (query.isBlank()) "active=1" else "active=1 AND (code LIKE ? OR name LIKE ? OR category LIKE ?)"
