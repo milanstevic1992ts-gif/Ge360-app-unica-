@@ -39,33 +39,30 @@ object DocumentParser {
 
     fun parse(text: String): ParsedDocument {
         val clean = text.replace('\u00A0', ' ').trim()
-        val upper = stripAccents(clean).uppercase()
-        val sem = isSemMuiesan(upper)
+        val decision = DocumentClassificationEngine.classify(clean)
+        return parseRecognized(clean, decision)
+    }
 
-        // Il parser FIR e' separato dalle regole fatture/DDT: il codice stampato in testata
-        // (es. ABCDE 000123 XY) e' l'identificativo canonico del formulario.
-        val fir = FirOcrClassifier.detect(clean)
-        val type = when {
-            fir != null -> "FIR"
-            "DOCUMENTO DI TRASPORTO" in upper || Regex("\\bDDT\\b").containsMatchIn(upper) -> "DDT"
-            "FATTURA" in upper || "INVOICE" in upper -> "FATTURA"
-            "SCONTRINO" in upper || "DOCUMENTO COMMERCIALE" in upper -> "SCONTRINO"
-            "RICEVUTA" in upper -> "RICEVUTA"
-            else -> "ALTRO"
-        }
+    internal fun parseRecognized(text: String, decision: DocumentClassificationEngine.Decision): ParsedDocument {
+        if (decision.state != DocumentClassificationEngine.State.RECOGNIZED) return ParsedDocument()
+        val clean = text.replace('\u00A0', ' ').trim()
+        val upper = stripAccents(clean).uppercase(java.util.Locale.ROOT)
+        val sem = isSemMuiesan(upper)
+        val fir = if (decision.type == "FIR") FirOcrClassifier.detect(clean) else null
+        val type = decision.type
 
         val date = dateRx.find(clean)?.let { normalizeDate(it.groupValues[1], it.groupValues[2], it.groupValues[3]) }
         val number = when (type) {
             "FIR" -> fir?.number
             "DDT" -> ddtNumberRx.find(clean)?.groupValues?.getOrNull(1)
-                ?: numberRx.find(clean)?.groupValues?.getOrNull(1)
+                ?: documentNumberOnHeader(clean, "DDT|DOCUMENTO DI TRASPORTO")
             "FATTURA" -> invoiceDocumentNumberRx.find(clean)?.groupValues?.getOrNull(1)
-                ?: numberRx.find(clean)?.groupValues?.getOrNull(1)
-            else -> numberRx.find(clean)?.groupValues?.getOrNull(1)
+                ?: documentNumberOnHeader(clean, "FATTURA|INVOICE")
+            else -> numberRx.find(clean)?.groupValues?.getOrNull(1)?.takeIf { it.any(Char::isDigit) }
         }
 
         // Sul FIR numeri come peso, EER, albo e targa non devono mai essere interpretati come importi.
-        val total = if (type == "FIR") null else {
+        val total = if (type in setOf("FIR", "DDT")) null else {
             documentTotalRx.findAll(clean).mapNotNull { it.groupValues.getOrNull(1)?.toMoney() }.lastOrNull()
                 ?: totalRx.findAll(clean).mapNotNull { it.groupValues.getOrNull(1)?.toMoney() }.lastOrNull()
                 ?: if (type == "SCONTRINO" || type == "RICEVUTA") {
@@ -73,11 +70,11 @@ object DocumentParser {
                 } else null
         }
 
-        val taxable = if (type == "FIR") null else labeledMoney(
+        val taxable = if (type in setOf("FIR", "DDT")) null else labeledMoney(
             clean,
             "tot\\.?\\s*imponibile|totale\\s+imponibile|imponibile"
         )
-        val vat = if (type == "FIR") null else labeledMoney(
+        val vat = if (type in setOf("FIR", "DDT")) null else labeledMoney(
             clean,
             "tot\\.?\\s*(?:imposta|iva)|totale\\s+(?:imposta|iva)|imposta|iva"
         )
@@ -131,6 +128,11 @@ object DocumentParser {
         )
     }
 
+    private fun documentNumberOnHeader(text: String, labels: String): String? {
+        val rx = Regex("(?im)^\\s*(?:$labels)\\s*(?:n(?:r|umero)?\\.?\\s*)?[:#-]?\\s*([A-Z0-9][A-Z0-9/_-]*)")
+        return rx.findAll(text).map { it.groupValues[1] }.firstOrNull { it.any(Char::isDigit) }
+    }
+
     private fun labeledMoney(text: String, labels: String): Double? {
         val rx = Regex("(?i)(?:$labels)[^0-9]{0,45}(?:€|eur)?\\s*($amountPattern)")
         return rx.findAll(text).mapNotNull { it.groupValues.getOrNull(1)?.toMoney() }.lastOrNull()
@@ -166,9 +168,9 @@ object DocumentParser {
                 !it.contains("documento", true)
         }
 
-    private fun normalizeDate(d: String, m: String, rawYear: String): String {
+    private fun normalizeDate(d: String, m: String, rawYear: String): String? {
         val year = if (rawYear.length == 2) "20$rawYear" else rawYear
-        return "$year-${m.padStart(2, '0')}-${d.padStart(2, '0')}"
+        return runCatching { java.time.LocalDate.of(year.toInt(), m.toInt(), d.toInt()).toString() }.getOrNull()
     }
 
     private fun roundMoney(value: Double) = kotlin.math.round(value * 100.0) / 100.0

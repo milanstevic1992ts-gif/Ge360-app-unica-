@@ -324,12 +324,18 @@ class ScannerActivity : AppCompatActivity() {
 
     private fun finishOcr(draft: ScanDraftStore.Draft, report: ScanQualityPolicy.Report) {
         if (store.getByGe360Id(draft.id) != null) { drafts.complete(draft); loadDocuments(); return }
-        val ocrText = report.text
-        val parsed = DocumentParser.parse(ocrText)
+        // Persist page boundaries with the raw OCR so later edits/restores can repeat classification.
+        val ocrText = report.pages.sortedBy { it.index }.joinToString("\n\u000C\n") { it.text }
         val requestedType = draft.requestedType
+        val classification = DocumentClassificationEngine.classifyPages(report.pages
+            .sortedBy { it.index }.map { it.text })
+        val parsed = if (DocumentClassificationEngine.canPrefill(classification, requestedType))
+            DocumentParser.parseRecognized(ocrText, classification) else ParsedDocument()
+        val reviewRequired = DocumentClassificationEngine.needsExplicitReview(classification, requestedType, report.incomplete)
         val record = ScannerDocument(
             ge360Id = draft.id,
-            type = requestedType.ifBlank { parsed.type },
+            type = if (classification.state == DocumentClassificationEngine.State.MIXED) "ALTRO"
+                else requestedType.ifBlank { classification.type },
             documentDate = parsed.documentDate.orEmpty(),
             documentNumber = parsed.documentNumber.orEmpty(),
             supplier = parsed.supplier.orEmpty(),
@@ -353,12 +359,14 @@ class ScannerActivity : AppCompatActivity() {
                 }.singleOrNull()?.let { applyJobsite(record, it) }
             }
         }
-        val mismatch = if (requestedType.isNotBlank() && parsed.type != "ALTRO" && parsed.type != requestedType)
-            " · Tipo rilevato: ${parsed.type}, selezionato: $requestedType" else ""
-        showReview(record, draft, report.summary() + mismatch)
+        val mismatch = if (requestedType.isNotBlank() && classification.type != requestedType)
+            "\nTipo selezionato: $requestedType. Nessun campo precompilato da un tipo discordante." else ""
+        showReview(record, draft, report.summary() + "\n" + classification.summary() + mismatch,
+            classification, reviewRequired)
     }
 
-    private fun showReview(source: ScannerDocument, draft: ScanDraftStore.Draft? = null, quality: String? = null) {
+    private fun showReview(source: ScannerDocument, draft: ScanDraftStore.Draft? = null, quality: String? = null,
+                           classification: DocumentClassificationEngine.Decision? = null, reviewRequired: Boolean = false) {
         if (source.id > 0L && ToolWarrantyArchive.isWarrantyReceipt(source)) {
             startActivity(Intent(this, ToolWarrantyActivity::class.java).apply {
                 putExtra(ToolWarrantyActivity.EXTRA_DOCUMENT_ID, source.id)
@@ -368,6 +376,8 @@ class ScannerActivity : AppCompatActivity() {
         if (reviewOpen) return
         reviewOpen = true
         val record = source.copy()
+        val reviewClassification = classification ?: source.ocrText.takeIf { it.isNotBlank() }
+            ?.let(DocumentClassificationEngine::classify)
         val linkedExpense = record.expenseGe360Id.takeIf { it.isNotBlank() }?.let(financeStore::getByGe360Id)
         val staleExpenseLink = record.expenseGe360Id.isNotBlank() && linkedExpense == null
         val content = LinearLayout(this).apply {
@@ -397,6 +407,12 @@ class ScannerActivity : AppCompatActivity() {
             setSelection(types.indexOf(record.type).takeIf { it >= 0 } ?: types.lastIndex)
         }
         content.addView(typeSpinner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
+        val verifiedType = CheckBox(this).apply {
+            text = "Ho verificato il PDF, il tipo e i campi"
+            isChecked = false
+            visibility = if (reviewRequired) View.VISIBLE else View.GONE
+        }
+        content.addView(verifiedType)
 
         content.addView(label("Fornitore / soggetto")); val supplier = field(record.supplier)
         content.addView(label("Numero documento")); val number = field(record.documentNumber)
@@ -473,7 +489,24 @@ class ScannerActivity : AppCompatActivity() {
                     Toast.makeText(this, "PDF della bozza non disponibile: ripeti la scansione", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
-                if (createExpense.isChecked && !ScanQualityPolicy.mayCreateExpense(typeSpinner.selectedItem.toString(), linkedExpense != null)) {
+                val chosenType = typeSpinner.selectedItem.toString()
+                val typeChanged = chosenType != source.type
+                if (reviewClassification != null && (draft != null || source.type == "ALTRO" || typeChanged) &&
+                    !DocumentClassificationEngine.canArchiveType(reviewClassification, chosenType)) {
+                    Toast.makeText(this, "Fascicolo misto: conserva come ALTRO oppure scansiona separatamente", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                if (draft != null && (reviewRequired || typeChanged) && !verifiedType.isChecked) {
+                    verifiedType.visibility = View.VISIBLE
+                    verifiedType.error = "Conferma dopo aver verificato il PDF"
+                    return@setOnClickListener
+                }
+                if (createExpense.isChecked && linkedExpense == null &&
+                    (reviewClassification?.state == DocumentClassificationEngine.State.MIXED || reviewClassification?.creditNote == true)) {
+                    Toast.makeText(this, "Verifica contabile separata: nessuna nuova uscita da questo fascicolo", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                if (createExpense.isChecked && !ScanQualityPolicy.mayCreateExpense(chosenType, linkedExpense != null)) {
                     Toast.makeText(this, "FIR e DDT non creano una nuova spesa. Deseleziona la casella.", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
@@ -493,7 +526,15 @@ class ScannerActivity : AppCompatActivity() {
                     total.error = "Serve un totale valido per creare/aggiornare la Spesa"
                     return@setOnClickListener
                 }
-                record.type = typeSpinner.selectedItem.toString()
+                if (draft != null && chosenType == "FIR" && rawAmount.isNotBlank()) {
+                    total.error = "FIR: lascia vuoto l'importo contabile"
+                    return@setOnClickListener
+                }
+                record.type = chosenType
+                if (draft != null && (typeChanged || chosenType in setOf("FIR", "DDT"))) {
+                    record.taxableAmount = null
+                    record.vatAmount = null
+                }
                 record.supplier = supplier.text.toString().trim()
                 record.documentNumber = number.text.toString().trim()
                 record.documentDate = parsedDate
@@ -518,7 +559,9 @@ class ScannerActivity : AppCompatActivity() {
                 var documentSaved = false
                 var movementSaved = false
                 try {
-                store.save(record)
+                store.save(record, reconcileFir = reviewClassification == null ||
+                    (reviewClassification.state == DocumentClassificationEngine.State.RECOGNIZED &&
+                        reviewClassification.type == "FIR" && chosenType == "FIR" && !typeChanged))
                 documentSaved = true
                 draft?.let { drafts.complete(it) }
 
