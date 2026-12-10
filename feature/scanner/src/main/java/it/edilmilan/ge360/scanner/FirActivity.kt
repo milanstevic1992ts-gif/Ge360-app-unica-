@@ -25,6 +25,17 @@ import com.google.android.material.card.MaterialCardView
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.core.common.Ge360Contracts
+import it.edilmilan.ge360.core.common.JobsiteContextPolicy
+import it.edilmilan.ge360.core.common.ui.geScreen
+import it.edilmilan.ge360.core.common.ui.gePrimaryButton
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.geActionBar
+import it.edilmilan.ge360.core.common.ui.applyGe360Input
+import it.edilmilan.ge360.core.common.ui.geSignatureText
+import it.edilmilan.ge360.core.common.ui.GeType
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import androidx.core.content.FileProvider
+import java.io.File
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
 import java.time.LocalDate
 import java.util.Locale
@@ -43,8 +54,17 @@ class FirActivity : AppCompatActivity() {
         store = FirStore(this)
         jobsiteStore = JobsiteStore(this)
         contextJobsite = resolveRequestedJobsite()
+        if (contextJobsite == null && JobsiteContextPolicy.hasRequest(
+                intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty(),
+                intent.getLongExtra(Ge360Contracts.EXTRA_JOBSITE_LOCAL_ID, 0L))) {
+            Toast.makeText(this, "Cantiere non disponibile", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
         setContentView(buildScreen())
         loadRows()
+        if (savedInstanceState == null) intent.getStringExtra(EXTRA_REVIEW_DOCUMENT_ID)
+            ?.takeIf { it.isNotBlank() }?.let(::reviewDocument)
     }
 
     override fun onResume() {
@@ -59,10 +79,7 @@ class FirActivity : AppCompatActivity() {
     }
 
     private fun buildScreen(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(10))
-        }
+        val root = geScreen()
         root.addView(buildScreenHeaderWithSubtitle(
             context = this,
             title = "FIR · Smaltimento ruderi",
@@ -84,6 +101,7 @@ class FirActivity : AppCompatActivity() {
         root.addView(statusLabel)
 
         searchInput = EditText(this).apply {
+            applyGe360Input()
             hint = "Cerca FIR, EER, rifiuto, trasportatore, impianto…"
             isSingleLine = true
             addTextChangedListener(object : TextWatcher {
@@ -92,7 +110,7 @@ class FirActivity : AppCompatActivity() {
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
-        root.addView(searchInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
+        root.addView(searchInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, -2))
 
         adapter = FirAdapter()
         listView = ListView(this).apply {
@@ -102,17 +120,10 @@ class FirActivity : AppCompatActivity() {
         }
         root.addView(listView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(MaterialButton(this@FirActivity).apply {
-                text = "＋ NUOVO FIR"
-                setOnClickListener { showEditor(newRecord()) }
-            }, LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginEnd = dp(5) })
-            addView(MaterialButton(this@FirActivity).apply {
-                text = "▣ SCANSIONA FIR"
-                setOnClickListener { openScannerForFir() }
-            }, LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginStart = dp(5) })
-        })
+        root.addView(geActionBar(
+            gePrimaryButton("Scansiona FIR") { openScannerForFir() },
+            geSecondaryButton("Nuovo FIR manuale") { showEditor(newRecord()) }
+        ))
         return root
     }
 
@@ -124,12 +135,53 @@ class FirActivity : AppCompatActivity() {
         mode = FirStore.MODE_DIGITAL
     )
 
-    private fun showEditor(source: FirRecord) {
+    private fun reviewDocument(uuid: String) {
+        val doc = DocumentStore(this).use { it.getByGe360Id(uuid) }
+        if (doc == null || doc.type != "FIR" || doc.jobsiteId.isBlank() ||
+            doc.jobsiteId != contextJobsite?.ge360Id || doc.documentNumber.isBlank()) {
+            Toast.makeText(this, "Documento FIR o contesto non disponibile", Toast.LENGTH_LONG).show()
+            return
+        }
+        val matches = store.list().filter { FirIntelligence.sameNumber(it.firNumber, doc.documentNumber) }
+        if (matches.size > 1 || matches.any { it.jobsiteId != doc.jobsiteId }) {
+            Toast.makeText(this, "Numero FIR già presente in più schede o altro cantiere. Verifica prima il registro.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val decision = DocumentClassificationEngine.classify(doc.ocrText)
+        if (decision.state == DocumentClassificationEngine.State.MIXED || decision.creditNote) {
+            Toast.makeText(this, "Fascicolo misto o nota di credito: verifica i PDF separatamente", Toast.LENGTH_LONG).show()
+            return
+        }
+        val extracted = FirIntelligence.extract(doc.ocrText)
+        if (matches.isEmpty() && (!extracted.fullForm || decision.type != "FIR")) {
+            Toast.makeText(this, "Per una pesata isolata serve un FIR già presente nel registro", Toast.LENGTH_LONG).show()
+            return
+        }
+        val mismatch = extracted.fields.firNumber.isNotBlank() && !FirIntelligence.sameNumber(doc.documentNumber, extracted.fields.firNumber)
+        val proposal = if (mismatch || (decision.type != "FIR" && !decision.weighingOnly))
+            FirIntelligence.Proposal(FirRecord(), null, listOf("Numero o tipo OCR discordante: inserisci i dati dal PDF manualmente."), null, false)
+            else extracted
+        val base = matches.singleOrNull() ?: FirRecord(jobsiteId = doc.jobsiteId,
+            jobsiteCode = doc.jobsiteCode, jobsiteTitle = doc.jobsiteTitle, firNumber = doc.documentNumber)
+        val (suggested, warnings) = FirIntelligence.suggest(base, proposal)
+        showEditor(suggested, doc, warnings, proposal.producer, proposal.computedNet, base)
+    }
+
+    private fun showEditor(source: FirRecord, document: ScannerDocument? = null,
+                           warnings: List<String> = emptyList(), producer: String? = null,
+                           computedNet: Double? = null, original: FirRecord = source) {
         val record = source.copy()
         val jobsites = jobsiteStore.list()
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(6), dp(20), dp(8))
+        }
+
+        if (document != null) {
+            content.addView(geSignatureText("Controllo FIR · " + document.documentNumber, GeType.H3, true))
+            content.addView(geSignatureText("I campi vuoti sono suggeriti dall'OCR. I valori già presenti restano invariati finché non li modifichi.", GeType.BODY_SM))
+            warnings.forEach { content.addView(geSignatureText(it, GeType.BODY_SM)) }
+            content.addView(geSecondaryButton("Apri PDF originale") { openDocumentPdf(document) })
         }
 
         fun label(textValue: String) = TextView(this).apply {
@@ -140,6 +192,7 @@ class FirActivity : AppCompatActivity() {
         }
         fun field(value: String = "", hintValue: String = "", multiline: Boolean = false): EditText {
             val input = EditText(this).apply {
+                applyGe360Input()
                 setText(value)
                 hint = hintValue
                 if (multiline) {
@@ -147,7 +200,7 @@ class FirActivity : AppCompatActivity() {
                     gravity = Gravity.TOP
                 } else isSingleLine = true
             }
-            content.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, if (multiline) dp(94) else dp(52)))
+            content.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, -2))
             return input
         }
         fun numberField(value: Double?, hintValue: String): EditText = field(value?.let(::plainNumber).orEmpty(), hintValue).apply {
@@ -175,7 +228,9 @@ class FirActivity : AppCompatActivity() {
             textSize = 10f
         })
 
-        content.addView(label("Numero FIR")); val number = field(record.firNumber, "Numero formulario")
+        content.addView(label("Numero FIR")); val number = field(record.firNumber, "Numero formulario").apply {
+            if (document != null) isEnabled = false
+        }
         content.addView(label("ID RENTRI / xFIR")); val rentri = field(record.rentriId, "Identificativo digitale, se presente")
         content.addView(label("Data (AAAA-MM-GG)")); val date = field(record.issueDate, LocalDate.now().toString())
         content.addView(label("Codice EER")); val eer = field(record.eerCode, "es. 17 01 07 · verificare classificazione")
@@ -199,7 +254,7 @@ class FirActivity : AppCompatActivity() {
         content.addView(label("Trasportatore")); val transporter = field(record.transporter, "Impresa / trasportatore")
         content.addView(label("Targa mezzo")); val plate = field(record.vehiclePlate, "Targa")
         content.addView(label("Impianto destinatario")); val plant = field(record.destinationPlant, "Impianto / destinazione")
-        content.addView(label("Quantità/peso accettato")); val accepted = numberField(record.acceptedQuantity, "Dato di chiusura")
+        content.addView(label("Quantità accettata (unità dichiarata)")); val accepted = numberField(record.acceptedQuantity, "Dato effettivamente accettato")
 
         content.addView(label("⚖ PESA IMPIANTO · OCR / CORREZIONE MANUALE"))
         content.addView(TextView(this).apply {
@@ -214,6 +269,15 @@ class FirActivity : AppCompatActivity() {
         content.addView(label("Peso uscita kg")); val exitWeight = numberField(record.exitWeightKg, "Peso uscita / tara")
         content.addView(label("Peso totale entrata kg")); val totalEntryWeight = numberField(record.totalEntryWeightKg, "Peso totale entrata")
         content.addView(label("Peso netto kg")); val netWeight = numberField(record.netWeightKg, "Peso netto conferito")
+        content.addView(geSecondaryButton("Calcola lordo − tara") {
+            val gross = parseNumber(totalEntryWeight.text.toString()) ?: parseNumber(entryWeight.text.toString())
+            val result = FirIntelligence.net(gross, parseNumber(exitWeight.text.toString()))
+            if (result == null) Toast.makeText(this, "Controlla lordo e tara", Toast.LENGTH_LONG).show()
+            else MaterialAlertDialogBuilder(this).setTitle("Netto calcolato: " + formatKg(result))
+                .setMessage("Valore calcolato, non letto dal tagliando. Applica solo dopo confronto col PDF.")
+                .setNegativeButton("Annulla", null).setPositiveButton("Applica") { _, _ -> netWeight.setText(plainNumber(result)) }.show()
+        })
+        if (computedNet != null) content.addView(geSignatureText("OCR: differenza calcolabile " + formatKg(computedNet) + " (non è peso stampato)", GeType.BODY_SM))
 
         content.addView(label("Stato"))
         val statusSpinner = Spinner(this).apply {
@@ -223,8 +287,18 @@ class FirActivity : AppCompatActivity() {
         content.addView(statusSpinner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
 
         content.addView(label("Note")); val notes = field(record.notes, "Annotazioni, anomalie, riferimenti", multiline = true)
+        if (producer != null) content.addView(geSecondaryButton("Aggiungi produttore alle note: " + producer) {
+            val old = notes.text.toString().trim()
+            val line = "Produttore: $producer"
+            if (line !in old.lines()) notes.setText(listOf(old, line).filter { it.isNotBlank() }.joinToString("\n"))
+        })
+        val verified = android.widget.CheckBox(this).apply {
+            text = "Ho verificato il formulario, i campi e la pesata sul PDF"
+            visibility = if (document != null) View.VISIBLE else View.GONE
+        }
+        content.addView(verified)
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(if (record.id > 0) "Modifica FIR" else "Nuovo FIR")
             .setView(ScrollView(this).apply { addView(content) })
             .setPositiveButton("Salva", null)
@@ -264,6 +338,38 @@ class FirActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
 
+                if (document != null && !verified.isChecked) {
+                    verified.error = "Conferma dopo aver controllato il PDF"
+                    return@setOnClickListener
+                }
+                val numericFields = listOf(quantity, accepted, entryWeight, exitWeight, totalEntryWeight, netWeight)
+                val bad = numericFields.firstOrNull { it.text.isNotBlank() && parseNumber(it.text.toString()) == null }
+                if (bad != null) {
+                    bad.error = "Numero non valido o ambiguo: usa virgola per i decimali"
+                    return@setOnClickListener
+                }
+                if (!FirIntelligence.validEer(eer.text.toString())) {
+                    eer.error = "Usa sei cifre, con eventuale asterisco"
+                    return@setOnClickListener
+                }
+                val problem = FirIntelligence.weightProblem(parseNumber(entryWeight.text.toString()),
+                    parseNumber(totalEntryWeight.text.toString()), parseNumber(exitWeight.text.toString()), parseNumber(netWeight.text.toString()))
+                if (problem != null) {
+                    Toast.makeText(this, problem, Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                if (document != null) {
+                    val latest = DocumentStore(this).use { it.getByGe360Id(document.ge360Id) }
+                    val current = if (original.id > 0) store.get(original.id) else null
+                    val duplicates = store.list().filter { FirIntelligence.sameNumber(it.firNumber, document.documentNumber) && it.id != original.id }
+                    if (latest == null || latest.jobsiteId != document.jobsiteId || latest.type != "FIR" ||
+                        !FirIntelligence.sameNumber(latest.documentNumber, document.documentNumber) ||
+                        selectedJob.ge360Id != document.jobsiteId || duplicates.isNotEmpty() ||
+                        (original.id > 0 && current != original)) {
+                        Toast.makeText(this, "Registro o PDF cambiato: riapri la verifica", Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
+                }
                 record.jobsiteId = selectedJob.ge360Id
                 record.jobsiteCode = selectedJob.code
                 record.jobsiteTitle = selectedJob.displayTitle()
@@ -286,13 +392,21 @@ class FirActivity : AppCompatActivity() {
                 record.exitWeightKg = parseNumber(exitWeight.text.toString())
                 record.totalEntryWeightKg = parseNumber(totalEntryWeight.text.toString())
                 record.netWeightKg = parseNumber(netWeight.text.toString())
-                record.acceptedQuantity = parseNumber(accepted.text.toString()) ?: record.netWeightKg
+                record.acceptedQuantity = parseNumber(accepted.text.toString())
                 record.status = statusSpinner.selectedItem.toString()
                 record.notes = notes.text.toString().trim()
-                store.save(record)
-                dialog.dismiss()
-                loadRows()
-                Toast.makeText(this, "FIR salvato nel cantiere", Toast.LENGTH_SHORT).show()
+                val sameIdentity = store.list().filter {
+                    it.id != record.id && FirIntelligence.sameNumber(it.firNumber, record.firNumber)
+                }
+                if (sameIdentity.isNotEmpty()) {
+                    Toast.makeText(this, "Numero FIR già registrato: apri la scheda esistente", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                runCatching { store.save(record) }.onSuccess {
+                    dialog.dismiss()
+                    loadRows()
+                    Toast.makeText(this, "FIR salvato nel cantiere", Toast.LENGTH_SHORT).show()
+                }.onFailure { Toast.makeText(this, it.message ?: "Salvataggio non riuscito", Toast.LENGTH_LONG).show() }
             }
         }
         dialog.show()
@@ -324,7 +438,7 @@ class FirActivity : AppCompatActivity() {
         info("Trasportatore", record.transporter)
         info("Targa", record.vehiclePlate)
         info("Destinatario", record.destinationPlant)
-        info("Accettato", formatQuantity(record.acceptedQuantity, if (record.netWeightKg != null) "kg" else record.unit))
+        info("Accettato", formatQuantity(record.acceptedQuantity, record.unit))
 
         body.addView(TextView(this).apply {
             text = "⚖ PESA IMPIANTO"
@@ -341,6 +455,19 @@ class FirActivity : AppCompatActivity() {
 
         info("Stato", record.status)
         info("Note", record.notes)
+        val attached = DocumentStore(this).use { docs -> docs.forJobsite(record.jobsiteId).filter {
+            it.type == "FIR" && FirIntelligence.sameNumber(it.documentNumber, record.firNumber)
+        } }
+        info("PDF con stesso numero e cantiere", attached.size.toString())
+        attached.forEach { doc ->
+            body.addView(geSecondaryButton("Apri PDF · " + doc.documentDate.ifBlank { "senza data" }) { openDocumentPdf(doc) })
+            body.addView(geSecondaryButton("Verifica dati da questo PDF") {
+                startActivity(Intent(this, FirActivity::class.java).apply {
+                    putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, doc.jobsiteId)
+                    putExtra(EXTRA_REVIEW_DOCUMENT_ID, doc.ge360Id)
+                })
+            })
+        }
 
         body.addView(MaterialButton(this).apply {
             text = "Modifica FIR"
@@ -374,9 +501,14 @@ class FirActivity : AppCompatActivity() {
     }
 
     private fun openScannerForFir(record: FirRecord? = null) {
-        val job = record?.jobsiteId?.takeIf { it.isNotBlank() }?.let { id -> jobsiteStore.list().firstOrNull { it.ge360Id == id } } ?: contextJobsite
+        val job = if (record != null) jobsiteStore.getByGe360Id(record.jobsiteId) else contextJobsite
+        if (record != null && job == null) {
+            Toast.makeText(this, "Cantiere FIR non disponibile", Toast.LENGTH_LONG).show()
+            return
+        }
         startActivity(Intent(this, ScannerActivity::class.java).apply {
             putExtra(ScannerActivity.EXTRA_PREFILL_TYPE, "FIR")
+            putExtra(ScannerActivity.EXTRA_SCAN_NOW, true)
             job?.let {
                 putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, it.ge360Id)
                 putExtra(Ge360Contracts.EXTRA_JOBSITE_LOCAL_ID, it.id)
@@ -388,9 +520,7 @@ class FirActivity : AppCompatActivity() {
     private fun resolveRequestedJobsite(): JobsiteRecord? {
         val uuid = intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty()
         val localId = intent.getLongExtra(Ge360Contracts.EXTRA_JOBSITE_LOCAL_ID, 0L)
-        return jobsiteStore.list().firstOrNull {
-            (uuid.isNotBlank() && it.ge360Id == uuid) || (localId > 0 && it.id == localId)
-        }
+        return JobsiteContextPolicy.resolve(uuid, localId, jobsiteStore::getByGe360Id, jobsiteStore::get)
     }
 
     private fun loadRows() {
@@ -402,7 +532,9 @@ class FirActivity : AppCompatActivity() {
         adapter.items = rows
         adapter.notifyDataSetChanged()
         val closed = rows.count { it.status == FirStore.STATUS_CLOSED }
-        statusLabel.text = "${rows.size} FIR · ${rows.size - closed} aperti · $closed chiusi${contextJobsite?.let { " · ${it.code}" } ?: ""}"
+        val totals = FirIntelligence.totals(rows)
+        statusLabel.text = "${rows.size} FIR · ${rows.size - closed} aperti · $closed chiusi" +
+            "\nNetto chiusi visibili: ${totals.kg.stripTrailingZeros().toPlainString()} kg · ${totals.counted} conteggiati · ${totals.excluded} esclusi"
     }
 
     private inner class FirAdapter : BaseAdapter() {
@@ -458,7 +590,20 @@ class FirActivity : AppCompatActivity() {
         val minute = parts[1].toIntOrNull() ?: return false
         return hour in 0..23 && minute in 0..59
     }
-    private fun parseNumber(value: String): Double? = value.trim().replace(',', '.').toDoubleOrNull()
+    private fun parseNumber(value: String): Double? = FirIntelligence.decimal(value)
+    private fun openDocumentPdf(doc: ScannerDocument) {
+        runCatching {
+            val file = File(doc.pdfPath)
+            require(file.isFile) { "PDF non disponibile" }
+            val uri = FileProvider.getUriForFile(this, "$packageName.scanner.files", file)
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/pdf")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }, "Apri PDF"))
+        }.onFailure { Toast.makeText(this, it.message ?: "PDF non disponibile", Toast.LENGTH_LONG).show() }
+    }
+
+    companion object { const val EXTRA_REVIEW_DOCUMENT_ID = "ge360_fir_review_document_uuid" }
     private fun plainNumber(value: Double): String = if (value % 1.0 == 0.0) value.toLong().toString() else value.toString().replace('.', ',')
     private fun formatQuantity(value: Double?, unit: String): String = value?.let { "${plainNumber(it)} $unit" }.orEmpty()
     private fun formatKg(value: Double?): String = value?.let { "${plainNumber(it)} kg" }.orEmpty()

@@ -108,7 +108,7 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
      * Se lo stesso documento arriva da un'altra vista (cantiere/archivio globale/restore), aggiorniamo il record esistente.
      * Per i FIR, il PDF multipagina viene anche riconciliato con FirStore tramite numero formulario + cantiere.
      */
-    fun save(record: ScannerDocument, reconcileFir: Boolean = true): Long {
+    fun save(record: ScannerDocument, reconcileFir: Boolean = false): Long {
         val now = System.currentTimeMillis()
         if (record.ge360Id.isBlank()) record.ge360Id = UUID.randomUUID().toString()
         val existing = if (record.id <= 0) getByGe360Id(record.ge360Id) else null
@@ -126,6 +126,8 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             writableDatabase.insertOrThrow(TABLE, null, values).also { record.id = it }
         }
 
+        // Structured FIR is reviewed explicitly in FirActivity; preserve legacy opt-in signature
+        // without allowing background OCR to overwrite confirmed register values.
         if (reconcileFir) syncStructuredFir(record)
         return savedId
     }
