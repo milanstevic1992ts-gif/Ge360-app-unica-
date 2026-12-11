@@ -1,0 +1,44 @@
+package it.edilmilan.ge360
+
+import android.content.Context
+import it.edilmilan.ge360.cantieri.JobsiteRecord
+import it.edilmilan.ge360.cantieri.JobsiteStore
+import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
+import it.edilmilan.ge360.centrocantiere.OperationsWorkflowPolicy
+import java.time.LocalDate
+import java.time.ZoneId
+
+internal data class OperationsBoardRead(val snapshot: OperationsBoardSnapshot, val jobs: List<JobsiteRecord>)
+
+/** Called only off the main thread. A broken source is not an empty schedule. */
+internal object OperationsTodayReader {
+    private const val GENERAL_SCOPE = "__ge360_home_general__"
+
+    fun read(context: Context, day: LocalDate, zone: ZoneId = ZoneId.systemDefault()): OperationsBoardRead {
+        val warnings = mutableListOf<String>()
+        val jobs = runCatching { JobsiteStore(context).use { it.list() } }
+            .onFailure { warnings += "Cantieri non leggibili" }.getOrDefault(emptyList())
+            .filter { it.status != JobsiteStore.STATUS_ARCHIVED }
+        val sites = jobs.filter { it.ge360Id.isNotBlank() && it.ge360Id != GENERAL_SCOPE }
+            .distinctBy { it.ge360Id }.map { job ->
+                OperationsBoardSite(job.ge360Id, job.displayTitle().ifBlank { "Cantiere senza nome" })
+            } + OperationsBoardSite(GENERAL_SCOPE, "Attività aziendali")
+        val rows = mutableListOf<OperationsBoardRow>()
+        val completed = mutableSetOf<String>()
+        val from = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        val until = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        JobsiteWorkflowStore(context).use { workflow ->
+            sites.forEach { site ->
+                runCatching {
+                    workflow.tasks(site.id).forEach { task ->
+                        runCatching { OperationsWorkflowPolicy.project(task) }
+                            .onSuccess { rows += OperationsBoardRow(site, it) }
+                            .onFailure { warnings += "Una o più attività non leggibili: " + site.label }
+                    }
+                    completed += workflow.operationsCompletedIds(site.id, from, until)
+                }.onFailure { warnings += "Dati parziali: " + site.label }
+            }
+        }
+        return OperationsBoardRead(OperationsTodayPolicy.build(day, rows, completed, warnings.distinct()), jobs)
+    }
+}
