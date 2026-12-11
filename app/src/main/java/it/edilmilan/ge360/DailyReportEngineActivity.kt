@@ -120,7 +120,7 @@ class DailyReportEngineActivity:AppCompatActivity() {
         }.apply{isEnabled=!busy})
         body.addView(gePrimaryButton("Conferma e salva rapportino"){save()}.apply{isEnabled=!busy})
         body.addView(geSecondaryButton("Esporta PDF del rapportino salvato"){
-            if(busy)return@geSecondaryButton
+            if(busy || pendingPdf!=null)return@geSecondaryButton
             val saved=read.existing ?: return@geSecondaryButton
             pendingPdf=saved.copy()
             savePdf.launch("GE360-rapportino-"+saved.workDate+".pdf")

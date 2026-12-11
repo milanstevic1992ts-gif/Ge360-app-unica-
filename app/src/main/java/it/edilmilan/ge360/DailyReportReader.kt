@@ -28,7 +28,7 @@ internal object DailyReportReader {
             DailyReportPolicy.events(site,from,until,store.eventsInRange(site,from,until))
         }}
         val current=read("Piano corrente"){JobsiteWorkflowStore(context).use{store->
-            store.operationsItems(site).filter{it.isOpen && it.plannedDate!=null && it.plannedDate<=date}
+            store.operationsItems(site).filter{it.isOpen && it.plannedDate?.let { day -> !day.isAfter(date) } == true}
         }}
         val people=read("Personale e ore"){DailyStore(context).use{store->
             DailyReportPolicy.people(site,date,store.assignments(date,date,jobsiteId=site),store.sessions(date.toString(),site))
