@@ -11,6 +11,11 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.*
 import androidx.appcompat.app.AlertDialog
+import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import it.edilmilan.ge360.attrezzi.MaterialInventoryStore
+import it.edilmilan.ge360.attrezzi.MaterialStockItem
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import it.edilmilan.ge360.core.common.ui.*
 import java.time.LocalDate
@@ -179,7 +184,7 @@ class OperationsQuickTaskDialog(
             if(ids.isEmpty()) { Toast.makeText(context,"Scegli prima i materiali",Toast.LENGTH_SHORT).show(); return@setOnClickListener }
             choosing=true
             thread(name="ge360-material-amounts",isDaemon=true) {
-                val loaded=runCatching { it.edilmilan.ge360.attrezzi.MaterialInventoryStore(context.applicationContext).use { store ->
+                val loaded:Result<List<MaterialStockItem>> = runCatching { MaterialInventoryStore(context.applicationContext).use { store ->
                     ids.map { id -> requireNotNull(store.findByGe360(id)).also { require(it.active) } }
                 } }
                 Handler(Looper.getMainLooper()).post {
@@ -187,7 +192,7 @@ class OperationsQuickTaskDialog(
                     if(!body.isAttachedToWindow || ids!=extra.materialIds) return@post
                     loaded.onSuccess { rows ->
                         val fields=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL; setPadding(context.dp(20),context.dp(8),context.dp(20),context.dp(12)) }
-                        val editors=rows.associate { m ->
+                        val editors:Map<String,Pair<EditText,String>> = rows.associate { m ->
                             fields.addView(label(m.name+" · "+m.unit))
                             val input=EditText(context).apply {
                                 applyGe360Input(); hint="Quantità (facoltativa)"
@@ -200,7 +205,7 @@ class OperationsQuickTaskDialog(
                             .setNegativeButton("Annulla",null).setPositiveButton("Applica",null).create()
                         d.setOnShowListener { d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener applyAmounts@{
                             val amounts=mutableMapOf<String,PlannedMaterialAmount>()
-                            editors.forEach { (id,pair) ->
+                            for((id,pair) in editors) {
                                 val raw=pair.first.text.toString()
                                 if(raw.isNotBlank()) {
                                     val parsed=runCatching { PlannedMaterialAmount.parse(raw,pair.second) }.getOrNull()
@@ -273,7 +278,7 @@ class OperationsQuickTaskDialog(
                 if(title.text.isBlank()) { title.error="Scrivi cosa devi fare"; return }
                 val request=session.freeze(scope,title.text.toString(),date,days,
                     categories[category.selectedItemPosition.coerceIn(0,categories.lastIndex)],note.text.toString(),owner.text.toString(),
-                    extra.copy(priority=listOf("NORMAL","LOW","HIGH","URGENT")[priority.selectedItemPosition]))
+                    extra.copy(priority=listOf("NORMAL","LOW","HIGH","URGENT")[priority.selectedItemPosition.coerceIn(0,3)]))
                 busy=true; dialog.setCancelable(false); enableTree(body,false); buttons(false)
                 error.text="Salvataggio…"; error.visibility=View.VISIBLE
                 submit(request) { result ->
@@ -282,10 +287,11 @@ class OperationsQuickTaskDialog(
                         dialog.setCancelable(true); buttons(true)
                         result.onSuccess {
                             if(request.details.reminderLead!=null && android.os.Build.VERSION.SDK_INT>=33 && context is android.app.Activity && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                                if(context is androidx.activity.ComponentActivity) {
+                                val activity=context as? ComponentActivity
+                                if(activity!=null) {
                                     runCatching {
-                                        lateinit var launcher:androidx.activity.result.ActivityResultLauncher<String>
-                                        launcher=context.activityResultRegistry.register("ge360-reminder-"+UUID.randomUUID(),androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+                                        lateinit var launcher:ActivityResultLauncher<String>
+                                        launcher=activity.activityResultRegistry.register("ge360-reminder-"+UUID.randomUUID(),ActivityResultContracts.RequestPermission()) { granted:Boolean ->
                                             if(granted) context.applicationContext.sendBroadcast(android.content.Intent("it.edilmilan.ge360.agenda.WORKFLOW_CHANGED").setPackage(context.packageName))
                                             launcher.unregister()
                                         }

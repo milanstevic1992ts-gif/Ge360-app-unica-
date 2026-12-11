@@ -47,11 +47,11 @@ object AgendaReminderScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         alarm.cancel(pending)
         if (!notificationsAllowed(context)) return
-        val nearest = AgendaStore(context).list().asSequence()
+        val nearest = runCatching { AgendaStore(context).list().asSequence()
             .filter { it.kind != AgendaEntry.NOTE && !it.completed &&
                 it.reminderEnabled && it.dueAt > 0 && it.alertedDueAt != it.dueAt }
             .map { it.dueAt - it.reminderLeadMinutes * 60_000L }
-            .minOrNull()
+            .minOrNull() }.getOrNull()
         val work=runCatching { workflow(context,System.currentTimeMillis()).firstOrNull()?.at }.getOrNull()
         val next=listOfNotNull(nearest,work).minOrNull() ?: return
         alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,
@@ -60,7 +60,7 @@ object AgendaReminderScheduler {
 
     @Synchronized fun dispatch(context: Context) {
         if (!notificationsAllowed(context)) { reschedule(context); return }
-        val due = AgendaStore(context).claimDueAlerts(System.currentTimeMillis())
+        val due = runCatching { AgendaStore(context).claimDueAlerts(System.currentTimeMillis()) }.getOrDefault(emptyList())
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         if (due.isNotEmpty()) manager.createNotificationChannel(NotificationChannel(
             CHANNEL, "Promemoria GE360", NotificationManager.IMPORTANCE_DEFAULT))
