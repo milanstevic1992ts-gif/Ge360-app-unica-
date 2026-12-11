@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
+import android.view.DragEvent
 import android.widget.LinearLayout
 import android.widget.TextView
 import it.edilmilan.ge360.core.common.ui.*
@@ -17,7 +18,7 @@ internal object CalendarUxGrid {
         Ge360Brand.Success,Ge360Brand.Danger,Ge360Brand.Forest,Ge360Brand.Warning)[CalendarUxPolicy.colorSlot(key)]
 
     fun panel(context:Context,mode:OperationsPeriod,anchor:LocalDate,selected:LocalDate?,
-              marks:Map<LocalDate,CalendarDayMark>,onSelect:(LocalDate)->Unit):View {
+              marks:Map<LocalDate,CalendarDayMark>,onDrop:((LocalDate,PlanningRow)->Unit)?=null,onSelect:(LocalDate)->Unit):View {
         fun dp(n:Int)=context.dp(n)
         val root=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
         val labels=LinearLayout(context)
@@ -67,6 +68,16 @@ internal object CalendarUxGrid {
                         })
                     }
                     if(active) setOnClickListener { onSelect(day) }
+                    if(active && onDrop!=null) setOnDragListener { _,event ->
+                        val row=event.localState as? PlanningRow
+                        if(row==null || !row.item.isOpen) false else when(event.action) {
+                            DragEvent.ACTION_DRAG_STARTED -> true
+                            DragEvent.ACTION_DRAG_ENTERED -> { alpha=.65f; true }
+                            DragEvent.ACTION_DRAG_EXITED,DragEvent.ACTION_DRAG_ENDED -> { alpha=1f; true }
+                            DragEvent.ACTION_DROP -> { alpha=1f; onDrop(day,row); true }
+                            else -> true
+                        }
+                    }
                 }
                 line.addView(cell,LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd=dp(1); bottomMargin=dp(1) })
             }

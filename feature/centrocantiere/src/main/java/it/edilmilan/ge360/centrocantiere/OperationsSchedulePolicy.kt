@@ -38,13 +38,13 @@ object OperationsSchedulePolicy {
         else date.plusDays(java.time.temporal.ChronoUnit.DAYS.between(item.plannedDate,item.plannedEndDate))
 
     fun rescheduled(current: WorkflowTask, expected: OperationsWorkflowItem, date: LocalDate?,
-                    end: LocalDate? = shiftedEnd(expected,date)): WorkflowTask {
+                    end: LocalDate? = shiftedEnd(expected,date), startMinute:Int?=expected.details.startMinute): WorkflowTask {
         check(OperationsWorkflowPolicy.project(current) == expected) { "Attività cambiata: aggiorna la schermata" }
         require(expected.isOpen) { "Riapri l'attività prima di riprogrammarla" }
-        validateSpan(date,end)
-        if (expected.plannedDate == date && expected.plannedEndDate == end) return current
+        val proposal=SmartSchedulingPolicy.proposed(expected,date,startMinute,end)
+        if (expected.plannedDate == date && expected.plannedEndDate == end && proposal.details==expected.details) return current
         return current.copy(operationsDate = encode(date), operationsEndDate = if (end != null || current.operationsEndDate != null) encode(end) else null,
             operationsOriginalDate = current.operationsOriginalDate ?: encode(originalDate(current)),
-            operationsDetails = if(date==null && current.operationsDetails!=null) QuickTaskDetails.decode(current.operationsDetails).withoutTime().encode() else current.operationsDetails)
+            operationsDetails = if(proposal.details!=expected.details) proposal.details.encode() else current.operationsDetails)
     }
 }

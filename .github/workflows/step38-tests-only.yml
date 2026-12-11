@@ -40,6 +40,7 @@ on:
       - 'feature/step-72-calendar-ux'
       - 'feature/step-73-quick-task-intelligence'
       - 'feature/step-73-final-audit'
+      - 'feature/step-74-smart-scheduling'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'

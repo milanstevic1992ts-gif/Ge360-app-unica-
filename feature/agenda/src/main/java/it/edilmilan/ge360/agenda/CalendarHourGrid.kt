@@ -2,6 +2,7 @@ package it.edilmilan.ge360.agenda
 
 import android.content.Context
 import android.view.View
+import android.view.DragEvent
 import android.widget.LinearLayout
 import android.widget.TextView
 import it.edilmilan.ge360.core.common.ui.*
@@ -22,7 +23,7 @@ internal object CalendarHourGrid {
         return start+" – "+(if(end.toLocalDate()>row.day) "24:00" else end.toLocalTime().format(f))
     }
 
-    fun panel(context:Context,day:LocalDate,rows:List<CalendarTimedRow>,work:List<WorkflowHourBlock> = emptyList(),onWork:(WorkflowHourBlock)->Unit = {},onOpen:(CalendarTimedRow)->Unit):View {
+    fun panel(context:Context,day:LocalDate,rows:List<CalendarTimedRow>,work:List<WorkflowHourBlock> = emptyList(),onWork:(WorkflowHourBlock)->Unit = {},onDrag:((View,WorkflowHourBlock)->Boolean)?=null,onDrop:((Int,PlanningRow)->Unit)?=null,onOpen:(CalendarTimedRow)->Unit):View {
         val root=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
         val zone=ZoneId.systemDefault()
         val sorted=rows.sortedBy { it.at }
@@ -60,7 +61,18 @@ internal object CalendarHourGrid {
                     background=context.brandRounded(Ge360Brand.Surface,CalendarUxGrid.siteColor(block.item.jobsiteUuid),6,2)
                     isClickable=true; isFocusable=true
                     setOnClickListener { onWork(block) }
+                    if(onDrag!=null && block.item.isOpen) setOnLongClickListener { onDrag(it,block) }
                 },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=context.dp(3) })
+            }
+            if(onDrop!=null) line.setOnDragListener { _,event ->
+                val row=event.localState as? PlanningRow
+                if(row==null || !row.item.isOpen) false else when(event.action) {
+                    DragEvent.ACTION_DRAG_STARTED -> true
+                    DragEvent.ACTION_DRAG_ENTERED -> { line.alpha=.65f; true }
+                    DragEvent.ACTION_DRAG_EXITED,DragEvent.ACTION_DRAG_ENDED -> { line.alpha=1f; true }
+                    DragEvent.ACTION_DROP -> { line.alpha=1f; onDrop(hour*60,row); true }
+                    else -> true
+                }
             }
             line.addView(items,LinearLayout.LayoutParams(0,-2,1f))
             root.addView(line,LinearLayout.LayoutParams(-1,-2))

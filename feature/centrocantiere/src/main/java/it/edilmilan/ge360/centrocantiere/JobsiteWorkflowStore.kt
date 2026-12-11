@@ -476,11 +476,11 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
 
     /** Atomic scheduling command, preserving the original template, state and date history. */
     fun rescheduleOperations(expected: OperationsWorkflowItem, date: LocalDate?, reason: String = "",
-                             end: LocalDate? = OperationsSchedulePolicy.shiftedEnd(expected, date)): OperationsWorkflowItem =
+                             end: LocalDate? = OperationsSchedulePolicy.shiftedEnd(expected, date), startMinute:Int?=expected.details.startMinute): OperationsWorkflowItem =
         writableDatabase.atomicWrite {
             require(reason.length <= 500)
             val current = findTaskByGe360(expected.taskUuid) ?: error("Attività non più presente")
-            val next = OperationsSchedulePolicy.rescheduled(current, expected, date, end)
+            val next = OperationsSchedulePolicy.rescheduled(current, expected, date, end,startMinute)
             if (next === current) OperationsWorkflowPolicy.project(current)
             else {
                 val revision = maxOf(System.currentTimeMillis(), current.updatedAt + 1L)
@@ -495,10 +495,46 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                         current.updatedAt.toString(), current.status))
                 check(count == 1) { "Attività cambiata: aggiorna la schermata" }
                 val detail = (expected.plannedDate?.toString() ?: "senza data") + " → " +
-                    (date?.toString() ?: "senza data") + (end?.let { " fino al $it" } ?: "") + reason.trim().let { if (it.isBlank()) "" else " · " + it }
+                    (date?.toString() ?: "senza data") + (end?.let { " fino al $it" } ?: "") + (QuickTaskDetails.decode(next.operationsDetails).timeLabel()?.let { " · "+it } ?: "") + reason.trim().let { if (it.isBlank()) "" else " · " + it }
                 recordEvent(current.jobsiteId, "OPERATIONS_RESCHEDULE", current.title, detail, current.ge360Id)
                 OperationsWorkflowPolicy.project(next.copy(updatedAt = revision))
             }
+        }.also { signalReminderChange() }
+
+    fun schedulingItems():List<OperationsWorkflowItem> = allTasks().map(OperationsWorkflowPolicy::project)
+
+    fun duplicateOperations(expected:OperationsWorkflowItem,commandUuid:String,first:LocalDate,
+                            count:Int=1,intervalDays:Int=7):List<OperationsWorkflowItem> =
+        writableDatabase.atomicWrite {
+            val source=findTaskByGe360(expected.taskUuid) ?: error("Attività non più presente")
+            val requests=SmartSchedulingPolicy.copies(source,expected,commandUuid,first,count,intervalDays)
+            requests.map { request ->
+                val candidate=QuickCapturePolicy.candidate(request,source.jobsiteId,source.workType)
+                val previous=findTaskByGe360(candidate.ge360Id)
+                if(previous!=null) {
+                    require(QuickCapturePolicy.sameRequest(previous,candidate)) { "Ripetizione già utilizzata con altri dati" }
+                    OperationsWorkflowPolicy.project(previous)
+                } else {
+                    QuickTaskReferences.verify(appContext,source.jobsiteId,request.details)
+                    candidate.sortOrder=maxOrder(source.jobsiteId).coerceIn(0,Int.MAX_VALUE-10)+10
+                    saveTask(candidate)
+                    recordEvent(candidate.jobsiteId,"OPERATIONS_CAPTURE",candidate.title,"Duplicata da "+source.ge360Id,candidate.ge360Id)
+                    OperationsWorkflowPolicy.project(candidate)
+                }
+            }
+        }.also { signalReminderChange() }
+
+    fun undoOperationsCompletion(completed:OperationsWorkflowItem,previous:OperationsWorkflowItem):OperationsWorkflowItem =
+        writableDatabase.atomicWrite {
+            val current=findTaskByGe360(completed.taskUuid) ?: error("Attività non più presente")
+            val target=SmartSchedulingPolicy.undoTarget(current,completed,previous)
+            if(OperationalTemplatePolicy.managed(current)) OperationalTemplatePolicy.requireTransition(current,target,tasks(current.jobsiteId),taskPlans(current.jobsiteId))
+            val revision=maxOf(System.currentTimeMillis(),current.updatedAt+1L)
+            check(writableDatabase.update(TASKS,ContentValues().apply { put("status",target);put("updated_at",revision) },
+                "id=? AND ge360_id=? AND jobsite_id=? AND updated_at=? AND status=?",
+                arrayOf(current.id.toString(),current.ge360Id,current.jobsiteId,current.updatedAt.toString(),current.status))==1)
+            recordEvent(current.jobsiteId,"TASK_STATUS",current.title,target,current.ge360Id)
+            OperationsWorkflowPolicy.project(current.copy(status=target,updatedAt=revision))
         }.also { signalReminderChange() }
 
     fun operationsPlanningHistory(siteUuid: String, taskUuid: String): List<WorkflowEvent> {

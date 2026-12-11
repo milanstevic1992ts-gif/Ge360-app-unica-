@@ -1,6 +1,11 @@
 package it.edilmilan.ge360.agenda
 
 import android.app.DatePickerDialog
+import android.content.ClipData
+import com.google.android.material.snackbar.Snackbar
+import it.edilmilan.ge360.centrocantiere.SmartSchedulingPolicy
+import it.edilmilan.ge360.centrocantiere.OperationsSchedulePolicy
+import it.edilmilan.ge360.centrocantiere.OperationsWorkflowItem
 import android.app.TimePickerDialog
 import android.view.Gravity
 import android.widget.FrameLayout
@@ -197,7 +202,7 @@ class OperationsPlanningActivity : AppCompatActivity() {
         ))
         val dates = CalendarUxPolicy.dayMarks(periodRows,timed,from,until)
         if (mode == OperationsPeriod.MONTH || mode == OperationsPeriod.WEEK) {
-            body.addView(CalendarUxGrid.panel(this, mode, anchor, selected, dates) { day ->
+            body.addView(CalendarUxGrid.panel(this, mode, anchor, selected, dates,onDrop={ day,row -> if(!busy) save(row,day) }) { day ->
                 selected = if (selected == day) null else day
                 render()
             })
@@ -222,11 +227,10 @@ class OperationsPlanningActivity : AppCompatActivity() {
                 body.addView(text("Con orario"))
                 if (mode==OperationsPeriod.DAY || selected!=null) body.addView(CalendarHourGrid.panel(this,day,events,WorkflowHourPolicy.blocks(tasks.map { it.item },day),{ block ->
                     tasks.firstOrNull { it.item.taskUuid==block.item.taskUuid }?.let { row ->
-                        MaterialAlertDialogBuilder(this).setTitle(row.item.title).setItems(arrayOf("Sposta","Durata","Storico")){_,i ->
-                            when(i) { 0 -> if(row.item.isOpen) move(row); 1 -> if(row.item.isOpen) changeDuration(row); 2 -> history(row) }
-                        }.show()
+                        actions(row)
                     }
-                }) { openAgenda(it.entry.id) })
+                },onDrag={view,block -> tasks.firstOrNull { it.item.taskUuid==block.item.taskUuid }?.let { startDrag(view,it) } ?: false },
+                    onDrop={minute,row -> proposeMove(row,day,minute,"Spostamento griglia") }) { openAgenda(it.entry.id) })
                 else timedRows("timed:"+day,events,data)
             }
         }
@@ -317,7 +321,7 @@ class OperationsPlanningActivity : AppCompatActivity() {
         if(busy) return
         val day=selected ?: anchor
         MaterialAlertDialogBuilder(this).setTitle("Nuovo impegno")
-            .setItems(arrayOf("Lavorazione senza orario","Appuntamento con orario","Attività con orario")) { _,index ->
+            .setItems(arrayOf("Lavorazione (con o senza orario)","Appuntamento con orario","Attività Agenda con orario")) { _,index ->
                 if(index==0) createWork(data,day) else TimePickerDialog(this,{_,hour,minute ->
                     val due=day.atTime(hour,minute).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                     openAgenda(kind=if(index==1) AgendaEntry.EVENT else AgendaEntry.TASK,due=due)
@@ -364,7 +368,10 @@ class OperationsPlanningActivity : AppCompatActivity() {
             body.addView(LinearLayout(this).apply {
                 orientation=LinearLayout.VERTICAL
                 setPadding(dp(8),dp(10),dp(8),dp(10))
-                addView(text(item.title,true))
+                addView(text(item.title,true).apply {
+                    if(item.isOpen) { contentDescription=item.title+", tieni premuto per spostare";setOnLongClickListener { startDrag(it,row) } }
+                    setOnClickListener { actions(row) }
+                })
                 background = brandRounded(Ge360Brand.Surface,CalendarUxGrid.siteColor(item.jobsiteUuid),12,2)
                 val state = when(item.state) {
                     OperationsExecutionState.TODO -> "Da fare"
@@ -384,14 +391,132 @@ class OperationsPlanningActivity : AppCompatActivity() {
                     if(item.isOpen) addView(text(if(time<=System.currentTimeMillis()) "Promemoria da consultare" else "Promemoria: "+java.time.Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd/MM HH:mm"))))
                 }
                 val move = geSecondaryButton("Sposta") { move(row) }.apply { isEnabled = item.isOpen && !busy }
-                val duration = geSecondaryButton("Durata") { changeDuration(row) }.apply { isEnabled = item.isOpen && item.plannedDate!=null && !busy }
-                val history = geSecondaryButton("Storico") { history(row) }.apply { isEnabled = !busy }
-                addView(geActionBar(move,duration,history))
+                val done=geSecondaryButton(if(item.state==OperationsExecutionState.COMPLETED) "Riapri" else "✓ Fatto") { complete(row) }.apply {
+                    isEnabled=!busy && item.state in setOf(OperationsExecutionState.TODO,OperationsExecutionState.IN_PROGRESS,OperationsExecutionState.COMPLETED)
+                }
+                addView(geActionBar(move,done,geSecondaryButton("Altro") { actions(row) }))
             })
         }
         if(rows.size>12) body.addView(geSecondaryButton(if(all) "Mostra meno" else "Mostra altre " + (rows.size-12)) {
             if(all) expanded.remove(key) else expanded.add(key); render()
         })
+    }
+
+    private fun startDrag(view:View,row:PlanningRow):Boolean {
+        if(busy || !row.item.isOpen) return false
+        return view.startDragAndDrop(ClipData.newPlainText("GE360",""),View.DragShadowBuilder(view),row,0)
+    }
+
+    private fun actions(row:PlanningRow) {
+        if(busy) return
+        val item=row.item
+        val choices=mutableListOf<Pair<String,()->Unit>>()
+        if(item.isOpen) {
+            choices.add("Sposta" to { move(row) })
+            if(item.plannedDate!=null) {
+                choices.add("Cambia orario" to { chooseTime(row) })
+                choices.add("Durata giorni" to { changeDuration(row) })
+            }
+        }
+        if(item.state in setOf(OperationsExecutionState.TODO,OperationsExecutionState.IN_PROGRESS,OperationsExecutionState.COMPLETED))
+            choices.add((if(item.state==OperationsExecutionState.COMPLETED) "Riapri" else "Completa") to { complete(row) })
+        if(item.categoryLabel!=null) {
+            choices.add("Duplica" to { duplicate(row,false) })
+            choices.add("Ripeti attività" to { duplicate(row,true) })
+        }
+        choices.add("Storico" to { history(row) })
+        MaterialAlertDialogBuilder(this).setTitle(item.title).setItems(choices.map { it.first }.toTypedArray()){_,i->choices[i].second()}.show()
+    }
+
+    private fun chooseTime(row:PlanningRow) {
+        val day=row.item.plannedDate ?: return
+        val minute=row.item.details.startMinute ?: 480
+        TimePickerDialog(this,{_,h,m -> proposeMove(row,day,h*60+m,"Modifica orario") },minute/60,minute%60,true).show()
+    }
+
+    private fun verifySite(item:OperationsWorkflowItem) {
+        if(item.jobsiteUuid==QuickCapturePolicy.GENERAL_SCOPE) {
+            require(contextSite.isBlank() && contextClient.isBlank())
+        } else JobsiteStore(applicationContext).use { jobs ->
+            val job=jobs.getByGe360Id(item.jobsiteUuid) ?: error("Cantiere non presente")
+            require(job.status!=JobsiteStore.STATUS_ARCHIVED && job.status!=JobsiteStore.STATUS_COMPLETED &&
+                (contextSite.isBlank() || job.ge360Id==contextSite) &&
+                (contextClient.isBlank() || job.clientGe360Id==contextClient))
+        }
+    }
+
+    private fun complete(row:PlanningRow) {
+        if(busy) return
+        val item=row.item
+        val done=item.state!=OperationsExecutionState.COMPLETED
+        busy=true
+        geLoad(work={
+            verifySite(item)
+            JobsiteWorkflowStore(applicationContext).use { it.setOperationsCompletion(item,done) }
+        }) { result ->
+            busy=false; reload()
+            result.onSuccess { completed ->
+                if(done) Snackbar.make(body,"Attività completata",Snackbar.LENGTH_LONG).setAction("Annulla") {
+                    if(!busy) {
+                        busy=true
+                        geLoad(work={verifySite(item);JobsiteWorkflowStore(applicationContext).use { it.undoOperationsCompletion(completed,item) }}) { undo ->
+                            busy=false;reload()
+                            Toast.makeText(this,if(undo.isSuccess) "Completamento annullato" else "Attività cambiata: annullamento non eseguito",Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }.show()
+            }.onFailure { Toast.makeText(this,"Modifica non confermata",Toast.LENGTH_SHORT).show() }
+        }
+    }
+
+    private fun duplicate(row:PlanningRow,repeat:Boolean) {
+        if(busy) return
+        val initial=(row.item.plannedDate ?: LocalDate.now()).plusDays(1)
+        DatePickerDialog(this,{_,y,m,d ->
+            val date=LocalDate.of(y,m+1,d)
+            fun run(count:Int,interval:Int) {
+                val id=UUID.randomUUID().toString()
+                MaterialAlertDialogBuilder(this).setTitle(if(count==1) "Duplica attività" else "Crea "+count+" attività")
+                    .setMessage("Stesso cantiere, assegnazioni e materiali. Nessuna copia di foto, documenti o avanzamento. Verifica gli impegni dopo il salvataggio.")
+                    .setNegativeButton("Annulla",null).setPositiveButton("Conferma"){_,_->
+                        if(!busy) {
+                            busy=true
+                            geLoad(work={verifySite(row.item);JobsiteWorkflowStore(applicationContext).use { it.duplicateOperations(row.item,id,date,count,interval) }}) { result ->
+                                busy=false;reload()
+                                Toast.makeText(this,if(result.isSuccess) "Attività create" else "Salvataggio non confermato: verifica prima di riprovare",Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }.show()
+            }
+            if(!repeat) run(1,7) else MaterialAlertDialogBuilder(this).setTitle("Ripetizione programmata")
+                .setItems(arrayOf("7 giorni consecutivi","4 settimane","8 settimane","6 volte ogni 14 giorni")){_,i->
+                    val (count,interval)=listOf(7 to 1,4 to 7,8 to 7,6 to 14)[i];run(count,interval)
+                }.show()
+        },initial.year,initial.monthValue-1,initial.dayOfMonth).show()
+    }
+
+    private fun proposeMove(row:PlanningRow,date:LocalDate?,minute:Int?,reason:String,
+                            end:LocalDate?=OperationsSchedulePolicy.shiftedEnd(row.item,date)) {
+        if(busy) return
+        val proposal=runCatching { SmartSchedulingPolicy.proposed(row.item,date,minute,end) }.getOrElse {
+            Toast.makeText(this,"Orario o durata non validi",Toast.LENGTH_SHORT).show();return
+        }
+        busy=true
+        geLoad(work={
+            verifySite(row.item)
+            val others=JobsiteWorkflowStore(applicationContext).use { it.schedulingItems() }
+            val sites=JobsiteStore(applicationContext).use { it.list().filter { j -> j.status!=JobsiteStore.STATUS_ARCHIVED && j.status!=JobsiteStore.STATUS_COMPLETED }.map { j -> j.ge360Id }.toSet() }
+            SmartSchedulingPolicy.conflicts(proposal,others.filter { it.jobsiteUuid in sites || it.jobsiteUuid==QuickCapturePolicy.GENERAL_SCOPE })
+        }) { result ->
+            busy=false
+            result.onSuccess { conflicts ->
+                if(conflicts.isEmpty()) saveWithReason(row,date,reason,end,minute)
+                else MaterialAlertDialogBuilder(this).setTitle("Possibili sovrapposizioni")
+                    .setMessage(conflicts.take(8).joinToString("\n") { it.title+" · "+it.sharedPeople+" persone · "+if(it.exact) "orari sovrapposti" else "orario non definito" }+
+                        "\nControllo indicativo sulle lavorazioni assegnate, non sulle presenze.")
+                    .setNegativeButton("Annulla",null).setPositiveButton("Sposta comunque"){_,_->saveWithReason(row,date,reason,end,minute)}.show()
+            }.onFailure { Toast.makeText(this,"Conflitti non verificabili: nessuna modifica",Toast.LENGTH_LONG).show();reload() }
+        }
     }
 
     private fun changeDuration(row:PlanningRow) {
@@ -401,7 +526,7 @@ class OperationsPlanningActivity : AppCompatActivity() {
             val end=LocalDate.of(y,m+1,d)
             if(end<start || end>start.plusDays(365)) {
                 Toast.makeText(this,"Data finale non valida",Toast.LENGTH_SHORT).show()
-            } else saveWithReason(row,start,"Modifica durata",if(end==start) null else end)
+            } else proposeMove(row,start,row.item.details.startMinute,"Modifica durata",if(end==start) null else end)
         },initial.year,initial.monthValue-1,initial.dayOfMonth).show()
     }
 
@@ -425,23 +550,18 @@ class OperationsPlanningActivity : AppCompatActivity() {
 
     private fun save(row:PlanningRow,date:LocalDate?) {
         if(busy || row.item.plannedDate==date) return
-        val reason=android.widget.EditText(this).apply{hint="Motivo del rinvio (facoltativo)";filters=arrayOf(android.text.InputFilter.LengthFilter(500))}
-        MaterialAlertDialogBuilder(this).setTitle("Conferma nuova data").setView(reason)
-            .setNegativeButton("Annulla",null).setPositiveButton("Conferma"){_,_->saveWithReason(row,date,reason.text.toString())}.show()
+        proposeMove(row,date,row.item.details.startMinute,"Spostamento rapido")
     }
 
     private fun saveWithReason(row:PlanningRow,date:LocalDate?,reason:String,
-                               end:LocalDate?=it.edilmilan.ge360.centrocantiere.OperationsSchedulePolicy.shiftedEnd(row.item,date)) {
+                               end:LocalDate?=OperationsSchedulePolicy.shiftedEnd(row.item,date),minute:Int?=row.item.details.startMinute) {
         if(busy) return
         val item=row.item
         val app=applicationContext
         busy=true; render()
         geLoad(work={
-            if(item.jobsiteUuid!=QuickCapturePolicy.GENERAL_SCOPE) JobsiteStore(app).use { jobs ->
-                val job=jobs.getByGe360Id(item.jobsiteUuid) ?: error("Cantiere non presente")
-                require(job.status!=JobsiteStore.STATUS_ARCHIVED)
-            }
-            JobsiteWorkflowStore(app).use { it.rescheduleOperations(item,date,reason,end) }
+            verifySite(item)
+            JobsiteWorkflowStore(app).use { it.rescheduleOperations(item,date,reason,end,minute) }
         }) { result ->
             busy=false
             Toast.makeText(this,if(result.isSuccess) "Pianificazione aggiornata" else "Modifica non confermata: verifica e riprova",Toast.LENGTH_SHORT).show()
