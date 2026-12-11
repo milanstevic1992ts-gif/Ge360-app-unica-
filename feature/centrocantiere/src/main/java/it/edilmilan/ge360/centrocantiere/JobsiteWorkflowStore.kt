@@ -336,6 +336,32 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         } else saveTask(task)
     }
 
+    /** Operations Center adapter. Includes closed tasks for history, without copies. */
+    fun operationsItems(jobsiteId: String): List<OperationsWorkflowItem> =
+        tasks(jobsiteId).map(OperationsWorkflowPolicy::project)
+
+    /** Atomic checkbox command. No writes to hours, payroll, stock or AgendaStore.
+     * The original task and existing workflow event commit together. */
+    fun setOperationsCompletion(expected: OperationsWorkflowItem, done: Boolean): OperationsWorkflowItem =
+        writableDatabase.atomicWrite {
+            val current = findTaskByGe360(expected.taskUuid) ?: error("Attività non più presente")
+            val target = OperationsWorkflowPolicy.completionTarget(current, expected, done)
+            if (current.status == target) {
+                OperationsWorkflowPolicy.project(current)
+            } else {
+                val revision = maxOf(System.currentTimeMillis(), current.updatedAt + 1L)
+                val count = writableDatabase.update(TASKS, ContentValues().apply {
+                    put("status", target)
+                    put("updated_at", revision)
+                }, "id=? AND ge360_id=? AND jobsite_id=? AND updated_at=? AND status=?",
+                    arrayOf(current.id.toString(), current.ge360Id, current.jobsiteId,
+                        current.updatedAt.toString(), current.status))
+                check(count == 1) { "Attività cambiata: aggiorna la schermata" }
+                recordEvent(current.jobsiteId, "TASK_STATUS", current.title, target, current.ge360Id)
+                OperationsWorkflowPolicy.project(current.copy(status = target, updatedAt = revision))
+            }
+        }
+
     fun updateStatus(task: WorkflowTask, status: String) {
         require(status in WorkflowStatuses.ALL) { "Stato checklist non valido" }
         if (task.status == status) return

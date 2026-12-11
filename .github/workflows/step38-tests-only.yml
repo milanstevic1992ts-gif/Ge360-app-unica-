@@ -26,6 +26,7 @@ on:
       - 'feat/step-58-smart-document-archive'
       - 'feat/step-59-jarvis-document-vision'
       - 'audit/step-60-document-intelligence-final'
+      - 'feat/step-61-operations-foundation'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'
@@ -51,6 +52,7 @@ on:
       - 'feat/step-57-document-reconciliation'
       - 'feat/step-58-smart-document-archive'
       - 'feat/step-59-jarvis-document-vision'
+      - 'audit/step-60-document-intelligence-final'
 
 permissions:
   contents: read
