@@ -45,6 +45,8 @@ import java.util.UUID
 import kotlin.concurrent.thread
 
 class JarvisActivity : AppCompatActivity() {
+    companion object { const val EXTRA_OPERATIONS_PROMPT = "ge360_operations_readonly_prompt" }
+    private var operationsMode = false
     private lateinit var settings: SecureBridgeSettings
     private val http = JsonHttpClient()
     private lateinit var url: EditText
@@ -105,7 +107,8 @@ class JarvisActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         settings = SecureBridgeSettings(this)
-        contextRequested = intent.hasExtra(JarvisContextLink.EXTRA_KIND) || intent.hasExtra(JarvisContextLink.EXTRA_UUID)
+        operationsMode = intent.hasExtra(EXTRA_OPERATIONS_PROMPT)
+        contextRequested = operationsMode || intent.hasExtra(JarvisContextLink.EXTRA_KIND) || intent.hasExtra(JarvisContextLink.EXTRA_UUID)
         contextRef = JarvisContextLink.parse(intent.getStringExtra(JarvisContextLink.EXTRA_KIND),
             intent.getStringExtra(JarvisContextLink.EXTRA_UUID))
         setContentView(buildScreen())
@@ -114,7 +117,7 @@ class JarvisActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (contextRequested && contextFacts == null) refreshContext()
+        if (contextRequested && !operationsMode && contextFacts == null) refreshContext()
     }
 
     override fun onStop() {
@@ -217,7 +220,13 @@ class JarvisActivity : AppCompatActivity() {
 
         status = TextView(this).apply { textSize = 13f; setPadding(dp(2), dp(8), dp(2), dp(6)) }
         root.addView(status)
-        if (contextRequested) root.addView(contextPanel())
+        if (contextRequested) {
+            if (operationsMode) {
+                // Keep the existing context-mode guards and isolated session, but no record context.
+                shareContext = CheckBox(this).apply { isChecked=false;isEnabled=false }
+                root.addView(geSignatureText("Operations · sola lettura · HTTPS obbligatorio. Verifica gli aggregati prima di inviarli.", GeType.BODY_SM))
+            } else root.addView(contextPanel())
+        }
         if (!contextRequested || contextRef?.kind == JarvisContextLink.Kind.JOBSITE) {
             root.addView(geSecondaryButton("Jarvis · Interroga documenti") {
                 val target=Intent(this,JarvisDocumentActivity::class.java)
@@ -237,7 +246,11 @@ class JarvisActivity : AppCompatActivity() {
             minLines = 4; gravity = Gravity.TOP; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
         root.addView(prompt, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(130)))
-        if (contextRequested) {
+        if (operationsMode) {
+            val initial=intent.getStringExtra(EXTRA_OPERATIONS_PROMPT).orEmpty()
+            if (JarvisReliabilityPolicy.validText(initial)) prompt.setText(initial)
+        }
+        if (contextRequested && !operationsMode) {
             val suggestion = when (contextRef?.kind) {
                 JarvisContextLink.Kind.JOBSITE -> "Quali aspetti del cantiere dovrei controllare con questi dati?"
                 JarvisContextLink.Kind.ESTIMATE -> "Quali controlli fare prima di inviare questo preventivo?"
@@ -425,6 +438,7 @@ class JarvisActivity : AppCompatActivity() {
         if (!JarvisReliabilityPolicy.validText(text)) return toast("Richiesta vuota o superiore a 12.000 caratteri")
         val c = saveConfig() ?: return
         if (!c.configured) return toast("Configura prima Jarvis")
+        if (operationsMode && !c.baseUrl.startsWith("https://",ignoreCase=true)) return toast("Operations richiede HTTPS")
         lastUserText = ""
         lastMemory=null
         lastAssistantText = ""
@@ -449,6 +463,7 @@ class JarvisActivity : AppCompatActivity() {
 
     private fun send(c:BridgeServiceConfig,outgoing:String,session:String,generation:Long,
                      dryRun:Boolean,showContext:Boolean=false,expected:JarvisProtocol.Memory?=null) {
+        if (operationsMode && (!dryRun || !c.baseUrl.startsWith("https://",ignoreCase=true))) return toast("Operations: sola lettura su HTTPS")
         if (!JarvisContextRequest.canExecute(contextRequested, dryRun)) return toast("Contesto in sola lettura")
         if(inFlight || !JarvisSessionScope.acquire()) return toast("Richiesta già in corso")
         if(!dryRun) {

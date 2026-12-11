@@ -30,6 +30,7 @@ internal class QuickCaptureDialog(
     private val preferredScope: String?,
     private val defaultCategory: OperationsCategory = OperationsCategory.GENERAL,
     private val allowedCategories: Set<OperationsCategory> = OperationsCategory.values().toSet(),
+    private val initialTitle: String = "",
     private val submit: (QuickCaptureRequest, (Result<Unit>) -> Unit) -> Unit
 ) {
     fun show(): AlertDialog {
@@ -53,6 +54,7 @@ internal class QuickCaptureDialog(
             hint = "Es. portare il laser"
             setSingleLine(true)
             filters = arrayOf(android.text.InputFilter.LengthFilter(180))
+            setText(initialTitle)
         }
         val site = spinner(scopes.map { it.second })
         site.setSelection(scopes.indexOfFirst { it.first == preferredScope }.coerceAtLeast(0))

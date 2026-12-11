@@ -1,0 +1,8 @@
+# STEP 69 — Jarvis Operations (NO APK)
+
+Base STEP 68 correction c926160: CI #78/#79 green.
+
+- Dashboard briefing reads canonical workflow rows, dependencies, logistics, personnel assignments/capacity and closed daily reports. Today/overdue, tomorrow, seven-day horizon and undated separated. Missing sources labelled; no automatic readiness certification. Crew flags are capacity/multiple-site warnings, not actual shift overlap. Manual navigation to original modules, no changes to dates or assignments.
+- Voice capture uses Android speech activity with offline preference (not guaranteed; user warned), transcript is editable title only, not parsed as command. User selects site/category/date and confirms QuickCapture save. UUID/idempotence/validation are reused. No auto completion, reschedule, stock, payroll, or server execution. Text fallback.
+- Optional server analysis uses existing JarvisActivity/Bridge with explicit preview of aggregate counts, separate contextual session, HTTPS required, dryRun only; existing execution/consent guards remain. No automatic transfer of names, task titles, IDs or raw notes; editable prompt can contain user input. Server suggestions are unverified and not executable. Local briefing independent of Ollama availability. Existing protocol validation/timeout retained.
+- Five JVM policy tests. No DB migration, no new sync format. Actual ULTRON/Ollama connection, voice provider, Android UI and cross-device QA pending. No automatic morning notification, voice date/entity inference, automatic planning optimization, individual task resource verification, or remote mutation. Read-only mode does not imply server-side authorization; actual server behavior must be audited. No APK.

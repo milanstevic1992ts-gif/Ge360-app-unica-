@@ -1,0 +1,45 @@
+package it.edilmilan.ge360
+
+import it.edilmilan.ge360.centrocantiere.OperationsExecutionState
+import java.time.LocalDate
+
+internal enum class JarvisReadiness(val label:String) {
+    BLOCKED("Impedimento registrato"), TECHNICAL("Verifica tecnica richiesta"),
+    UNVERIFIED("Prerequisiti da verificare")
+}
+internal data class JarvisOperationsSummary(val today:LocalDate,val due:List<OperationsBoardRow>,
+    val tomorrow:List<OperationsBoardRow>,val week:Map<LocalDate,Int>,val undated:List<OperationsBoardRow>,
+    val warnings:List<String>) {
+    val blocked get()=due.count{JarvisOperationsPolicy.readiness(it)==JarvisReadiness.BLOCKED}
+}
+internal object JarvisOperationsPolicy {
+    fun readiness(row:OperationsBoardRow):JarvisReadiness=when {
+        row.impediment!=null || row.task.state==OperationsExecutionState.BLOCKED -> JarvisReadiness.BLOCKED
+        row.technicalCheck -> JarvisReadiness.TECHNICAL
+        else -> JarvisReadiness.UNVERIFIED
+    }
+    fun summarize(today:LocalDate,rows:List<OperationsBoardRow>,warnings:List<String>):JarvisOperationsSummary {
+        require(rows.all{it.site.id==it.task.jobsiteUuid})
+        require(rows.map{it.task.taskUuid}.distinct().size==rows.size)
+        val open=rows.filter{it.task.isOpen}.sortedWith(compareBy<OperationsBoardRow>{it.task.plannedDate}
+            .thenBy{it.site.label}.thenBy{it.task.taskUuid})
+        return JarvisOperationsSummary(today,open.filter{it.task.plannedDate?.let{d->!d.isAfter(today)}==true},
+            open.filter{it.task.plannedDate==today.plusDays(1)},
+            (0..6).associate{offset->val day=today.plusDays(offset.toLong());day to open.count{it.task.plannedDate==day}},
+            open.filter{it.task.plannedDate==null},warnings.distinct())
+    }
+    /** Counts only, no site/person names, free text, credentials or IDs. No commands. */
+    fun serverPrompt(summary:JarvisOperationsSummary,logisticsCount:Int?,crewAlertCount:Int?):String=buildString {
+        appendLine("Analisi operativa in sola lettura. Suggerisci verifiche e organizzazione, senza eseguire azioni.")
+        appendLine("Data locale: "+summary.today)
+        appendLine("Attività aperte con data entro oggi: "+summary.due.size)
+        appendLine("Impedimenti registrati entro oggi: "+summary.blocked)
+        appendLine("Attività aperte domani: "+summary.tomorrow.size)
+        appendLine("Attività senza data: "+summary.undated.size)
+        appendLine("Attività aperte per giorno nei prossimi sette giorni: "+summary.week.entries.joinToString(", "){it.key.toString()+"="+it.value})
+        appendLine("Elementi logistici operativi entro domani o senza data: "+(logisticsCount?.toString() ?: "non verificabile"))
+        appendLine("Segnalazioni carico personale/giorno: "+(crewAlertCount?.toString() ?: "non verificabile"))
+        appendLine("Fonti parziali: "+if(summary.warnings.isEmpty())"nessun errore di lettura rilevato" else "sì")
+        append("I conteggi sono osservazioni locali, non prova di disponibilità o sicurezza. Non inventare nomi, date, durate, materiali o assegnazioni. Se mancano dati, chiedi verifica.")
+    }
+}

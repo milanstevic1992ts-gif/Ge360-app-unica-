@@ -34,6 +34,7 @@ on:
       - 'feat/step-66-workflow-templates'
       - 'feat/step-67-logistics-intelligence'
       - 'feat/step-68-daily-report-engine'
+      - 'feat/step-69-jarvis-operations'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'
@@ -67,6 +68,7 @@ on:
       - 'feat/step-65-crew-planner'
       - 'feat/step-66-workflow-templates'
       - 'feat/step-67-logistics-intelligence'
+      - 'feat/step-68-daily-report-engine'
 
 permissions:
   contents: read
