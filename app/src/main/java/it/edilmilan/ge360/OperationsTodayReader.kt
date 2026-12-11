@@ -7,11 +7,12 @@ import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
 import it.edilmilan.ge360.centrocantiere.OperationsWorkflowPolicy
 import it.edilmilan.ge360.centrocantiere.QuickCapturePolicy
 import it.edilmilan.ge360.centrocantiere.OperationalTemplatePolicy
+import it.edilmilan.ge360.giornata.DailyStore
 import java.time.LocalDate
 import java.time.ZoneId
 
 internal data class OperationsBoardRead(val snapshot: OperationsBoardSnapshot, val jobs: List<JobsiteRecord>,
-    val suggestions: Map<String, List<String>> = emptyMap())
+    val suggestions: Map<String, List<String>> = emptyMap(),val personnelNames:Map<String,String> = emptyMap())
 
 /** Called only off the main thread. A broken source is not an empty schedule. */
 internal object OperationsTodayReader {
@@ -21,7 +22,7 @@ internal object OperationsTodayReader {
         val warnings = mutableListOf<String>()
         val jobs = runCatching { JobsiteStore(context).use { it.list() } }
             .onFailure { warnings += "Cantieri non leggibili" }.getOrDefault(emptyList())
-            .filter { it.status != JobsiteStore.STATUS_ARCHIVED }
+            .filter { it.status != JobsiteStore.STATUS_ARCHIVED && it.status != JobsiteStore.STATUS_COMPLETED }
         val sites = jobs.filter { it.ge360Id.isNotBlank() && it.ge360Id != GENERAL_SCOPE }
             .distinctBy { it.ge360Id }.map { job ->
                 OperationsBoardSite(job.ge360Id, job.displayTitle().ifBlank { "Cantiere senza nome" })
@@ -47,6 +48,8 @@ internal object OperationsTodayReader {
                 }.onFailure { warnings += "Dati parziali: " + site.label }
             }
         }
-        return OperationsBoardRead(OperationsTodayPolicy.build(day, rows, completed, warnings.distinct()), jobs, suggestions)
+        val personnel=runCatching { DailyStore(context).use { it.personnel().associate { p -> p.ge360Id to (p.name+if(p.active) "" else " (non attivo)") } } }
+            .onFailure { warnings += "Personale non leggibile" }.getOrDefault(emptyMap())
+        return OperationsBoardRead(OperationsTodayPolicy.build(day, rows, completed, warnings.distinct()), jobs, suggestions,personnel)
     }
 }

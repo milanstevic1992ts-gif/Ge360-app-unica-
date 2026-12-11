@@ -3,6 +3,7 @@ package it.edilmilan.ge360
 import android.content.Context
 import androidx.appcompat.app.AlertDialog
 import it.edilmilan.ge360.centrocantiere.OperationsCategory
+import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.centrocantiere.QuickCapturePolicy
 import it.edilmilan.ge360.centrocantiere.QuickCaptureRequest
 import it.edilmilan.ge360.centrocantiere.OperationsQuickTaskDialog
@@ -19,7 +20,7 @@ internal class QuickCaptureDialog(
 ) {
     fun show(): AlertDialog = OperationsQuickTaskDialog(context,
         listOf(QuickCapturePolicy.GENERAL_SCOPE to "Attività aziendale generale") +
-            read.jobs.filter { it.ge360Id.isNotBlank() && it.ge360Id != QuickCapturePolicy.GENERAL_SCOPE }
+            read.jobs.filter { it.ge360Id.isNotBlank() && it.ge360Id != QuickCapturePolicy.GENERAL_SCOPE && it.status!=JobsiteStore.STATUS_ARCHIVED && it.status!=JobsiteStore.STATUS_COMPLETED }
                 .distinctBy { it.ge360Id }.map { it.ge360Id to it.displayTitle() },
         read.suggestions,preferredScope,defaultCategory=defaultCategory,
         allowedCategories=allowedCategories,initialTitle=initialTitle,submit=submit).show()

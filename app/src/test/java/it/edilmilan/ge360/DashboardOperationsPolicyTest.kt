@@ -1,0 +1,38 @@
+package it.edilmilan.ge360
+
+import it.edilmilan.ge360.centrocantiere.*
+import java.time.LocalDate
+import org.junit.Assert.*
+import org.junit.Test
+
+class DashboardOperationsPolicyTest {
+    private val today=LocalDate.of(2026,12,11)
+    private val person="a3029691-961e-4e8e-9ac9-f027201c7e15"
+    private val site=OperationsBoardSite("a","Via Giulia")
+    private fun row(id:String,date:LocalDate?,state:OperationsExecutionState=OperationsExecutionState.TODO,priority:String="NORMAL",scope:OperationsBoardSite=site)=
+        OperationsBoardRow(scope,OperationsWorkflowItem(id,scope.id,id,state,date,"",1L,details=QuickTaskDetails(personnelIds=listOf(person),priority=priority)))
+    @Test fun filtersDoNotAlterGlobalCountsOrAgendaIdentity() {
+        val board=OperationsTodayPolicy.build(today,listOf(row("today",today),row("late",today.minusDays(1)),row("future",today.plusDays(1)),row("done",today,OperationsExecutionState.COMPLETED)),setOf("done"))
+        assertEquals(listOf("today"),DashboardOperationsPolicy.rows(board,BoardFilter.TODAY).map { it.task.taskUuid })
+        assertEquals(listOf("future"),DashboardOperationsPolicy.rows(board,BoardFilter.FUTURE).map { it.task.taskUuid })
+        assertEquals(listOf("done"),DashboardOperationsPolicy.rows(board,BoardFilter.DONE).map { it.task.taskUuid })
+        assertEquals(setOf("job-task:today","job-task:late"),board.visibleKeys)
+        assertEquals(2,board.plannedTodayTotal);assertEquals(1,board.plannedTodayDone)
+    }
+    @Test fun attentionAndUuidFilters() {
+        val other=OperationsBoardSite("b",site.label)
+        val a=row("a",today,priority="URGENT")
+        val b=row("b",today,scope=other).copy(technicalCheck=true)
+        val board=OperationsTodayPolicy.build(today,listOf(a,b),emptySet())
+        assertEquals(2,DashboardOperationsPolicy.count(board,BoardFilter.ATTENTION))
+        assertEquals(listOf(a),DashboardOperationsPolicy.rows(board,BoardFilter.ATTENTION,"a",person))
+        assertTrue(DashboardOperationsPolicy.rows(board,BoardFilter.ATTENTION,null,"wrong").isEmpty())
+        assertFalse(DashboardOperationsPolicy.canPostpone(b))
+        assertEquals(listOf("Dipendente non verificato"),DashboardOperationsPolicy.labels(a,emptyMap()))
+    }
+    @Test fun chronologicalWithinSamePriorityAndDate() {
+        val a=row("a",today).let { it.copy(task=it.task.copy(details=it.task.details.copy(startMinute=600))) }
+        val b=row("b",today).let { it.copy(task=it.task.copy(details=it.task.details.copy(startMinute=480))) }
+        assertEquals(listOf("b","a"),OperationsTodayPolicy.build(today,listOf(a,b),emptySet()).groups.single().rows.map { it.task.taskUuid })
+    }
+}
