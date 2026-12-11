@@ -310,6 +310,9 @@ class TodayFragment : Fragment() {
     private fun buildOperationsCard(context: Context): View = card(context) {
         addView(context.ge360Eyebrow("OPERATIONS · OGGI"))
         addView(context.geSignatureText("Lavagna di cantiere", GeType.H2, true))
+        addView(context.geSecondaryButton("Logistica · materiali e furgone") {
+            startActivity(Intent(context, LogisticsActivity::class.java))
+        })
         addView(context.geSecondaryButton("Calendario operativo") {
             startActivity(Intent(context, OperationsPlanningActivity::class.java))
         })

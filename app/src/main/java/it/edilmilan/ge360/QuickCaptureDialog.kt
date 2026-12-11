@@ -28,6 +28,8 @@ internal class QuickCaptureDialog(
     private val context: Context,
     private val read: OperationsBoardRead,
     private val preferredScope: String?,
+    private val defaultCategory: OperationsCategory = OperationsCategory.GENERAL,
+    private val allowedCategories: Set<OperationsCategory> = OperationsCategory.values().toSet(),
     private val submit: (QuickCaptureRequest, (Result<Unit>) -> Unit) -> Unit
 ) {
     fun show(): AlertDialog {
@@ -35,8 +37,9 @@ internal class QuickCaptureDialog(
             QuickCapturePolicy.GENERAL_SCOPE to "Attività aziendale generale") +
             read.jobs.filter { it.ge360Id.isNotBlank() && it.ge360Id != QuickCapturePolicy.GENERAL_SCOPE }
                 .distinctBy { it.ge360Id }.map { it.ge360Id to it.displayTitle() }
-        val categories = listOf(OperationsCategory.GENERAL) +
-            OperationsCategory.values().filter { it != OperationsCategory.GENERAL }
+        val categories = (listOf(defaultCategory) + OperationsCategory.values().filter { it != defaultCategory })
+            .filter { it in allowedCategories }
+        require(categories.isNotEmpty())
         val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(context.dp(20), context.dp(8), context.dp(20), context.dp(12))
