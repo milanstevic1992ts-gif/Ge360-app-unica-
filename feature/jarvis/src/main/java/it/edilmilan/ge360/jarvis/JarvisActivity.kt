@@ -247,6 +247,7 @@ class JarvisActivity : AppCompatActivity() {
         }
         root.addView(prompt, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(130)))
         if (operationsMode) {
+            prompt.isSaveEnabled = false
             val initial=intent.getStringExtra(EXTRA_OPERATIONS_PROMPT).orEmpty()
             if (JarvisReliabilityPolicy.validText(initial)) prompt.setText(initial)
         }

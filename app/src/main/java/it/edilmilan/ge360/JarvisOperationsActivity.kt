@@ -26,17 +26,22 @@ class JarvisOperationsActivity:AppCompatActivity() {
     private var data:JarvisOperationsRead?=null
     private var busy=false
     private var dialog:AlertDialog?=null
+    private var pendingTranscript:String?=null
     private val expanded=mutableSetOf<String>()
     private val speech=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
         if(result.resultCode==Activity.RESULT_OK) {
             val text=result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim().orEmpty()
             if(text.isBlank())toast("Nessuna trascrizione disponibile")
             else if(text.length>180)toast("Trascrizione troppo lunga: ripeti una sola attività per volta")
-            else openCapture(text)
+            else {
+                pendingTranscript=text
+                if(data!=null) offerTranscript()
+            }
         }
     }
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
+        pendingTranscript=savedInstanceState?.getString("transcript")?.takeIf{it.length in 1..180}
         setContentView(geScreen().apply{
             addView(buildScreenHeaderWithSubtitle(this@JarvisOperationsActivity,"Jarvis Operations","Briefing locale · suggerimenti da verificare",onBack={finish()}))
             body=LinearLayout(this@JarvisOperationsActivity).apply{orientation=LinearLayout.VERTICAL}
@@ -44,6 +49,7 @@ class JarvisOperationsActivity:AppCompatActivity() {
         })
     }
     override fun onResume(){super.onResume();if(!busy && dialog?.isShowing!=true)reload()}
+    override fun onSaveInstanceState(outState:Bundle){outState.putString("transcript",pendingTranscript);super.onSaveInstanceState(outState)}
     override fun onStop(){loader.cancel();super.onStop()}
     override fun onDestroy(){dialog?.dismiss();super.onDestroy()}
     private fun text(v:String,strong:Boolean=false)=geSignatureText(v,if(strong)GeType.H3 else GeType.BODY_SM,strong)
@@ -52,7 +58,7 @@ class JarvisOperationsActivity:AppCompatActivity() {
         data=null;render()
         val app=applicationContext
         loader.submit(work={JarvisOperationsReader.read(app,LocalDate.now())}){result->
-            result.onSuccess{data=it;render()}.onFailure{
+            result.onSuccess{data=it;render();offerTranscript()}.onFailure{
                 body.removeAllViews();body.addView(text("Dati operativi non verificabili. Nessuna modifica effettuata."))
                 body.addView(geSecondaryButton("Riprova"){reload()})
             }
@@ -109,6 +115,12 @@ class JarvisOperationsActivity:AppCompatActivity() {
         if(values.size>8)body.addView(geSecondaryButton(if(label in expanded)"Mostra meno" else "Mostra altri "+(values.size-8)){
             if(label in expanded)expanded.remove(label) else expanded.add(label);render()
         })
+    }
+    private fun offerTranscript(){
+        val transcript=pendingTranscript ?: return
+        if(data==null || busy || dialog?.isShowing==true)return
+        pendingTranscript=null
+        openCapture(transcript)
     }
     private fun openCapture(initial:String){
         val read=data ?: run{toast("Riapri il briefing e riprova");return}

@@ -39,7 +39,7 @@ internal object JarvisOperationsPolicy {
         appendLine("Attività aperte per giorno nei prossimi sette giorni: "+summary.week.entries.joinToString(", "){it.key.toString()+"="+it.value})
         appendLine("Elementi logistici operativi entro domani o senza data: "+(logisticsCount?.toString() ?: "non verificabile"))
         appendLine("Segnalazioni carico personale/giorno: "+(crewAlertCount?.toString() ?: "non verificabile"))
-        appendLine("Fonti parziali: "+if(summary.warnings.isEmpty())"nessun errore di lettura rilevato" else "sì")
+        appendLine("Fonti parziali: "+if(summary.warnings.isEmpty())"nessun errore di lettura rilevato" else "sì; tutti i conteggi sono parziali e non dimostrano assenza di problemi")
         append("I conteggi sono osservazioni locali, non prova di disponibilità o sicurezza. Non inventare nomi, date, durate, materiali o assegnazioni. Se mancano dati, chiedi verifica.")
     }
 }
