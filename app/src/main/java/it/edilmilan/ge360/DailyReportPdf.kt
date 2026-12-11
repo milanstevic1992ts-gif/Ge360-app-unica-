@@ -1,12 +1,12 @@
 package it.edilmilan.ge360
 
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import it.edilmilan.ge360.giornata.DailyReport
+import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import java.io.OutputStream
 
 /** Native Android PDF export to a user-selected URI; no storage permission or APK. */
@@ -14,8 +14,8 @@ internal object DailyReportPdf {
     fun write(report:DailyReport,output:OutputStream) {
         val doc=PdfDocument()
         try {
-            val ink=TextPaint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.BLACK;textSize=11f}
-            val head=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.BLACK;textSize=16f;isFakeBoldText=true}
+            val ink=TextPaint(Paint.ANTI_ALIAS_FLAG).apply{color=Ge360Brand.PrintText;textSize=11f}
+            val head=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Ge360Brand.PrintHeading;textSize=16f;isFakeBoldText=true}
             val content=buildString{
                 appendLine(report.jobsiteCode+" · "+report.jobsiteTitle)
                 appendLine("Data: "+report.workDate+" · "+if(report.closed)"Chiuso dall'operatore" else "Bozza / aperto")
@@ -35,6 +35,7 @@ internal object DailyReportPdf {
                 val bottom=layout.getLineBottom(end-1)
                 val page=doc.startPage(PdfDocument.PageInfo.Builder(595,842,number).create())
                 val canvas=page.canvas
+                canvas.drawColor(Ge360Brand.PrintPaper)
                 canvas.drawText("GE360 · Rapportino giornaliero",40f,40f,head)
                 canvas.save();canvas.clipRect(40f,62f,555f,62f+(bottom-top).toFloat())
                 canvas.translate(40f,62f-top);layout.draw(canvas);canvas.restore()
