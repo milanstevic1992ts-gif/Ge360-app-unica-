@@ -10,7 +10,8 @@ data class OperationsWorkflowItem(
     val state: OperationsExecutionState,
     val plannedDate: LocalDate?,
     val ownerLabel: String,
-    val revision: Long
+    val revision: Long,
+    val categoryLabel: String? = null
 ) {
     fun planning(today: LocalDate): OperationsPlanningState = when {
         plannedDate == null -> OperationsPlanningState.UNPLANNED
@@ -46,7 +47,7 @@ object OperationsWorkflowPolicy {
             if (raw == "persistent") null else LocalDate.parse(raw)
         } else null
         return OperationsWorkflowItem(task.ge360Id, task.jobsiteId, task.title,
-            state, plannedDate, task.owner, task.updatedAt)
+            state, plannedDate, task.owner, task.updatedAt, QuickCapturePolicy.category(task)?.label)
     }
 
     /** Reject stale, cross-site, or ambiguous commands. A checkbox never resolves
