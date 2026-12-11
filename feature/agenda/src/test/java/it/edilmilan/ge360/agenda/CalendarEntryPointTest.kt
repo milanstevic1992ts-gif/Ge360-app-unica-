@@ -1,6 +1,8 @@
 package it.edilmilan.ge360.agenda
 
 import android.content.Context
+import android.os.Looper
+import org.robolectric.Shadows.shadowOf
 import android.content.DialogInterface
 import android.view.View
 import android.view.ViewGroup
@@ -36,10 +38,12 @@ class CalendarEntryPointTest {
         entry.performClick()
         assertEquals("Attiva e sincronizza", dialog().getButton(DialogInterface.BUTTON_POSITIVE).text.toString())
         dialog().getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
         assertFalse(preferences.getBoolean("enabled", false))
         preferences.edit().putBoolean("enabled", true).commit()
         entry.performClick()
         dialog().getButton(DialogInterface.BUTTON_NEUTRAL).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
         assertFalse(preferences.getBoolean("enabled", true))
         assertTrue(store.list().any { it.id == item.id && it.title == item.title })
         controller.stop().destroy()
