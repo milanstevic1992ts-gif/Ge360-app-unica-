@@ -77,10 +77,11 @@ class InvoiceReviewActivity : AppCompatActivity() {
         val allMarked = finance.search("[GE360-INVOICE:",FinanceStore.FILTER_ALL)
         val marked = if (ref != null) InvoicePaymentLink.linked(allMarked,ref)
             else allMarked.filter { row -> InvoicePaymentLink.refs(row.note).any { it.documentId == doc.ge360Id } }
-        val duplicate = ref != null && documents.list().any {
-            it.type == "FATTURA" && it.ge360Id != doc.ge360Id && runCatching {
-                InvoicePaymentLink.identity(it.ge360Id,it.supplier,it.documentNumber,it.documentDate).key == ref.key
-            }.getOrDefault(false)
+        val duplicate = documents.list().any {
+            SupplierIntelligence.possibleDuplicate(doc,it) ||
+                (ref != null && it.type == "FATTURA" && it.ge360Id != doc.ge360Id && runCatching {
+                    InvoicePaymentLink.identity(it.ge360Id,it.supplier,it.documentNumber,it.documentDate).key == ref.key
+                }.getOrDefault(false))
         }
         val oldLink = doc.expenseGe360Id.takeIf { it.isNotBlank() }?.let(finance::getByGe360Id)
         val legacyUnverified = doc.expenseGe360Id.isNotBlank() && (oldLink == null ||
@@ -166,7 +167,8 @@ class InvoiceReviewActivity : AppCompatActivity() {
                     runCatching {
                         require(documents.getByGe360Id(uuid) == doc && File(doc.pdfPath).isFile) { "Fattura cambiata o PDF assente" }
                         require(documents.list().none { other ->
-                            other.ge360Id != doc.ge360Id && (other.expenseGe360Id == row.ge360Id ||
+                            other.ge360Id != doc.ge360Id && (SupplierIntelligence.possibleDuplicate(doc,other) ||
+                                other.expenseGe360Id == row.ge360Id ||
                                 (other.type == "FATTURA" && runCatching {
                                     InvoicePaymentLink.identity(other.ge360Id,other.supplier,other.documentNumber,other.documentDate).key == ref.key
                                 }.getOrDefault(false)))

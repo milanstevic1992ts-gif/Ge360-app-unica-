@@ -195,6 +195,11 @@ class ScannerActivity : AppCompatActivity() {
             if (!acquisitionBusy && !reviewOpen) openFirModule()
         }))
 
+        root.addView(geSecondaryButton("Fornitori e storico acquisti") {
+            if (!acquisitionBusy && !reviewOpen) startActivity(Intent(this,SupplierDirectoryActivity::class.java).apply {
+                contextJobsite?.let { putExtra(Ge360Contracts.EXTRA_JOBSITE_ID,it.ge360Id) }
+            })
+        })
         processing = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate = true
             visibility = View.GONE
@@ -416,6 +421,32 @@ class ScannerActivity : AppCompatActivity() {
         content.addView(verifiedType)
 
         content.addView(label("Fornitore / soggetto")); val supplier = field(record.supplier)
+        val supplierVat = field(record.supplierVat, "Partita IVA fornitore (facoltativa)")
+        val verifyVat = CheckBox(this).apply { text = "Ho verificato che questa P.IVA appartiene al fornitore sul PDF" }
+        content.addView(verifyVat)
+        content.addView(geSecondaryButton("Suggerimenti fornitori") {
+            if (typeSpinner.selectedItem.toString() !in setOf("FATTURA","DDT","SCONTRINO","RICEVUTA")) {
+                Toast.makeText(this,"Non è un documento di acquisto",Toast.LENGTH_SHORT).show()
+            } else {
+                val candidates = SupplierIntelligence.vatCandidates(record.ocrText)
+                val profiles = SupplierIntelligence.profiles(store.list())
+                val suggested = SupplierIntelligence.suggestions(profiles,supplier.text.toString(),candidates)
+                val options = (suggested + profiles).distinctBy { it.key }
+                val labels = candidates.map { "P.IVA OCR da verificare · " + it } +
+                    options.map { it.displayName + " · " + (it.vat ?: "identità non verificata") }
+                if (labels.isEmpty()) Toast.makeText(this,"Nessun fornitore precedente",Toast.LENGTH_SHORT).show()
+                else geSearchChoice("Scegli dopo confronto col PDF",labels) { index ->
+                    if (index < candidates.size) supplierVat.setText(candidates[index])
+                    else {
+                        val choice = options[index-candidates.size]
+                        // Historical names define ledger keys. Do not silently rewrite them.
+                        if (source.id <= 0) supplier.setText(choice.displayName)
+                        supplierVat.setText(choice.vat.orEmpty())
+                    }
+                    verifyVat.isChecked = false
+                }
+            }
+        })
         content.addView(label("Numero documento")); val number = field(record.documentNumber)
         content.addView(label("Data (AAAA-MM-GG)")); val date = field(record.documentDate, LocalDate.now().toString())
         content.addView(label("Totale €")); val total = field(record.totalAmount?.toString()?.replace('.', ',').orEmpty()).apply {
@@ -560,8 +591,30 @@ class ScannerActivity : AppCompatActivity() {
                     record.vatAmount = null
                 }
                 record.supplier = supplier.text.toString().trim()
+                val rawVat = supplierVat.text.toString().trim()
+                val newVat = if (rawVat.isBlank()) "" else SupplierIntelligence.vat(rawVat)
+                if (newVat == null) {
+                    supplierVat.error = "Partita IVA italiana non valida"
+                    return@setOnClickListener
+                }
+                if (newVat.isNotBlank() && (record.supplier.isBlank() ||
+                    chosenType !in setOf("FATTURA","DDT","SCONTRINO","RICEVUTA"))) {
+                    supplierVat.error = "Indica il fornitore e un documento di acquisto"
+                    return@setOnClickListener
+                }
+                if (newVat.isNotBlank() && (newVat != source.supplierVat || record.supplier != source.supplier) && !verifyVat.isChecked) {
+                    verifyVat.error = "Conferma la partita IVA sul PDF"
+                    return@setOnClickListener
+                }
+                record.supplierVat = newVat
                 record.documentNumber = number.text.toString().trim()
                 record.documentDate = parsedDate
+                if (draft != null && SupplierIntelligence.supported(record) &&
+                    store.list().any { SupplierIntelligence.possibleDuplicate(record,it) } && !verifiedType.isChecked) {
+                    verifiedType.visibility = View.VISIBLE
+                    verifiedType.error = "Possibile documento duplicato: controlla l'archivio prima di confermare"
+                    return@setOnClickListener
+                }
                 record.totalAmount = amount
                 record.category = categorySpinner.selectedItem.toString()
                 val position = jobsiteSpinner.selectedItemPosition
@@ -682,6 +735,7 @@ class ScannerActivity : AppCompatActivity() {
             info("Cartella", ToolWarrantyArchive.ROOT_FOLDER)
         } else {
             info("Numero", record.documentNumber)
+            if (record.supplierVat.isNotBlank()) info("P.IVA fornitore",record.supplierVat)
             info("Data", record.documentDate)
             info("Categoria", record.category)
             info("Cantiere", listOf(record.jobsiteCode, record.jobsiteTitle).filter { it.isNotBlank() }.joinToString(" · "))
@@ -697,6 +751,14 @@ class ScannerActivity : AppCompatActivity() {
         if (record.type == "FIR") body.addView(gePrimaryButton("Verifica dati e pesi FIR") { openFirReview(record) })
         if (record.type == "DDT") body.addView(gePrimaryButton("Verifica materiali DDT") { openDdtReview(record) })
         if (record.type == "FATTURA") body.addView(gePrimaryButton("Importi e pagamenti fattura") { openInvoiceReview(record) })
+        SupplierIntelligence.key(record)?.let { key ->
+            body.addView(geSecondaryButton("Scheda fornitore") {
+                startActivity(Intent(this,SupplierDirectoryActivity::class.java).apply {
+                    putExtra(SupplierDirectoryActivity.EXTRA_SUPPLIER_KEY,key)
+                    contextJobsite?.let { putExtra(Ge360Contracts.EXTRA_JOBSITE_ID,it.ge360Id) }
+                })
+            })
+        }
         body.addView(MaterialButton(this).apply {
             text = "Apri PDF"
             setOnClickListener { openPdf(record) }

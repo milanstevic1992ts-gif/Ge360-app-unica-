@@ -10,6 +10,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".InvoiceReviewActivity" android:exported="false" />
+        <activity android:name=".SupplierDirectoryActivity" android:exported="false" />
         <activity
             android:name=".FirActivity"
             android:exported="false" />

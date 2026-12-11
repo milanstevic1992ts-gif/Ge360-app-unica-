@@ -17,6 +17,7 @@ import it.edilmilan.ge360.core.common.ui.*
 import it.edilmilan.ge360.scanner.DdtLineParser
 import it.edilmilan.ge360.scanner.DocumentStore
 import it.edilmilan.ge360.scanner.ScannerDocument
+import it.edilmilan.ge360.scanner.SupplierIntelligence
 import java.io.File
 
 class DdtReviewActivity : AppCompatActivity() {
@@ -125,6 +126,9 @@ class DdtReviewActivity : AppCompatActivity() {
                 runCatching {
                     val latest = DocumentStore(this).use { it.getByGe360Id(document.ge360Id) }
                     require(latest == document && File(document.pdfPath).isFile) { "DDT cambiato o PDF assente: riapri il documento" }
+                    require(DocumentStore(this).use { store -> store.list().none {
+                        SupplierIntelligence.possibleDuplicate(document,it)
+                    } }) { "Possibile DDT duplicato: controlla prima il Centro documenti" }
                     if (document.jobsiteId.isNotBlank()) require(JobsiteStore(this).use {
                         it.getByGe360Id(document.jobsiteId) != null
                     }) { "Cantiere non disponibile" }
