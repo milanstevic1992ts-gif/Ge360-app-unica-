@@ -16,6 +16,7 @@ android {
 
 dependencies {
     implementation(project(":core:common"))
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
     implementation(project(":feature:clienti"))
     implementation(project(":feature:cantieri"))
     implementation(project(":feature:centrocantiere"))
