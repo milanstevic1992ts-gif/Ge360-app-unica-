@@ -38,7 +38,8 @@ object QuickCapturePolicy {
         return WorkflowTask(ge360Id = request.requestUuid, jobsiteId = verifiedSiteUuid,
             workType = workType, templateId = DATE_PREFIX + (request.date?.toString() ?: "persistent"),
             phase = PHASE_PREFIX + request.category.label, title = title, detail = detail,
-            source = WorkflowSources.MANUAL)
+            source = WorkflowSources.MANUAL, operationsDate = OperationsSchedulePolicy.encode(request.date),
+            operationsOriginalDate = OperationsSchedulePolicy.encode(request.date))
     }
 
     /** Same request may be retried, never overwrite a different task. */

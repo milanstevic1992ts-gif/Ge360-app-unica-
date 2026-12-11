@@ -27,6 +27,8 @@ import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
 import it.edilmilan.ge360.centrocantiere.WorkflowSources
 import it.edilmilan.ge360.centrocantiere.WorkflowStatuses
 import it.edilmilan.ge360.centrocantiere.WorkflowTask
+import it.edilmilan.ge360.centrocantiere.OperationsWorkflowPolicy
+import it.edilmilan.ge360.centrocantiere.OperationsSchedulePolicy
 import it.edilmilan.ge360.core.common.Ge360Contracts
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.applyGe360Card
@@ -474,9 +476,7 @@ class TodayDashboardView @JvmOverloads constructor(
 
     private fun snoozeReminderTomorrow(task: WorkflowTask) {
         val workflow = JobsiteWorkflowStore(context.applicationContext)
-        task.templateId = reminderToken(LocalDate.now().plusDays(1))
-        task.status = WorkflowStatuses.TODO
-        runCatching { workflow.saveTask(task) }
+        runCatching { workflow.rescheduleOperations(OperationsWorkflowPolicy.project(task), LocalDate.now().plusDays(1)) }
             .onSuccess { Toast.makeText(context, "Promemoria spostato a domani", Toast.LENGTH_SHORT).show() }
             .onFailure { Toast.makeText(context, "Errore nel salvataggio", Toast.LENGTH_SHORT).show() }
         workflow.close()
@@ -505,9 +505,7 @@ class TodayDashboardView @JvmOverloads constructor(
 
     private fun reminderDue(task: WorkflowTask): LocalDate? {
         if (!isDashboardReminder(task)) return null
-        val raw = task.templateId.removePrefix(REMINDER_PREFIX)
-        if (raw == REMINDER_PERSISTENT) return null
-        return runCatching { LocalDate.parse(raw) }.getOrNull()
+        return runCatching { OperationsSchedulePolicy.currentDate(task) }.getOrNull()
     }
 
     private fun reminderWhenLabel(task: WorkflowTask): String {

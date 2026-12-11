@@ -10,7 +10,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 # Explicit baseline: disappearing test modules must not silently reduce coverage.
 BASELINE = {
     "app", "core/backup", "core/bridge", "core/common",
-    "feature/attrezzi", "feature/backup", "feature/centrocantiere",
+    "feature/agenda", "feature/attrezzi", "feature/backup", "feature/centrocantiere",
     "feature/clienti", "feature/fisco", "feature/giornata", "feature/jarvis",
     "feature/planimetrie", "feature/preventivi", "feature/scanner", "feature/spese",
 }
