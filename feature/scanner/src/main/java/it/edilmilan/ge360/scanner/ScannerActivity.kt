@@ -751,6 +751,11 @@ class ScannerActivity : AppCompatActivity() {
         if (record.type == "FIR") body.addView(gePrimaryButton("Verifica dati e pesi FIR") { openFirReview(record) })
         if (record.type == "DDT") body.addView(gePrimaryButton("Verifica materiali DDT") { openDdtReview(record) })
         if (record.type == "FATTURA") body.addView(gePrimaryButton("Importi e pagamenti fattura") { openInvoiceReview(record) })
+        if (record.type in setOf("FATTURA","DDT") || record.ddtReconciliation.isNotBlank())
+            body.addView(geSecondaryButton("Collegamenti fattura / DDT") {
+                startActivity(Intent(this,DocumentReconciliationActivity::class.java)
+                    .putExtra(DocumentReconciliationActivity.EXTRA_DOCUMENT_ID,record.ge360Id))
+            })
         SupplierIntelligence.key(record)?.let { key ->
             body.addView(geSecondaryButton("Scheda fornitore") {
                 startActivity(Intent(this,SupplierDirectoryActivity::class.java).apply {
@@ -797,8 +802,12 @@ class ScannerActivity : AppCompatActivity() {
             .setTitle("Elimina documento")
             .setMessage("Eliminare il documento e il PDF locale? L'eventuale movimento Spese collegato non verrà cancellato automaticamente.")
             .setPositiveButton("Elimina") { _, _ ->
+                val removed = runCatching { store.deleteUnlinked(record) }
+                if (removed.isFailure) {
+                    Toast.makeText(this, removed.exceptionOrNull()?.message ?: "Eliminazione non riuscita", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
                 runCatching { File(record.pdfPath).delete() }
-                store.delete(record.id)
                 if (ToolWarrantyArchive.isWarrantyReceipt(record)) {
                     ToolWarrantyArchive.writeIndex(this, store.list())
                 }

@@ -5,6 +5,9 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.atomicWrite
+import it.edilmilan.ge360.core.common.db.requireSingleUpdate
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -32,7 +35,8 @@ data class ScannerDocument(
     var updatedAt: Long = System.currentTimeMillis(),
     var toolName: String = "",
     var toolType: String = "",
-    var supplierVat: String = ""
+    var supplierVat: String = "",
+    var ddtReconciliation: String = ""
 ) {
     companion object {
         const val STATUS_REVIEWED = "REVIEWED"
@@ -68,7 +72,8 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
                 updated_at INTEGER NOT NULL,
                 tool_name TEXT NOT NULL DEFAULT '',
                 tool_type TEXT NOT NULL DEFAULT '',
-                supplier_vat TEXT NOT NULL DEFAULT ''
+                supplier_vat TEXT NOT NULL DEFAULT '',
+                ddt_reconciliation TEXT NOT NULL DEFAULT ''
             )""".trimIndent()
         )
         db.execSQL("CREATE INDEX idx_scanner_date ON $TABLE(document_date DESC, created_at DESC)")
@@ -82,6 +87,7 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             db.execSQL("ALTER TABLE $TABLE ADD COLUMN tool_type TEXT NOT NULL DEFAULT ''")
         }
         if (oldVersion < 3) db.execSQL("ALTER TABLE $TABLE ADD COLUMN supplier_vat TEXT NOT NULL DEFAULT ''")
+        if (oldVersion < 4) db.execSQL("ALTER TABLE $TABLE ADD COLUMN ddt_reconciliation TEXT NOT NULL DEFAULT ''")
     }
 
     /** Archivio generale: ogni documento esiste una sola volta e può anche essere associato a un cantiere. */
@@ -111,7 +117,7 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
      * Se lo stesso documento arriva da un'altra vista (cantiere/archivio globale/restore), aggiorniamo il record esistente.
      * Per i FIR, il PDF multipagina viene anche riconciliato con FirStore tramite numero formulario + cantiere.
      */
-    fun save(record: ScannerDocument, reconcileFir: Boolean = false): Long {
+    fun save(record: ScannerDocument, reconcileFir: Boolean = false, restoreDocumentLinks: Boolean = false): Long {
         val now = System.currentTimeMillis()
         if (record.ge360Id.isBlank()) record.ge360Id = UUID.randomUUID().toString()
         val existing = if (record.id <= 0) getByGe360Id(record.ge360Id) else null
@@ -122,6 +128,9 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         if (record.createdAt <= 0) record.createdAt = now
         record.updatedAt = now
         val values = toValues(record)
+        // Ordinary editors must not erase a reconciliation committed after they were opened.
+        // Only the explicit restore path or the transaction below can write the association.
+        if (!restoreDocumentLinks) values.remove("ddt_reconciliation")
         val savedId = if (record.id > 0) {
             writableDatabase.update(TABLE, values, "id=?", arrayOf(record.id.toString()))
             record.id
@@ -152,6 +161,54 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         }
     }
 
+    /** Replace a confirmed set atomically; any other invoice owning a DDT blocks the operation. */
+    fun confirmDdtLinks(expected: ScannerDocument, selected: List<ScannerDocument>) = writableDatabase.atomicWrite {
+        val all = list()
+        val current = all.singleOrNull { it.ge360Id == expected.ge360Id } ?: error("Fattura non disponibile")
+        require(current.type == "FATTURA" && current.ddtReconciliation == expected.ddtReconciliation &&
+            DocumentReconciliation.fingerprint(current) == DocumentReconciliation.fingerprint(expected)) {
+            "Fattura cambiata: aggiorna la schermata"
+        }
+        require(selected.isNotEmpty() && selected.size <= DocumentReconciliation.MAX_DDTS)
+        require(File(current.pdfPath).isFile && !InvoiceIntelligence.extract(current.ocrText).blocked &&
+            !DocumentReconciliation.duplicates(all,current)) { "Fattura duplicata, PDF assente o tipo OCR incerto" }
+        val fresh = selected.map { old ->
+            val d = all.singleOrNull { it.ge360Id == old.ge360Id } ?: error("DDT non disponibile")
+            require(DocumentReconciliation.fingerprint(d) == DocumentReconciliation.fingerprint(old) &&
+                DocumentReconciliation.compatible(current,d) && File(d.pdfPath).isFile &&
+                !DdtLineParser.parse(d.ocrText).blocked && !DocumentReconciliation.duplicates(all,d)) {
+                "DDT cambiato, duplicato o incompatibile"
+            }
+            require(DocumentReconciliation.owners(all,d.ge360Id).all { it.ge360Id == current.ge360Id }) {
+                "DDT già collegato ad altra fattura"
+            }
+            d
+        }
+        val encoded = DocumentReconciliation.encode(current,fresh)
+        requireSingleUpdate(writableDatabase.update(TABLE,ContentValues().apply {
+            put("ddt_reconciliation",encoded); put("updated_at",System.currentTimeMillis())
+        },"id=?",arrayOf(current.id.toString())))
+    }
+
+    /** Clearing references does not touch the PDF, deliveries, inventory or finance. */
+    fun clearDdtLinks(expected: ScannerDocument) = writableDatabase.atomicWrite {
+        val current = getByGe360Id(expected.ge360Id) ?: error("Documento non disponibile")
+        require(current.ddtReconciliation == expected.ddtReconciliation) { "Collegamenti cambiati: aggiorna" }
+        requireSingleUpdate(writableDatabase.update(TABLE,ContentValues().apply {
+            put("ddt_reconciliation",""); put("updated_at",System.currentTimeMillis())
+        },"id=?",arrayOf(current.id.toString())))
+    }
+
+    /** User deletion must not strand links; legacy restore deletion remains separate. */
+    fun deleteUnlinked(expected: ScannerDocument) = writableDatabase.atomicWrite {
+        val current = getByGe360Id(expected.ge360Id) ?: error("Documento non disponibile")
+        require(current == expected) { "Documento cambiato: riapri la scheda" }
+        require(current.ddtReconciliation.isBlank() && DocumentReconciliation.owners(list(),current.ge360Id).isEmpty()) {
+            "Scollega prima fattura e DDT dalla riconciliazione"
+        }
+        requireSingleUpdate(writableDatabase.delete(TABLE,"id=?",arrayOf(current.id.toString())))
+    }
+
     fun delete(id: Long) {
         writableDatabase.delete(TABLE, "id=?", arrayOf(id.toString()))
     }
@@ -177,6 +234,7 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
                 put("document_number", d.documentNumber)
                 put("supplier", d.supplier)
                 put("supplier_vat", d.supplierVat)
+                put("ddt_reconciliation", d.ddtReconciliation)
                 put("category", d.category)
                 if (d.taxableAmount != null) put("taxable_amount", d.taxableAmount)
                 if (d.vatAmount != null) put("vat_amount", d.vatAmount)
@@ -233,6 +291,7 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         put("document_number", d.documentNumber)
         put("supplier", d.supplier)
         put("supplier_vat", d.supplierVat)
+        put("ddt_reconciliation", d.ddtReconciliation)
         put("category", d.category)
         if (d.taxableAmount == null) putNull("taxable_amount") else put("taxable_amount", d.taxableAmount)
         if (d.vatAmount == null) putNull("vat_amount") else put("vat_amount", d.vatAmount)
@@ -274,7 +333,8 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         updatedAt = c.getLong(c.getColumnIndexOrThrow("updated_at")),
         toolName = c.getString(c.getColumnIndexOrThrow("tool_name")),
         toolType = c.getString(c.getColumnIndexOrThrow("tool_type")),
-        supplierVat = c.getString(c.getColumnIndexOrThrow("supplier_vat"))
+        supplierVat = c.getString(c.getColumnIndexOrThrow("supplier_vat")),
+        ddtReconciliation = c.getString(c.getColumnIndexOrThrow("ddt_reconciliation"))
     )
 
     private fun Cursor.nullableDouble(name: String): Double? {
@@ -285,6 +345,6 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
     companion object {
         private const val TABLE = "scanner_documents"
         private const val DB_NAME = "ge360_scanner.db"
-        private const val DB_VERSION = 3
+        private const val DB_VERSION = 4
     }
 }

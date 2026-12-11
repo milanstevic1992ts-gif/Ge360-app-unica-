@@ -46,6 +46,10 @@ class InvoiceReviewActivity : AppCompatActivity() {
             subtitle=listOf(doc.supplier,doc.documentNumber,doc.documentDate).filter { it.isNotBlank() }.joinToString(" · "),onBack={finish()}))
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(geSecondaryButton("Apri PDF originale") { openPdf(doc) })
+        body.addView(geSecondaryButton("Riconcilia DDT e materiali") {
+            startActivity(Intent(this,DocumentReconciliationActivity::class.java)
+                .putExtra(DocumentReconciliationActivity.EXTRA_DOCUMENT_ID,doc.ge360Id))
+        })
         body.addView(geSignatureText("Cantiere: " + doc.jobsiteTitle.ifBlank { "Non indicato" }, GeType.BODY_SM))
         fun field(label: String, value: Double?, suggested: Long?): EditText {
             body.addView(geSignatureText(label, GeType.H3, true))
