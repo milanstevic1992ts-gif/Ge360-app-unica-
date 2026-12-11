@@ -213,6 +213,13 @@ class OperationsPlanningActivity : AppCompatActivity() {
     }
 
     private fun save(row:PlanningRow,date:LocalDate?) {
+        if(busy || row.item.plannedDate==date) return
+        val reason=android.widget.EditText(this).apply{hint="Motivo del rinvio (facoltativo)";filters=arrayOf(android.text.InputFilter.LengthFilter(500))}
+        MaterialAlertDialogBuilder(this).setTitle("Conferma nuova data").setView(reason)
+            .setNegativeButton("Annulla",null).setPositiveButton("Conferma"){_,_->saveWithReason(row,date,reason.text.toString())}.show()
+    }
+
+    private fun saveWithReason(row:PlanningRow,date:LocalDate?,reason:String) {
         if(busy) return
         val item=row.item
         val app=applicationContext
@@ -222,7 +229,7 @@ class OperationsPlanningActivity : AppCompatActivity() {
                 val job=jobs.getByGe360Id(item.jobsiteUuid) ?: error("Cantiere non presente")
                 require(job.status!=JobsiteStore.STATUS_ARCHIVED)
             }
-            JobsiteWorkflowStore(app).use { it.rescheduleOperations(item,date) }
+            JobsiteWorkflowStore(app).use { it.rescheduleOperations(item,date,reason) }
         }) { result ->
             busy=false
             Toast.makeText(this,if(result.isSuccess) "Pianificazione aggiornata" else "Modifica non confermata: verifica e riprova",Toast.LENGTH_SHORT).show()

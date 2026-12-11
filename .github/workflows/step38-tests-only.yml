@@ -33,6 +33,7 @@ on:
       - 'feat/step-65-crew-planner'
       - 'feat/step-66-workflow-templates'
       - 'feat/step-67-logistics-intelligence'
+      - 'feat/step-68-daily-report-engine'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'
@@ -65,6 +66,7 @@ on:
       - 'feat/step-64-smart-weekly-planning'
       - 'feat/step-65-crew-planner'
       - 'feat/step-66-workflow-templates'
+      - 'feat/step-67-logistics-intelligence'
 
 permissions:
   contents: read

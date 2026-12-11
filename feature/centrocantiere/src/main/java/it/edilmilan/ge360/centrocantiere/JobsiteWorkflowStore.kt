@@ -580,6 +580,16 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         recordEvent(note.jobsiteId, "NOTE_DELETE", "Nota rimossa", note.text.take(120), note.ge360Id)
     }
 
+    fun eventsInRange(jobsiteId:String,fromInclusive:Long,untilExclusive:Long):List<WorkflowEvent> {
+        require(jobsiteId.isNotBlank() && fromInclusive<untilExclusive)
+        val result=mutableListOf<WorkflowEvent>()
+        readableDatabase.query(EVENTS,null,"jobsite_id=? AND created_at>=? AND created_at<?",
+            arrayOf(jobsiteId,fromInclusive.toString(),untilExclusive.toString()),null,null,"created_at ASC,id ASC").use{c->
+            while(c.moveToNext())result+=eventFromCursor(c)
+        }
+        return result
+    }
+
     fun events(jobsiteId: String, limit: Int = 60): List<WorkflowEvent> {
         if (jobsiteId.isBlank()) return emptyList()
         val out = mutableListOf<WorkflowEvent>()
