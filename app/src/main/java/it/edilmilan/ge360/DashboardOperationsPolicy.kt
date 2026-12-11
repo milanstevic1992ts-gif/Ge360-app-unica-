@@ -45,7 +45,7 @@ internal object DashboardOperationsPolicy {
         return Page(items.subList(from,from+minOf(size,items.size-from)).toList(),index,pages)
     }
     fun canPostponeTomorrow(row:OperationsBoardRow,day:java.time.LocalDate)=canPostpone(row) &&
-        (row.task.plannedDate==null || row.task.plannedDate<=day)
+        (row.task.plannedDate?.let { it<=day } ?: true)
     fun canPostpone(row:OperationsBoardRow)=row.task.isOpen && row.task.state!=OperationsExecutionState.BLOCKED &&
         row.impediment==null && !row.technicalCheck
 }
