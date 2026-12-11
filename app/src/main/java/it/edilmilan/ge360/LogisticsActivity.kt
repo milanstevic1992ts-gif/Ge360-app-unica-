@@ -96,7 +96,7 @@ class LogisticsActivity:AppCompatActivity() {
             body.addView(LinearLayout(this).apply {
                 orientation=LinearLayout.VERTICAL;setPadding(dp(6),dp(8),dp(6),dp(8))
                 addView(text((if(row.urgent)"⚠ " else "")+row.title,true))
-                val date=row.date?.toString()?.let{if(row.date<LocalDate.now()) "Arretrata: "+it else it}
+                val date=row.date?.let{day->if(day.isBefore(LocalDate.now())) "Arretrata: "+day else day.toString()}
                 addView(text(listOfNotNull(label(row.site),date,row.detail).joinToString(" · ")))
                 val item=data?.tasks?.get(row.sourceId)
                 if(row.section==LogisticsSection.ACTIONS && item!=null) {
@@ -132,8 +132,8 @@ class LogisticsActivity:AppCompatActivity() {
         if(busy || captureDialog?.isShowing==true)return
         val categories=LogisticsPolicy.categories.toList()
         MaterialAlertDialogBuilder(this).setTitle("Tipo di azione").setItems(categories.map{it.label}.toTypedArray()){_,i->
-            captureDialog=QuickCaptureDialog(this,model.capture,site,categories[i],categories.toSet()){request,finished->
-                if(busy){finished(Result.failure(IllegalStateException("Operazione in corso")));return@QuickCaptureDialog}
+            captureDialog=QuickCaptureDialog(this,model.capture,site,categories[i],categories.toSet()) submit@{request,finished->
+                if(busy){finished(Result.failure(IllegalStateException("Operazione in corso")));return@submit}
                 busy=true;render()
                 val app=applicationContext
                 geLoad(work={
