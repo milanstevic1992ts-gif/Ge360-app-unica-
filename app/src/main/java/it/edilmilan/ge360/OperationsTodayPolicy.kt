@@ -46,7 +46,7 @@ internal object OperationsTodayPolicy {
             OperationsBoardGroup(site, items.sortedWith(rank))
         }.sortedWith(compareBy<OperationsBoardGroup> { rankKey(it.rows.first().task, day) }
             .thenBy { it.site.label }.thenBy { it.site.id })
-        val planned = rows.filter { it.task.plannedDate == day &&
+        val planned = rows.filter { it.task.occursOn(day) &&
             it.task.state != OperationsExecutionState.NOT_NEEDED }
         return OperationsBoardSnapshot(day, groups,
             rows.filter { it.task.state == OperationsExecutionState.COMPLETED &&

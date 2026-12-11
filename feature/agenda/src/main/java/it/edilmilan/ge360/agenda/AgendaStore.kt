@@ -43,7 +43,7 @@ data class AgendaEntry(
         .put("clientGe360Id", clientGe360Id).put("jobsiteGe360Id", jobsiteGe360Id)
         .put("sourceNoteId", sourceNoteId).put("completed", completed)
         .put("createdAt", createdAt).put("updatedAt", updatedAt)
-        .apply { if (durationMinutes > 0) put("durationMinutes",durationMinutes) }
+        .put("durationMinutes",durationMinutes)
 
     companion object {
         const val NOTE = "NOTE"
@@ -195,10 +195,22 @@ class AgendaStore(context: Context) {
         val root = JSONObject(json)
         require(root.optString("schema") == SCHEMA) { "Schema agenda non supportato" }
         val array = root.getJSONArray("records")
-        val incoming = (0 until array.length()).map { AgendaEntry.fromJson(array.getJSONObject(it)) }
+        val prior = read().associateBy { it.id }
+        val incoming = (0 until array.length()).map { index ->
+            val raw = array.getJSONObject(index)
+            val item = AgendaEntry.fromJson(raw)
+            val old = prior[item.id]
+            if (!raw.has("durationMinutes") && old != null && old.durationMinutes > 0) {
+                require(!replaceAll) { "Backup precedente senza durata: sostituzione rifiutata" }
+                if (item.updatedAt > old.updatedAt) {
+                    require(item.dueAt == old.dueAt && item.kind == old.kind) { "Conflitto durata impegno: verifica archivio" }
+                    item.copy(durationMinutes=old.durationMinutes)
+                } else item
+            } else item
+        }
         require(incoming.map { it.id }.toSet().size == incoming.size) { "ID agenda duplicati" }
         val final = if (replaceAll) incoming else {
-            val combined = read().associateBy { it.id }.toMutableMap()
+            val combined = prior.toMutableMap()
             incoming.forEach { item ->
                 val old = combined[item.id]
                 if (old == null || item.updatedAt > old.updatedAt) combined[item.id] = item

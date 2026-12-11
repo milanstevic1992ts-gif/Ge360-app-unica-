@@ -53,4 +53,16 @@ class OperationsSchedulePolicyTest {
         val old = task("dashboard-reminder:persistent")
         assertSame(old, OperationsSchedulePolicy.rescheduled(old, OperationsWorkflowPolicy.project(old), null))
     }
+
+    @Test fun multiDayMoveAndClearPreserveIdentityAndOriginalDate() {
+        val old=task().copy(operationsDate="2026-12-11",operationsOriginalDate="2026-12-11",operationsEndDate="2026-12-13")
+        val moved=OperationsSchedulePolicy.rescheduled(old,OperationsWorkflowPolicy.project(old),today.plusDays(2))
+        assertEquals("2026-12-15",moved.operationsEndDate)
+        assertEquals(old.ge360Id,moved.ge360Id)
+        assertEquals(old.operationsOriginalDate,moved.operationsOriginalDate)
+        val cleared=OperationsSchedulePolicy.rescheduled(moved,OperationsWorkflowPolicy.project(moved),null)
+        assertEquals("",cleared.operationsDate)
+        assertEquals("",cleared.operationsEndDate)
+        assertNull(OperationsSchedulePolicy.endDate(cleared))
+    }
 }

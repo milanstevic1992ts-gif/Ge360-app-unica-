@@ -200,7 +200,8 @@ class OperationsPlanningActivity : AppCompatActivity() {
             if (selected != null) body.addView(geSecondaryButton("Mostra tutto il periodo") { selected=null; render() })
         }
         val visibleTimed = timed.filter { selected == null || it.day == selected }
-        val dayKeys = (result.dated.flatMap { CalendarUxPolicy.workDays(it,from,until) }.filter { selected==null || it==selected } + visibleTimed.map { it.day }).distinct().sorted()
+        val dayKeys = (result.dated.flatMap { CalendarUxPolicy.workDays(it,from,until) }.filter { selected==null || it==selected } + visibleTimed.map { it.day } +
+            listOfNotNull(if(mode==OperationsPeriod.DAY) anchor else selected)).distinct().sorted()
         body.addView(text("PROGRAMMATE · " + (result.dated.size+visibleTimed.size),true))
         if (dayKeys.isEmpty()) body.addView(text(if(data.warnings.isEmpty()) "Nessun impegno nel periodo" else "Nessun impegno verificato nel periodo"))
         dayKeys.forEach { day ->
@@ -211,7 +212,7 @@ class OperationsPlanningActivity : AppCompatActivity() {
                 body.addView(text("Senza orario"))
                 sectionRows("dated:"+day, tasks)
             }
-            if (events.isNotEmpty()) {
+            if (events.isNotEmpty() || mode==OperationsPeriod.DAY || selected!=null) {
                 body.addView(text("Con orario"))
                 if (mode==OperationsPeriod.DAY || selected!=null) body.addView(CalendarHourGrid.panel(this,day,events) { openAgenda(it.entry.id) })
                 else timedRows("timed:"+day,events,data)
