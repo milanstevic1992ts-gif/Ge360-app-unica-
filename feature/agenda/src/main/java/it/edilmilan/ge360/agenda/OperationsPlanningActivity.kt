@@ -4,6 +4,7 @@ import android.app.DatePickerDialog
 import android.content.ClipData
 import com.google.android.material.snackbar.Snackbar
 import it.edilmilan.ge360.centrocantiere.SmartSchedulingPolicy
+import it.edilmilan.ge360.centrocantiere.QuickTaskReferences
 import it.edilmilan.ge360.centrocantiere.OperationsSchedulePolicy
 import it.edilmilan.ge360.centrocantiere.OperationsWorkflowItem
 import android.app.TimePickerDialog
@@ -413,6 +414,7 @@ class OperationsPlanningActivity : AppCompatActivity() {
         val choices=mutableListOf<Pair<String,()->Unit>>()
         if(item.isOpen) {
             choices.add("Sposta" to { move(row) })
+            choices.add("Assegna dipendenti" to { choosePeople(row) })
             if(item.plannedDate!=null) {
                 choices.add("Cambia orario" to { chooseTime(row) })
                 choices.add("Durata giorni" to { changeDuration(row) })
@@ -426,6 +428,56 @@ class OperationsPlanningActivity : AppCompatActivity() {
         }
         choices.add("Storico" to { history(row) })
         MaterialAlertDialogBuilder(this).setTitle(item.title).setItems(choices.map { it.first }.toTypedArray()){_,i->choices[i].second()}.show()
+    }
+
+    private fun choosePeople(row:PlanningRow) {
+        if(busy) return
+        busy=true
+        geLoad(work={verifySite(row.item);QuickTaskReferences.people(applicationContext)}) { result ->
+            busy=false
+            result.onSuccess { people ->
+                val options=people.distinctBy { it.first }.sortedBy { it.second }
+                if(options.isEmpty()) { Toast.makeText(this,"Nessun dipendente attivo",Toast.LENGTH_SHORT).show();return@onSuccess }
+                val checks=BooleanArray(options.size){options[it].first in row.item.details.personnelIds}
+                val missing=row.item.details.personnelIds.count { id -> options.none { it.first==id } }
+                MaterialAlertDialogBuilder(this).setTitle(if(missing>0) "Dipendenti · $missing non più attivi" else "Assegna dipendenti")
+                    .setMultiChoiceItems(options.map { it.second }.toTypedArray(),checks){_,i,b->checks[i]=b}
+                    .setNegativeButton("Annulla",null).setPositiveButton("Applica"){_,_->
+                        val ids=options.filterIndexed { i,_ -> checks[i] }.map { it.first }
+                        if(ids.size>50) Toast.makeText(this,"Massimo 50 dipendenti",Toast.LENGTH_SHORT).show()
+                        else confirmAssignment(row,ids,missing)
+                    }.show()
+            }.onFailure { Toast.makeText(this,"Personale non verificabile",Toast.LENGTH_SHORT).show() }
+        }
+    }
+
+    private fun confirmAssignment(row:PlanningRow,ids:List<String>,missing:Int) {
+        if(busy) return
+        val proposal=runCatching { SmartSchedulingPolicy.reassigned(row.item,ids) }.getOrElse { return }
+        busy=true
+        geLoad(work={
+            verifySite(row.item)
+            val others=JobsiteWorkflowStore(applicationContext).use { it.schedulingItems() }
+            val sites=JobsiteStore(applicationContext).use { it.list().filter { j -> j.status!=JobsiteStore.STATUS_ARCHIVED && j.status!=JobsiteStore.STATUS_COMPLETED }.map { j -> j.ge360Id }.toSet() }
+            SmartSchedulingPolicy.conflicts(proposal,others.filter { it.jobsiteUuid in sites || it.jobsiteUuid==QuickCapturePolicy.GENERAL_SCOPE })
+        }) { result ->
+            busy=false
+            result.onSuccess { conflicts ->
+                fun persist() {
+                    if(busy)return
+                    busy=true
+                    geLoad(work={verifySite(row.item);JobsiteWorkflowStore(applicationContext).use { it.reassignOperations(row.item,ids) }}) { saved ->
+                        busy=false;reload()
+                        Toast.makeText(this,if(saved.isSuccess) "Assegnazioni aggiornate" else "Modifica non confermata",Toast.LENGTH_SHORT).show()
+                    }
+                }
+                if(conflicts.isEmpty() && missing==0) persist()
+                else MaterialAlertDialogBuilder(this).setTitle("Verifica assegnazioni")
+                    .setMessage(listOfNotNull(if(missing>0) "$missing riferimenti non attivi saranno rimossi." else null,
+                        if(conflicts.isNotEmpty()) "Possibili conflitti: "+conflicts.take(8).joinToString(", "){it.title} else null).joinToString("\n"))
+                    .setNegativeButton("Annulla",null).setPositiveButton("Conferma"){_,_->persist()}.show()
+            }.onFailure { Toast.makeText(this,"Conflitti non verificabili: nessuna modifica",Toast.LENGTH_LONG).show();reload() }
+        }
     }
 
     private fun chooseTime(row:PlanningRow) {

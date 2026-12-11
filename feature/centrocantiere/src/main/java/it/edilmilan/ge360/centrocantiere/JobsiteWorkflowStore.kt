@@ -503,6 +503,23 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
 
     fun schedulingItems():List<OperationsWorkflowItem> = allTasks().map(OperationsWorkflowPolicy::project)
 
+    fun reassignOperations(expected:OperationsWorkflowItem,people:List<String>):OperationsWorkflowItem =
+        writableDatabase.atomicWrite {
+            val current=findTaskByGe360(expected.taskUuid) ?: error("Attività non più presente")
+            check(OperationsWorkflowPolicy.project(current)==expected) { "Attività cambiata: aggiorna la schermata" }
+            val proposed=SmartSchedulingPolicy.reassigned(expected,people)
+            QuickTaskReferences.verify(appContext,current.jobsiteId,QuickTaskDetails(personnelIds=proposed.details.personnelIds))
+            if(proposed.details==expected.details) expected else {
+                val revision=maxOf(System.currentTimeMillis(),current.updatedAt+1L)
+                check(writableDatabase.update(TASKS,ContentValues().apply {
+                    put("operations_details",proposed.details.encode());put("updated_at",revision)
+                },"id=? AND ge360_id=? AND jobsite_id=? AND updated_at=? AND status=?",
+                    arrayOf(current.id.toString(),current.ge360Id,current.jobsiteId,current.updatedAt.toString(),current.status))==1)
+                recordEvent(current.jobsiteId,"OPERATIONS_RESCHEDULE",current.title,"Assegnazioni aggiornate",current.ge360Id)
+                proposed.copy(revision=revision)
+            }
+        }.also { signalReminderChange() }
+
     fun duplicateOperations(expected:OperationsWorkflowItem,commandUuid:String,first:LocalDate,
                             count:Int=1,intervalDays:Int=7):List<OperationsWorkflowItem> =
         writableDatabase.atomicWrite {

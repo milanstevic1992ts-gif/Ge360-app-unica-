@@ -28,9 +28,26 @@ object SmartSchedulingPolicy {
                 if(shared==0 || start>oe || os>end) return@mapNotNull null
                 val a=item.details.startMinute; val b=other.details.startMinute
                 val exact=a!=null && b!=null && item.details.durationMinutes>0 && other.details.durationMinutes>0
-                if(exact && !(a!!<b!!+other.details.durationMinutes && b<a+item.details.durationMinutes)) return@mapNotNull null
+                if(exact && a!=null && b!=null && !(a<b+other.details.durationMinutes && b<a+item.details.durationMinutes)) return@mapNotNull null
                 Conflict(other.taskUuid,other.title,shared,exact)
             }.distinctBy { it.otherId }.sortedBy { it.title }.toList()
+    }
+
+    fun reassigned(item:OperationsWorkflowItem,people:List<String>):OperationsWorkflowItem {
+        require(item.isOpen)
+        val details=item.details.copy(personnelIds=people.distinct().sorted())
+        require(people.size==people.distinct().size)
+        details.validate(item.plannedDate)
+        return item.copy(details=details)
+    }
+
+    /** Advisory dates only. No shift is applied, and absence of recorded conflicts is not availability. */
+    fun suggestedDays(item:OperationsWorkflowItem,others:List<OperationsWorkflowItem>,from:LocalDate):List<LocalDate> {
+        if(item.state!=OperationsExecutionState.TODO && item.state!=OperationsExecutionState.IN_PROGRESS) return emptyList()
+        if(item.details.personnelIds.isEmpty()) return emptyList()
+        return (0..6).map { from.plusDays(it.toLong()) }.filter { day ->
+            runCatching { conflicts(proposed(item,day),others).isEmpty() }.getOrDefault(false)
+        }.take(3)
     }
 
     /** Explicit finite repetition, one independent UUID for each real planned occurrence.

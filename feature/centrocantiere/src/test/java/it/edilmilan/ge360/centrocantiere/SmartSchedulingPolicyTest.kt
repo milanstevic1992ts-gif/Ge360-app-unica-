@@ -42,4 +42,13 @@ class SmartSchedulingPolicyTest {
         assertEquals(WorkflowStatuses.IN_PROGRESS,SmartSchedulingPolicy.undoTarget(completed,OperationsWorkflowPolicy.project(completed),prior))
         assertTrue(runCatching { SmartSchedulingPolicy.undoTarget(completed.copy(updatedAt=completed.updatedAt+1),OperationsWorkflowPolicy.project(completed),prior) }.isFailure)
     }
+    @Test fun reassignmentAndAdvisoryDates() {
+        val item=OperationsWorkflowPolicy.project(task())
+        val other=item.copy(taskUuid="other",jobsiteUuid="other-site")
+        assertFalse(SmartSchedulingPolicy.suggestedDays(item,listOf(other),date).contains(date))
+        assertEquals(date.plusDays(1),SmartSchedulingPolicy.suggestedDays(item,listOf(other),date).first())
+        assertTrue(SmartSchedulingPolicy.reassigned(item,emptyList()).details.personnelIds.isEmpty())
+        assertEquals(item.details.durationMinutes,SmartSchedulingPolicy.reassigned(item,emptyList()).details.durationMinutes)
+        assertTrue(runCatching { SmartSchedulingPolicy.reassigned(item,listOf(person,person)) }.isFailure)
+    }
 }
