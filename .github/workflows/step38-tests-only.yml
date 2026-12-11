@@ -36,6 +36,7 @@ on:
       - 'feat/step-68-daily-report-engine'
       - 'feat/step-69-jarvis-operations'
       - 'audit/step-70-operations-final'
+      - 'feature/step-71-smart-preventivi'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'

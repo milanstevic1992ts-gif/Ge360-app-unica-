@@ -1098,13 +1098,24 @@ class EstimatesActivity : AppCompatActivity() {
                 if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
             addView(total, if (wide) LinearLayout.LayoutParams(-2, -2) else LinearLayout.LayoutParams(-1, -2))
         })
-        controls.addView(quickButton("+ Aggiungi lavorazione") {
-            pickQuickWork(r, metricConfirmations, roomSession) {
-                roomFilter = null
-                changed()
-            }
-        },
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        controls.addView(LinearLayout(this).apply {
+            val wide = resources.configuration.screenWidthDp >= 360 &&
+                resources.configuration.fontScale <= 1.25f
+            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            addView(quickButton("+ Da listino") {
+                pickQuickWork(r, metricConfirmations, roomSession) {
+                    roomFilter = null
+                    changed()
+                }
+            }, if (wide) LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) }
+                else LinearLayout.LayoutParams(-1, -2))
+            addView(quickButton("+ Voce libera", secondary = true) {
+                val item = EstimateItem(ge360Id = UUID.randomUUID().toString(), name = "", priceMode = "body")
+                editQuickItem(item, r, metricConfirmations, isNew = true, priceMissing = true, roomSession = roomSession) {
+                    r.items += item; roomFilter = null; changed()
+                }
+            }, if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         // Keep only the primary action and two compact controls fixed.
         // Voice, packages and measurements remain one tap away in the tools menu.
         val extra = quickButton("Strumenti", secondary = true) {
@@ -2000,14 +2011,6 @@ class EstimatesActivity : AppCompatActivity() {
             textSize = 17f
         }
         root.addView(query, lp52())
-        root.addView(quickButton("+ Voce libera", secondary = true) {
-            val item = EstimateItem(ge360Id = UUID.randomUUID().toString(), name = "", priceMode = "body")
-            editQuickItem(item, r, confirmations, isNew = true, priceMissing = true, roomSession = roomSession) {
-                r.items += item
-                added++
-                done()
-            }
-        }, LinearLayout.LayoutParams(-1, -2))
         lateinit var redraw: () -> Unit
         val scopes = listOf("Tutte", "Preferiti", "Recenti", "Abbinati")
         root.addView(geFilterRow(scopes, "Tutte") { selected ->
@@ -2260,6 +2263,7 @@ class EstimatesActivity : AppCompatActivity() {
         }
         var pendingRoom = item.room
         var appliedRoomUnit: String? = null
+        var lastMeasuredUnit = units.getOrElse(unit.selectedItemPosition) { "m²" }
         val roomLabel = quickText("", 13)
         val roomMeasureButton = quickButton("Da misure ambiente", secondary = true) {
             val selected = selectedUnit()
@@ -2314,10 +2318,15 @@ class EstimatesActivity : AppCompatActivity() {
             roomMeasureButton.visibility = if (usableRoomSession != null && QuickRoomMeasures.bases(selected, body).isNotEmpty()) View.VISIBLE else View.GONE
             roomLabel.text = pendingRoom.takeIf { it.isNotBlank() }?.let { "Ambiente: $it" } ?: ""
             roomLabel.visibility = if (usableRoomSession != null && pendingRoom.isNotBlank()) View.VISIBLE else View.GONE
-            if (!body && appliedRoomUnit != null && appliedRoomUnit != selected) {
-                appliedRoomUnit = null
-                quantity.setText("")
-                return
+            if (!body && lastMeasuredUnit != selected) {
+                lastMeasuredUnit = selected
+                appliedHistoryText = null
+                if (appliedRoomUnit != null && appliedRoomUnit != selected) {
+                    appliedRoomUnit = null
+                    quantity.setText("")
+                }
+                // A price per m² must not silently become a price per hour.
+                if (price.text.isNotEmpty()) price.setText("")
             }
             if (historical != null) {
                 val current = item.copy(name = name.text.toString().trim(), unit = selected,
