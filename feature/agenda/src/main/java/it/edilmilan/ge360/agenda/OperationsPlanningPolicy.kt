@@ -6,14 +6,14 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
 
-internal enum class OperationsPeriod { DAY, WEEK, MONTH }
+internal enum class OperationsPeriod { DAY, WEEK, MONTH, AGENDA }
 internal data class PlanningRow(val siteLabel: String, val item: OperationsWorkflowItem)
 internal data class PlanningSelection(val dated: List<PlanningRow>, val overdue: List<PlanningRow>,
                                       val undated: List<PlanningRow>)
 internal object OperationsPlanningPolicy {
     fun bounds(mode: OperationsPeriod, anchor: LocalDate): Pair<LocalDate, LocalDate> {
         val start = when (mode) {
-            OperationsPeriod.DAY -> anchor
+            OperationsPeriod.DAY, OperationsPeriod.AGENDA -> anchor
             OperationsPeriod.WEEK -> anchor.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
             OperationsPeriod.MONTH -> anchor.withDayOfMonth(1)
         }
@@ -21,6 +21,7 @@ internal object OperationsPlanningPolicy {
             OperationsPeriod.DAY -> start.plusDays(1)
             OperationsPeriod.WEEK -> start.plusWeeks(1)
             OperationsPeriod.MONTH -> start.plusMonths(1)
+            OperationsPeriod.AGENDA -> start.plusDays(30)
         }
     }
 

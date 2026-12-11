@@ -1,6 +1,18 @@
 package it.edilmilan.ge360.agenda
 
 import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.view.Gravity
+import android.widget.FrameLayout
+import android.widget.TextView
+import android.widget.EditText
+import android.widget.Spinner
+import android.widget.ArrayAdapter
+import android.text.TextUtils
+import android.graphics.Color
+import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+import it.edilmilan.ge360.centrocantiere.QuickCaptureRequest
+import java.util.UUID
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
@@ -24,10 +36,12 @@ import java.util.Locale
 
 /** Focused workflow view within Agenda. Never copies tasks to AgendaStore. */
 class OperationsPlanningActivity : AppCompatActivity() {
-    private data class Snapshot(val rows: List<PlanningRow>, val sites: List<Pair<String,String>>, val warnings: List<String>)
+    private data class Snapshot(val rows: List<PlanningRow>, val sites: List<Pair<String,String>>, val warnings: List<String>, val agenda: List<AgendaEntry>)
     private val loader = GeReadLoader<Snapshot>()
     private lateinit var body: LinearLayout
-    private var mode = OperationsPeriod.WEEK
+    private lateinit var addButton: ExtendedFloatingActionButton
+    private lateinit var scroll: ScrollView
+    private var mode = OperationsPeriod.MONTH
     private var anchor = LocalDate.now()
     private var selected: LocalDate? = null
     private var site: String? = null
@@ -46,12 +60,27 @@ class OperationsPlanningActivity : AppCompatActivity() {
         mode = savedInstanceState?.getString("mode")?.let { runCatching { OperationsPeriod.valueOf(it) }.getOrNull() } ?: mode
         anchor = savedInstanceState?.getString("anchor")?.let { LocalDate.parse(it) } ?: anchor
         selected = savedInstanceState?.getString("selected")?.let { LocalDate.parse(it) }
+        if (savedInstanceState == null && mode == OperationsPeriod.MONTH) selected=anchor
         setContentView(geScreen().apply {
             addView(buildScreenHeaderWithSubtitle(this@OperationsPlanningActivity,
-                "Calendario operativo", "Giornata, settimana e mese · lavorazioni", onBack = { finish() }))
-            body = LinearLayout(this@OperationsPlanningActivity).apply { orientation = LinearLayout.VERTICAL }
-            addView(ScrollView(this@OperationsPlanningActivity).apply { addView(body) },
-                LinearLayout.LayoutParams(-1,0,1f))
+                "Calendario", "Lavorazioni e appuntamenti", onBack = { finish() }))
+            body = LinearLayout(this@OperationsPlanningActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 0, 0, dp(88))
+            }
+            scroll = ScrollView(this@OperationsPlanningActivity).apply { addView(body) }
+            addButton = ExtendedFloatingActionButton(this@OperationsPlanningActivity).apply {
+                text = "+"
+                contentDescription = "Aggiungi lavorazione o appuntamento"
+                setOnClickListener { snapshot?.let { create(it) } }
+                isEnabled = false
+            }
+            addView(FrameLayout(this@OperationsPlanningActivity).apply {
+                addView(scroll, FrameLayout.LayoutParams(-1,-1))
+                addView(addButton, FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM or Gravity.END).apply {
+                    marginEnd = dp(8); bottomMargin = dp(12)
+                })
+            }, LinearLayout.LayoutParams(-1,0,1f))
         })
     }
 
@@ -92,7 +121,13 @@ class OperationsPlanningActivity : AppCompatActivity() {
                     }.onFailure { warnings += "Lavorazioni non disponibili · " + label }
                 }
             }
-            Snapshot(rows, sites, warnings.distinct())
+            val agenda = runCatching { AgendaStore(app).list() }
+                .onFailure { warnings += "Appuntamenti locali non disponibili" }
+                .getOrDefault(emptyList()).filter { entry ->
+                    (onlySite.isBlank() || entry.jobsiteGe360Id == onlySite) &&
+                    (onlyClient.isBlank() || entry.clientGe360Id == onlyClient)
+                }
+            Snapshot(rows, sites, warnings.distinct(), agenda)
         }) { result ->
             result.onSuccess { snapshot = it; render() }.onFailure {
                 body.removeAllViews()
@@ -110,54 +145,85 @@ class OperationsPlanningActivity : AppCompatActivity() {
 
     private fun render() {
         body.removeAllViews()
-        val data = snapshot ?: run { body.addView(text("Caricamento lavorazioni…")); return }
+        addButton.isEnabled = !busy && snapshot != null
+        val data = snapshot ?: run { body.addView(text("Caricamento calendario…")); return }
         data.warnings.forEach { body.addView(text(it).apply { setTextColor(Ge360Brand.Warning) }) }
-        body.addView(geActionBar(*OperationsPeriod.values().map { period ->
-            geSecondaryButton(when(period) {
-                OperationsPeriod.DAY -> "Giorno"
-                OperationsPeriod.WEEK -> "Settimana"
-                OperationsPeriod.MONTH -> "Mese"
-            }) { mode = period; selected = null; render() }.apply { isEnabled = !busy && period != mode }
-        }.toTypedArray()))
-        body.addView(geSecondaryButton("Vai a oggi") { anchor = LocalDate.now(); selected = null; render() })
-        if (contextSite.isBlank()) {
-            body.addView(geSecondaryButton("Cantiere: " + (data.sites.firstOrNull { it.first == site }?.second ?: if(site==null) "Tutti" else "Non disponibile")) {
-                val options = listOf(null to "Tutti i cantieri") + data.sites
-                MaterialAlertDialogBuilder(this).setTitle("Filtra cantieri")
-                    .setItems(options.map { it.second }.toTypedArray()) { _, i -> site = options[i].first; render() }.show()
-            })
-        }
-        val owners = data.rows.map { it.item.ownerLabel }.filter { it.isNotBlank() }.distinct().sorted()
-        body.addView(geSecondaryButton("Referente: " + (owner ?: "Tutti")) {
-            val options = listOf(null) + owners
-            MaterialAlertDialogBuilder(this).setTitle("Referenti registrati")
-                .setItems(options.map { it ?: "Tutti" }.toTypedArray()) { _, i -> owner = options[i]; render() }.show()
-        })
-        val filtered = data.rows.filter { (site==null || it.item.jobsiteUuid==site) &&
-            (owner==null || it.item.ownerLabel==owner) && it.item.state!=OperationsExecutionState.NOT_NEEDED }
-        if (mode == OperationsPeriod.DAY) {
-            body.addView(geActionBar(geSecondaryButton("‹") { anchor=anchor.minusDays(1); render() },
-                geSecondaryButton(anchor.format(format)) {
-                    DatePickerDialog(this,{_,y,m,d -> anchor=LocalDate.of(y,m+1,d); render()},
-                        anchor.year,anchor.monthValue-1,anchor.dayOfMonth).show()
-                },geSecondaryButton("›") { anchor=anchor.plusDays(1); render() }))
-        } else {
-            body.addView(AgendaCalendar.panel(this, if (mode==OperationsPeriod.MONTH) "Mese" else "Settimana",
-                at(anchor),selected?.let(::at),emptyList(),filtered.mapNotNull { it.item.plannedDate?.let(::at) },
-                onMove = { step -> anchor=if(mode==OperationsPeriod.MONTH) anchor.plusMonths(step.toLong()) else anchor.plusWeeks(step.toLong()); selected=null; render() },
-                onSelect = { epoch -> selected=epoch?.let(::local); render() }))
-        }
+        val labels = mapOf(OperationsPeriod.DAY to "Giorno", OperationsPeriod.WEEK to "Settimana",
+            OperationsPeriod.MONTH to "Mese", OperationsPeriod.AGENDA to "Agenda")
+        body.addView(geActionBar(
+            geSecondaryButton(labels.getValue(mode) + " ▾") {
+                val options = OperationsPeriod.values()
+                MaterialAlertDialogBuilder(this).setTitle("Vista calendario")
+                    .setSingleChoiceItems(options.map { labels.getValue(it) }.toTypedArray(), options.indexOf(mode)) { dialog, index ->
+                        anchor = selected ?: anchor
+                        mode = options[index]
+                        selected = if (mode == OperationsPeriod.MONTH) anchor else null
+                        dialog.dismiss(); renderAtTop()
+                    }.setNegativeButton("Annulla", null).show()
+            },
+            geSecondaryButton("Oggi") {
+                anchor = LocalDate.now()
+                selected = if (mode == OperationsPeriod.MONTH) anchor else null
+                renderAtTop()
+            },
+            geSecondaryButton(if (site != null || owner != null) "Filtri •" else "Filtri") { filters(data) }
+        ))
         val result = OperationsPlanningPolicy.select(data.rows,mode,anchor,selected,LocalDate.now(),site,owner)
-        body.addView(text("PROGRAMMATE · " + result.dated.size,true))
-        if (result.dated.isEmpty()) body.addView(text(if(data.warnings.isEmpty()) "Nessuna lavorazione nel periodo" else "Nessuna lavorazione verificata nel periodo"))
-        result.dated.groupBy { it.item.plannedDate }.forEach { (date,rows) ->
-            body.addView(text(date?.format(format).orEmpty(),true))
-            sectionRows("dated:"+date, rows)
+        val periodRows = OperationsPlanningPolicy.select(data.rows,mode,anchor,null,LocalDate.now(),site,owner).dated
+        val (from,until) = OperationsPlanningPolicy.bounds(mode,anchor)
+        val timed = CalendarUxPolicy.timed(data.agenda, from, until, site, owner)
+        val monthTitle = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ITALY)
+        val short = DateTimeFormatter.ofPattern("d MMM", Locale.ITALY)
+        val heading = when (mode) {
+            OperationsPeriod.MONTH -> anchor.format(monthTitle).replaceFirstChar { it.uppercase() }
+            OperationsPeriod.DAY -> anchor.format(format)
+            else -> from.format(short) + " – " + until.minusDays(1).format(short)
         }
-        body.addView(text("ARRETRATE FUORI DAL PERIODO · " + result.overdue.size,true))
-        sectionRows("overdue",result.overdue)
-        body.addView(text("SENZA DATA · " + result.undated.size,true))
-        sectionRows("undated",result.undated)
+        body.addView(geActionBar(
+            geSecondaryButton("‹") { navigate(-1) }.apply { contentDescription = "Periodo precedente" },
+            geSecondaryButton(heading) {
+                val initial = selected ?: anchor
+                DatePickerDialog(this,{_,y,m,d ->
+                    anchor=LocalDate.of(y,m+1,d)
+                    selected=if (mode==OperationsPeriod.MONTH) anchor else null
+                    renderAtTop()
+                },initial.year,initial.monthValue-1,initial.dayOfMonth).show()
+            },
+            geSecondaryButton("›") { navigate(1) }.apply { contentDescription = "Periodo successivo" }
+        ))
+        val dates = CalendarUxPolicy.dayMarks(periodRows,timed)
+        if (mode == OperationsPeriod.MONTH || mode == OperationsPeriod.WEEK) {
+            body.addView(CalendarUxGrid.panel(this, mode, anchor, selected, dates) { day ->
+                selected = if (selected == day) null else day
+                render()
+            })
+            if (selected != null) body.addView(geSecondaryButton("Mostra tutto il periodo") { selected=null; render() })
+        }
+        val visibleTimed = timed.filter { selected == null || it.day == selected }
+        val dayKeys = (result.dated.mapNotNull { it.item.plannedDate } + visibleTimed.map { it.day }).distinct().sorted()
+        body.addView(text("PROGRAMMATE · " + (result.dated.size+visibleTimed.size),true))
+        if (dayKeys.isEmpty()) body.addView(text(if(data.warnings.isEmpty()) "Nessun impegno nel periodo" else "Nessun impegno verificato nel periodo"))
+        dayKeys.forEach { day ->
+            body.addView(text(day.format(format).replaceFirstChar { it.uppercase() },true))
+            val tasks = result.dated.filter { it.item.plannedDate == day }
+            val events = visibleTimed.filter { it.day == day }
+            if (tasks.isNotEmpty()) {
+                body.addView(text("Senza orario"))
+                sectionRows("dated:"+day, tasks)
+            }
+            if (events.isNotEmpty()) {
+                body.addView(text("Con orario"))
+                timedRows("timed:"+day,events,data)
+            }
+        }
+        if (result.overdue.isNotEmpty()) {
+            body.addView(text("ARRETRATE FUORI DAL PERIODO · " + result.overdue.size,true))
+            sectionRows("overdue",result.overdue)
+        }
+        if (result.undated.isNotEmpty()) {
+            body.addView(text("SENZA DATA · " + result.undated.size,true))
+            sectionRows("undated",result.undated)
+        }
         body.addView(geSecondaryButton("Agenda e appuntamenti") {
             startActivity(Intent(this,AgendaActivity::class.java).apply {
                 putExtra(Ge360Contracts.EXTRA_JOBSITE_ID,contextSite)
@@ -165,6 +231,152 @@ class OperationsPlanningActivity : AppCompatActivity() {
             })
         })
         if(data.warnings.isNotEmpty()) body.addView(geSecondaryButton("Riprova lettura") { reload() })
+    }
+
+    private fun renderAtTop() {
+        expanded.clear()
+        render()
+        scroll.scrollTo(0,0)
+    }
+
+    private fun navigate(step:Int) {
+        anchor=CalendarUxPolicy.move(mode,anchor,step)
+        selected=if (mode==OperationsPeriod.MONTH) anchor else null
+        renderAtTop()
+    }
+
+    private fun filters(data:Snapshot) {
+        val sites=listOf(null to "Tutti i cantieri")+data.sites
+        val owners=listOf<String?>(null)+data.rows.map { it.item.ownerLabel }.filter { it.isNotBlank() }.distinct().sorted()
+        val form=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),dp(8),dp(18),dp(12)) }
+        val siteChoice=Spinner(this).apply {
+            adapter=ArrayAdapter(this@OperationsPlanningActivity,android.R.layout.simple_spinner_dropdown_item,sites.map { it.second })
+            setSelection(sites.indexOfFirst { it.first==site }.coerceAtLeast(0))
+        }
+        val ownerChoice=Spinner(this).apply {
+            adapter=ArrayAdapter(this@OperationsPlanningActivity,android.R.layout.simple_spinner_dropdown_item,owners.map { it ?: "Tutti" })
+            setSelection(owners.indexOf(owner).coerceAtLeast(0))
+        }
+        if(contextSite.isBlank()) { form.addView(text("Cantiere")); form.addView(siteChoice) }
+        form.addView(text("Referente")); form.addView(ownerChoice)
+        form.addView(text("Con un referente selezionato, gli appuntamenti senza referente non vengono mostrati."))
+        MaterialAlertDialogBuilder(this).setTitle("Filtra calendario").setView(form)
+            .setNegativeButton("Annulla",null).setPositiveButton("Applica"){_,_->
+                if(contextSite.isBlank()) site=sites[siteChoice.selectedItemPosition].first
+                owner=owners[ownerChoice.selectedItemPosition]; renderAtTop()
+            }.show()
+    }
+
+    private fun timedRows(key:String,rows:List<CalendarTimedRow>,data:Snapshot) {
+        val all=key in expanded
+        (if(all) rows else rows.take(12)).forEach { row ->
+            val entry=row.entry
+            val label=data.sites.firstOrNull { it.first==entry.jobsiteGe360Id }?.second
+                ?: if(entry.jobsiteGe360Id.isBlank()) "Senza cantiere" else "Cantiere collegato"
+            val card=LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL
+                setPadding(dp(12),dp(10),dp(12),dp(10))
+                background=brandRounded(Ge360Brand.Surface,CalendarUxGrid.siteColor(entry.jobsiteGe360Id),12,2)
+                addView(text(row.time.format(DateTimeFormatter.ofPattern("HH:mm"))+" · "+entry.title,true))
+                addView(text(label+" · "+if(entry.kind==AgendaEntry.EVENT) "Appuntamento" else "Attività"))
+                isClickable=true; isFocusable=true
+                setOnClickListener { openAgenda(entry.id) }
+            }
+            body.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(6) })
+        }
+        if(rows.size>12) body.addView(geSecondaryButton(if(all) "Mostra meno" else "Mostra altre "+(rows.size-12)) {
+            if(all) expanded.remove(key) else expanded.add(key); render()
+        })
+    }
+
+    private fun openAgenda(uuid:String="",kind:String="",due:Long=0L) {
+        startActivity(Intent(this,AgendaActivity::class.java).apply {
+            putExtra(Ge360Contracts.EXTRA_JOBSITE_ID,contextSite.ifBlank { site?.takeUnless { it==QuickCapturePolicy.GENERAL_SCOPE }.orEmpty() })
+            putExtra(Ge360Contracts.EXTRA_CLIENT_ID,contextClient)
+            if(uuid.isNotBlank()) putExtra(AgendaActivity.EXTRA_EDIT_ENTRY_ID,uuid)
+            if(kind.isNotBlank()) putExtra(AgendaActivity.EXTRA_CREATE_KIND,kind)
+            if(due>0) putExtra(AgendaActivity.EXTRA_INITIAL_DUE_AT,due)
+        })
+    }
+
+    private fun create(data:Snapshot) {
+        if(busy) return
+        val day=selected ?: anchor
+        MaterialAlertDialogBuilder(this).setTitle("Nuovo impegno")
+            .setItems(arrayOf("Lavorazione senza orario","Appuntamento con orario","Attività con orario")) { _,index ->
+                if(index==0) createWork(data,day) else TimePickerDialog(this,{_,hour,minute ->
+                    val due=day.atTime(hour,minute).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    openAgenda(kind=if(index==1) AgendaEntry.EVENT else AgendaEntry.TASK,due=due)
+                },9,0,true).show()
+            }.setNegativeButton("Annulla",null).show()
+    }
+
+    private fun createWork(data:Snapshot,day:LocalDate) {
+        if(data.sites.isEmpty()) {
+            Toast.makeText(this,"Nessun cantiere disponibile",Toast.LENGTH_SHORT).show(); return
+        }
+        val form=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),dp(8),dp(18),dp(12)) }
+        val title=EditText(this).apply {
+            hint="Es. portare il materiale"; isSingleLine=true
+            filters=arrayOf(android.text.InputFilter.LengthFilter(180)); applyGe360Input()
+        }
+        val picker=Spinner(this).apply {
+            adapter=ArrayAdapter(this@OperationsPlanningActivity,android.R.layout.simple_spinner_dropdown_item,
+                listOf("Scegli cantiere")+data.sites.map { it.second })
+            setSelection((data.sites.indexOfFirst { it.first==site }+1).coerceAtLeast(0))
+            if(data.sites.size==1) setSelection(1)
+        }
+        var date=day
+        val dateButton=geSecondaryButton(day.format(format)) {}
+        dateButton.setOnClickListener {
+            DatePickerDialog(this,{_,y,m,d -> date=LocalDate.of(y,m+1,d); dateButton.text=date.format(format)},
+                date.year,date.monthValue-1,date.dayOfMonth).show()
+        }
+        form.addView(text("Cosa devi fare?")); form.addView(title)
+        form.addView(text("Cantiere")); form.addView(picker); form.addView(text("Quando?")); form.addView(dateButton)
+        val dialog=MaterialAlertDialogBuilder(this).setTitle("Nuova lavorazione").setView(form)
+            .setNegativeButton("Annulla",null).setPositiveButton("Salva",null).create()
+        val requestId=UUID.randomUUID().toString()
+        dialog.setOnShowListener {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if(busy) return@setOnClickListener
+                val scope=data.sites.getOrNull(picker.selectedItemPosition-1)?.first
+                if(title.text.isBlank()) { title.error="Inserisci la lavorazione"; return@setOnClickListener }
+                if(scope==null) { Toast.makeText(this,"Scegli il cantiere",Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+                val request=QuickCaptureRequest(requestId,scope,title.text.toString(),date)
+                val app=applicationContext
+                busy=true
+                dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).isEnabled=false
+                dialog.setCancelable(false)
+                dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE).isEnabled=false
+                geLoad(work={
+                    val workType=if(scope==QuickCapturePolicy.GENERAL_SCOPE) {
+                        require(contextSite.isBlank() && contextClient.isBlank()); ""
+                    } else JobsiteStore(app).use { jobs ->
+                        val job=jobs.getByGe360Id(scope) ?: error("Cantiere non disponibile")
+                        require(job.status!=JobsiteStore.STATUS_ARCHIVED &&
+                            (contextSite.isBlank() || job.ge360Id==contextSite) &&
+                            (contextClient.isBlank() || job.clientGe360Id==contextClient))
+                        job.workType
+                    }
+                    JobsiteWorkflowStore(app).use { it.saveQuickCapture(request,scope,workType) }
+                }) { result ->
+                    busy=false
+                    if(result.isSuccess) {
+                        dialog.dismiss()
+                        anchor=date
+                        selected=if(mode==OperationsPeriod.MONTH) date else null
+                        reload()
+                    } else {
+                        dialog.setCancelable(true)
+                        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).isEnabled=true
+                        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE).isEnabled=true
+                        Toast.makeText(this,"Salvataggio non confermato. Riprova senza cambiare i dati.",Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun sectionRows(key:String,rows:List<PlanningRow>) {
@@ -175,6 +387,7 @@ class OperationsPlanningActivity : AppCompatActivity() {
                 orientation=LinearLayout.VERTICAL
                 setPadding(dp(8),dp(10),dp(8),dp(10))
                 addView(text(item.title,true))
+                background = brandRounded(Ge360Brand.Surface,CalendarUxGrid.siteColor(item.jobsiteUuid),12,2)
                 val state = when(item.state) {
                     OperationsExecutionState.TODO -> "Da fare"
                     OperationsExecutionState.IN_PROGRESS -> "In corso"
