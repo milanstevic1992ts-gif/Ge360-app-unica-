@@ -31,7 +31,12 @@ internal object OperationsRestorePolicy {
         if(next!=null && replace) oldTasks.forEach{(id,row)->
             val candidate=newTasks[id] ?: return@forEach
             listOf("operationsDate","operationsOriginalDate","operationsEndDate","operationsDetails").forEach{field->
-                require(!row.has(field) || candidate.has(field)){"Backup precedente senza date operative: sostituzione rifiutata"}
+                require(!row.has(field) || row.isNull(field) || (candidate.has(field) && !candidate.isNull(field))){"Backup precedente senza dati operativi: sostituzione rifiutata"}
+            }
+            val raw=row.optString("operationsDetails","")
+            if(raw.isNotBlank() && it.edilmilan.ge360.centrocantiere.QuickTaskDetails.decode(raw).materialAmounts.isNotEmpty()) {
+                val replacement=candidate.optString("operationsDetails","")
+                require(replacement.isNotBlank() && JSONObject(replacement).has("materialAmounts")) { "Backup precedente senza quantità materiali: sostituzione rifiutata" }
             }
         }
         tasks.values.forEach{row->

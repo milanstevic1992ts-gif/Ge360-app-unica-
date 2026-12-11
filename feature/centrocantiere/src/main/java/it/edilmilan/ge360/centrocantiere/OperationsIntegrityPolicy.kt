@@ -36,7 +36,7 @@ object OperationsIntegrityPolicy {
             operationsDetails=incoming.operationsDetails ?: existing.operationsDetails)
         val before=QuickTaskDetails.decode(existing.operationsDetails)
         val after=QuickTaskDetails.decode(result.operationsDetails)
-        if(before.materialAmounts.isNotEmpty() && incoming.operationsDetails!=null && !org.json.JSONObject(incoming.operationsDetails).has("materialAmounts")) {
+        if(before.materialAmounts.isNotEmpty() && !incoming.operationsDetails.isNullOrEmpty() && !org.json.JSONObject(incoming.operationsDetails).has("materialAmounts")) {
             require(before.materialIds==after.materialIds) { "Client precedente: quantità materiali non verificabili" }
             result.operationsDetails=after.copy(materialAmounts=before.materialAmounts).encode()
         }

@@ -282,7 +282,16 @@ class OperationsQuickTaskDialog(
                         dialog.setCancelable(true); buttons(true)
                         result.onSuccess {
                             if(request.details.reminderLead!=null && android.os.Build.VERSION.SDK_INT>=33 && context is android.app.Activity && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                                context.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),7313)
+                                if(context is androidx.activity.ComponentActivity) {
+                                    runCatching {
+                                        lateinit var launcher:androidx.activity.result.ActivityResultLauncher<String>
+                                        launcher=context.activityResultRegistry.register("ge360-reminder-"+UUID.randomUUID(),androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+                                            if(granted) context.applicationContext.sendBroadcast(android.content.Intent("it.edilmilan.ge360.agenda.WORKFLOW_CHANGED").setPackage(context.packageName))
+                                            launcher.unregister()
+                                        }
+                                        launcher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                    }.onFailure { Toast.makeText(context,"Abilita le notifiche dalle impostazioni Android",Toast.LENGTH_LONG).show() }
+                                } else context.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),7313)
                             }
                             if(!another) dialog.dismiss()
                             else {

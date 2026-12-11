@@ -554,6 +554,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                 task.status=status; task.updatedAt=revision
             }
         }
+        signalReminderChange()
     }
 
     fun cycleStatus(task: WorkflowTask) {
