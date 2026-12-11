@@ -674,9 +674,11 @@ class BackupCoordinator(private val context: Context) {
                 toolName = toolName,
                 toolType = o.optString("tool_type", ""),
                 supplierVat = if (o.has("supplier_vat")) o.optString("supplier_vat", "")
-                    else existing?.takeIf { it.supplier == o.optString("supplier", "") }?.supplierVat.orEmpty()
+                    else existing?.takeIf { it.supplier == o.optString("supplier", "") }?.supplierVat.orEmpty(),
+                ddtReconciliation = if (o.has("ddt_reconciliation")) o.optString("ddt_reconciliation", "")
+                    else existing?.ddtReconciliation.orEmpty()
             )
-            store.save(d)
+            store.save(d, restoreDocumentLinks = true)
             current[id] = d
             count++
         }
