@@ -279,7 +279,9 @@ class ToolWarrantyActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
                 val amountText = total.text.toString().trim().replace(',', '.')
-                val amount = amountText.takeIf { it.isNotBlank() }?.toDoubleOrNull()
+                val amount = if(source.id>0 && source.totalAmount?.isFinite()==true &&
+                    amountText == source.totalAmount.toString()) source.totalAmount
+                    else DocumentAuditPolicy.amount(amountText)
                 if (amountText.isNotBlank() && (amount == null || amount < 0.0)) {
                     total.error = "Importo non valido"
                     return@setOnClickListener
@@ -303,10 +305,18 @@ class ToolWarrantyActivity : AppCompatActivity() {
                         sourcePath = record.pdfPath,
                         purchaseDate = record.documentDate,
                         toolName = record.toolName,
-                        ge360Id = record.ge360Id
+                        ge360Id = record.ge360Id,
+                        keepSource = true
                     )
+                    val previousPath=record.pdfPath
                     record.pdfPath = archived.absolutePath
-                    store.save(record)
+                    store.save(record, expected=source)
+                    if(!DocumentAuditPolicy.samePath(previousPath,record.pdfPath)) {
+                        runCatching {
+                            if(pendingPdf?.absolutePath==previousPath) pendingPdf?.delete()
+                            else store.removeUnreferencedPdf(previousPath)
+                        }
+                    }
                     pendingPdf = null
                     ToolWarrantyArchive.writeIndex(this, warrantyRows())
                 }.onSuccess {
@@ -385,8 +395,10 @@ class ToolWarrantyActivity : AppCompatActivity() {
             .setTitle("Elimina scontrino")
             .setMessage("Vuoi eliminare i dati e il PDF dalla cartella Scontrini garanzia?")
             .setPositiveButton("Elimina") { _, _ ->
-                runCatching { File(record.pdfPath).takeIf { it.exists() }?.delete() }
-                store.delete(record.id)
+                val deleted=runCatching { store.deleteUnlinked(record) }
+                if(deleted.isFailure) { toast(deleted.exceptionOrNull()?.message ?: "Eliminazione non riuscita"); return@setPositiveButton }
+                if(!runCatching { store.removeUnreferencedPdf(record.pdfPath) }.getOrDefault(false))
+                    toast("Scheda eliminata; PDF conservato")
                 ToolWarrantyArchive.writeIndex(this, warrantyRows())
                 refresh()
             }

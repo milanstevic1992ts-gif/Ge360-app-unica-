@@ -94,7 +94,7 @@ class InvoiceReviewActivity : AppCompatActivity() {
         val balance = if (ref != null && due != null) runCatching {
             InvoicePaymentLink.balance(due,marked,ref,doc.jobsiteId)
         }.getOrNull() else null
-        val special = (proposal.payable != null && due != null && proposal.payable != due) ||
+        val special = !File(doc.pdfPath).isFile || (proposal.payable != null && due != null && proposal.payable != due) ||
             (doc.taxableAmount != null && doc.vatAmount != null && due != null &&
                 !InvoiceIntelligence.coherent(InvoiceIntelligence.stored(doc.taxableAmount),InvoiceIntelligence.stored(doc.vatAmount),due)) ||
             proposal.warnings.any { it.startsWith("Totale fattura:") || it.startsWith("Da pagare:") }
@@ -110,7 +110,7 @@ class InvoiceReviewActivity : AppCompatActivity() {
                 require(marked.isEmpty()) { "Scollega prima i pagamenti per correggere gli importi" }
                 require(documents.getByGe360Id(uuid) == doc && File(doc.pdfPath).isFile) { "Documento cambiato o PDF assente" }
                 documents.save(doc.copy(taxableAmount=a?.let(EconomicEngine::euroDouble),
-                    vatAmount=v?.let(EconomicEngine::euroDouble),totalAmount=EconomicEngine.euroDouble(t)),reconcileFir=false)
+                    vatAmount=v?.let(EconomicEngine::euroDouble),totalAmount=EconomicEngine.euroDouble(t)),reconcileFir=false,expected=doc)
             }.onSuccess { toast("Importi salvati"); render() }.onFailure { toast(it.message ?: "Salvataggio non riuscito") }
         })
         body.addView(geSignatureText("Pagamenti registrati",GeType.H3,true))

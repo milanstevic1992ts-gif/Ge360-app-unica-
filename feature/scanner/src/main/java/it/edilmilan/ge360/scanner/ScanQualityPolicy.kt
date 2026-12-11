@@ -33,5 +33,5 @@ internal object ScanQualityPolicy {
     }
     fun validId(id: String): Boolean = runCatching { java.util.UUID.fromString(id).toString() == id }.getOrDefault(false)
     fun visibleInScope(requested: String, actual: String): Boolean = requested.isBlank() || requested == actual
-    fun mayCreateExpense(type: String, alreadyLinked: Boolean): Boolean = alreadyLinked || type !in setOf("FIR", "DDT")
+    fun mayCreateExpense(type: String, alreadyLinked: Boolean): Boolean = type !in setOf("FIR", "DDT", "FATTURA")
 }

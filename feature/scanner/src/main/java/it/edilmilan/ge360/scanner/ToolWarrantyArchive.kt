@@ -49,12 +49,38 @@ object ToolWarrantyArchive {
         sourcePath: String,
         purchaseDate: String,
         toolName: String,
-        ge360Id: String
+        ge360Id: String,
+        keepSource: Boolean = false
     ): File {
         val source = File(sourcePath)
         require(source.exists() && source.isFile && source.length() > 0L) { "PDF dello scontrino non trovato" }
         val target = targetFile(context, purchaseDate, toolName, ge360Id)
-        if (source.absolutePath == target.absolutePath) return target
+        if (source.canonicalFile == target.canonicalFile) return target
+
+        // Interactive edit: never overwrite an existing destination before its database commit.
+        if (keepSource) {
+            fun digest(file: File): ByteArray {
+                val hash=java.security.MessageDigest.getInstance("SHA-256")
+                file.inputStream().use { input ->
+                    val buffer=ByteArray(64*1024)
+                    while(true) { val n=input.read(buffer); if(n<0) break; hash.update(buffer,0,n) }
+                }
+                return hash.digest()
+            }
+            if(target.exists()) {
+                require(target.isFile && target.length()==source.length() && digest(target).contentEquals(digest(source))) {
+                    "PDF destinazione già presente con contenuto diverso"
+                }
+                return target
+            }
+            val staged=File.createTempFile("warranty-", ".part", target.parentFile)
+            try {
+                source.inputStream().use { input -> staged.outputStream().use { out -> input.copyTo(out); out.fd.sync() } }
+                require(staged.length()==source.length() && digest(staged).contentEquals(digest(source))) { "Copia PDF incompleta" }
+                java.nio.file.Files.move(staged.toPath(),target.toPath())
+                return target
+            } finally { staged.delete() }
+        }
 
         target.parentFile?.mkdirs()
         val temporary = File(target.parentFile, ".${target.name}.tmp")
@@ -76,7 +102,7 @@ object ToolWarrantyArchive {
             temporary.delete()
         }
         require(target.exists() && target.length() == source.length()) { "Salvataggio dello scontrino non riuscito" }
-        source.delete()
+        if (!keepSource) source.delete()
         return target
     }
 
