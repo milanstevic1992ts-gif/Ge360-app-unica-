@@ -19,7 +19,8 @@ data class QuickCaptureRequest(
     val date: LocalDate?,
     val category: OperationsCategory = OperationsCategory.GENERAL,
     val description: String = "",
-    val endDate: LocalDate? = null
+    val endDate: LocalDate? = null,
+    val ownerLabel: String = ""
 )
 
 /** Compatible with existing workflow JSON, agenda projection and legacy reminders.
@@ -35,11 +36,13 @@ object QuickCapturePolicy {
         OperationsSchedulePolicy.validateSpan(request.date,request.endDate)
         val title = request.title.trim().replace(Regex("\\s+"), " ")
         require(title.isNotBlank() && title.length <= 180) { "Scrivi un titolo da 1 a 180 caratteri" }
+        val owner = request.ownerLabel.trim().replace(Regex("\\s+"), " ")
+        require(owner.length <= 120) { "Referente troppo lungo" }
         val detail = request.description.trim()
         require(detail.length <= 2000) { "Descrizione troppo lunga" }
         return WorkflowTask(ge360Id = request.requestUuid, jobsiteId = verifiedSiteUuid,
             workType = workType, templateId = DATE_PREFIX + (request.date?.toString() ?: "persistent"),
-            phase = PHASE_PREFIX + request.category.label, title = title, detail = detail,
+            phase = PHASE_PREFIX + request.category.label, title = title, detail = detail, owner = owner,
             source = WorkflowSources.MANUAL, operationsDate = OperationsSchedulePolicy.encode(request.date),
             operationsOriginalDate = OperationsSchedulePolicy.encode(request.date),
             operationsEndDate = request.endDate?.toString())
@@ -50,7 +53,7 @@ object QuickCapturePolicy {
         existing.ge360Id == candidate.ge360Id && existing.jobsiteId == candidate.jobsiteId &&
             existing.title == candidate.title && existing.templateId == candidate.templateId &&
             existing.phase == candidate.phase && existing.detail == candidate.detail &&
-            existing.operationsEndDate == candidate.operationsEndDate &&
+            existing.operationsEndDate == candidate.operationsEndDate && existing.owner == candidate.owner &&
             existing.source == WorkflowSources.MANUAL
 
     fun category(task: WorkflowTask): OperationsCategory? =

@@ -12,6 +12,7 @@ import android.text.TextUtils
 import android.graphics.Color
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import it.edilmilan.ge360.centrocantiere.QuickCaptureRequest
+import it.edilmilan.ge360.centrocantiere.OperationsQuickTaskDialog
 import java.util.UUID
 import android.content.Intent
 import android.os.Bundle
@@ -36,7 +37,7 @@ import java.util.Locale
 
 /** Focused workflow view within Agenda. Never copies tasks to AgendaStore. */
 class OperationsPlanningActivity : AppCompatActivity() {
-    private data class Snapshot(val rows: List<PlanningRow>, val sites: List<Pair<String,String>>, val warnings: List<String>, val agenda: List<AgendaEntry>)
+    private data class Snapshot(val rows: List<PlanningRow>, val sites: List<Pair<String,String>>, val warnings: List<String>, val agenda: List<AgendaEntry>, val suggestions: Map<String,List<String>>)
     private val loader = GeReadLoader<Snapshot>()
     private lateinit var body: LinearLayout
     private lateinit var addButton: ExtendedFloatingActionButton
@@ -110,10 +111,13 @@ class OperationsPlanningActivity : AppCompatActivity() {
                 .distinctBy { it.ge360Id }.map { it.ge360Id to it.displayTitle() } +
                 (if (onlySite.isBlank() && onlyClient.isBlank()) listOf(QuickCapturePolicy.GENERAL_SCOPE to "Attività aziendali") else emptyList())
             val rows = mutableListOf<PlanningRow>()
+            val suggestions = mutableMapOf<String,List<String>>()
             JobsiteWorkflowStore(app).use { store ->
                 sites.forEach { (id,label) ->
                     runCatching {
-                        store.tasks(id).forEach { task ->
+                        val tasks=store.tasks(id)
+                        suggestions[id]=QuickCapturePolicy.suggestions(tasks,id)
+                        tasks.forEach { task ->
                             runCatching { OperationsWorkflowPolicy.project(task) }
                                 .onSuccess { rows += PlanningRow(label,it) }
                                 .onFailure { warnings += "Attività non leggibile · " + label }
@@ -127,7 +131,7 @@ class OperationsPlanningActivity : AppCompatActivity() {
                     (onlySite.isBlank() || entry.jobsiteGe360Id == onlySite) &&
                     (onlyClient.isBlank() || entry.clientGe360Id == onlyClient)
                 }
-            Snapshot(rows, sites, warnings.distinct(), agenda)
+            Snapshot(rows, sites, warnings.distinct(), agenda,suggestions)
         }) { result ->
             result.onSuccess { snapshot = it; render() }.onFailure {
                 body.removeAllViews()
@@ -317,81 +321,32 @@ class OperationsPlanningActivity : AppCompatActivity() {
         if(data.sites.isEmpty()) {
             Toast.makeText(this,"Nessun cantiere disponibile",Toast.LENGTH_SHORT).show(); return
         }
-        val form=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),dp(8),dp(18),dp(12)) }
-        val title=EditText(this).apply {
-            hint="Es. portare il materiale"; isSingleLine=true
-            filters=arrayOf(android.text.InputFilter.LengthFilter(180)); applyGe360Input()
-        }
-        val picker=Spinner(this).apply {
-            adapter=ArrayAdapter(this@OperationsPlanningActivity,android.R.layout.simple_spinner_dropdown_item,
-                listOf("Scegli cantiere")+data.sites.map { it.second })
-            setSelection((data.sites.indexOfFirst { it.first==site }+1).coerceAtLeast(0))
-            if(data.sites.size==1) setSelection(1)
-        }
-        var date=day
-        var end:LocalDate?=null
-        val endButton=geSecondaryButton("Fine: stesso giorno") {}
-        endButton.setOnClickListener {
-            MaterialAlertDialogBuilder(this).setTitle("Durata lavorazione")
-                .setItems(arrayOf("Un giorno","2 giorni","3 giorni","5 giorni","Scegli fine")) { _,i ->
-                    if(i==4) DatePickerDialog(this,{_,y,m,d ->
-                        val chosen=LocalDate.of(y,m+1,d)
-                        if(chosen<date || chosen>date.plusDays(365)) Toast.makeText(this,"Data finale non valida",Toast.LENGTH_SHORT).show()
-                        else { end=chosen; endButton.text="Fine: "+chosen.format(format) }
-                    },date.year,date.monthValue-1,date.dayOfMonth).show()
-                    else { end=listOf(null,date.plusDays(1),date.plusDays(2),date.plusDays(4))[i]; endButton.text="Fine: "+(end?.format(format) ?: "stesso giorno") }
-                }.show()
-        }
-        val dateButton=geSecondaryButton(day.format(format)) {}
-        dateButton.setOnClickListener {
-            DatePickerDialog(this,{_,y,m,d -> val next=LocalDate.of(y,m+1,d); end=end?.let { next.plusDays(java.time.temporal.ChronoUnit.DAYS.between(date,it)) }; date=next; dateButton.text=date.format(format); endButton.text="Fine: "+(end?.format(format) ?: "stesso giorno")},
-                date.year,date.monthValue-1,date.dayOfMonth).show()
-        }
-        form.addView(text("Cosa devi fare?")); form.addView(title)
-        form.addView(text("Cantiere")); form.addView(picker); form.addView(text("Quando?")); form.addView(dateButton); form.addView(endButton)
-        val dialog=MaterialAlertDialogBuilder(this).setTitle("Nuova lavorazione").setView(form)
-            .setNegativeButton("Annulla",null).setPositiveButton("Salva",null).create()
-        val requestId=UUID.randomUUID().toString()
-        dialog.setOnShowListener {
-            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                if(busy) return@setOnClickListener
-                val scope=data.sites.getOrNull(picker.selectedItemPosition-1)?.first
-                if(title.text.isBlank()) { title.error="Inserisci la lavorazione"; return@setOnClickListener }
-                if(scope==null) { Toast.makeText(this,"Scegli il cantiere",Toast.LENGTH_SHORT).show(); return@setOnClickListener }
-                val request=QuickCaptureRequest(requestId,scope,title.text.toString(),date,endDate=end)
-                val app=applicationContext
-                busy=true
-                dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).isEnabled=false
-                dialog.setCancelable(false)
-                dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE).isEnabled=false
-                geLoad(work={
-                    val workType=if(scope==QuickCapturePolicy.GENERAL_SCOPE) {
-                        require(contextSite.isBlank() && contextClient.isBlank()); ""
-                    } else JobsiteStore(app).use { jobs ->
-                        val job=jobs.getByGe360Id(scope) ?: error("Cantiere non disponibile")
-                        require(job.status!=JobsiteStore.STATUS_ARCHIVED &&
-                            (contextSite.isBlank() || job.ge360Id==contextSite) &&
-                            (contextClient.isBlank() || job.clientGe360Id==contextClient))
-                        job.workType
-                    }
-                    JobsiteWorkflowStore(app).use { it.saveQuickCapture(request,scope,workType) }
-                }) { result ->
-                    busy=false
-                    if(result.isSuccess) {
-                        dialog.dismiss()
-                        anchor=date
-                        selected=if(mode==OperationsPeriod.MONTH) date else null
-                        reload()
-                    } else {
-                        dialog.setCancelable(true)
-                        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).isEnabled=true
-                        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE).isEnabled=true
-                        Toast.makeText(this,"Salvataggio non confermato. Riprova senza cambiare i dati.",Toast.LENGTH_LONG).show()
-                    }
+        OperationsQuickTaskDialog(this,data.sites,data.suggestions,site,initialDate=day) { request,finished ->
+            if(busy) { finished(Result.failure(IllegalStateException("Salvataggio in corso"))); return@OperationsQuickTaskDialog }
+            val scope=request.siteUuid
+            val app=applicationContext
+            busy=true
+            geLoad(work={
+                val workType=if(scope==QuickCapturePolicy.GENERAL_SCOPE) {
+                    require(contextSite.isBlank() && contextClient.isBlank()); "Generale"
+                } else JobsiteStore(app).use { jobs ->
+                    val job=jobs.getByGe360Id(scope) ?: error("Cantiere non disponibile")
+                    require(job.status!=JobsiteStore.STATUS_ARCHIVED && job.status!=JobsiteStore.STATUS_COMPLETED &&
+                        (contextSite.isBlank() || job.ge360Id==contextSite) &&
+                        (contextClient.isBlank() || job.clientGe360Id==contextClient))
+                    job.workType
                 }
+                JobsiteWorkflowStore(app).use { it.saveQuickCapture(request,scope,workType) }
+                Unit
+            }) { result ->
+                busy=false
+                if(result.isSuccess) {
+                    request.date?.let { anchor=it; selected=if(mode==OperationsPeriod.MONTH) it else null }
+                    reload()
+                }
+                finished(result)
             }
-        }
-        dialog.show()
+        }.show()
     }
 
     private fun sectionRows(key:String,rows:List<PlanningRow>) {
