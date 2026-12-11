@@ -19,9 +19,9 @@ internal class QuickCaptureDialog(
     private val submit: (QuickCaptureRequest, (Result<Unit>) -> Unit) -> Unit
 ) {
     fun show(): AlertDialog = OperationsQuickTaskDialog(context,
-        listOf(QuickCapturePolicy.GENERAL_SCOPE to "Attività aziendale generale") +
+        (if (defaultCategory == OperationsCategory.TRANSPORT) emptyList() else listOf(QuickCapturePolicy.GENERAL_SCOPE to "Attività aziendale generale")) +
             read.jobs.filter { it.ge360Id.isNotBlank() && it.ge360Id != QuickCapturePolicy.GENERAL_SCOPE && it.status!=JobsiteStore.STATUS_ARCHIVED && it.status!=JobsiteStore.STATUS_COMPLETED }
-                .distinctBy { it.ge360Id }.map { it.ge360Id to it.displayTitle() },
-        read.suggestions,preferredScope,defaultCategory=defaultCategory,
+                .distinctBy { it.ge360Id }.map { it.ge360Id to (if (defaultCategory == OperationsCategory.TRANSPORT) "${it.displayTitle()} · ${it.ge360Id}" else it.displayTitle()) },
+        read.suggestions,preferredScope,initialDate=if (defaultCategory == OperationsCategory.TRANSPORT) null else java.time.LocalDate.now(),defaultCategory=defaultCategory,
         allowedCategories=allowedCategories,initialTitle=initialTitle,submit=submit).show()
 }

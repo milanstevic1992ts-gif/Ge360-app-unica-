@@ -15,6 +15,7 @@ import it.edilmilan.ge360.agenda.CrewPlannerActivity
 import it.edilmilan.ge360.agenda.OperationsPlanningActivity
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.centrocantiere.*
+import it.edilmilan.ge360.preventivi.EstimatesActivity
 import it.edilmilan.ge360.jarvis.JarvisActivity
 import it.edilmilan.ge360.core.common.ui.*
 import java.time.LocalDate
@@ -85,15 +86,22 @@ class JarvisOperationsActivity:AppCompatActivity() {
                 }.show()
         }.apply{isEnabled=!busy})
         body.addView(geSecondaryButton("+ Scrivi attività"){openCapture("")}.apply{isEnabled=!busy})
-        group("OGGI E ARRETRATI",s.due.map{row->row.site.label+" · "+row.task.title+" · "+row.task.plannedDate+
+        body.addView(geSecondaryButton("Prepara trasporto materiali"){openCapture("", OperationsCategory.TRANSPORT)})
+        body.addView(geSecondaryButton("Prepara preventivo a corpo"){
+            startActivity(Intent(this, EstimatesActivity::class.java)
+                .putExtra(EstimatesActivity.EXTRA_LUMP_DRAFT, true))
+        })
+        group("ASSEGNAZIONI DI OGGI", read.assignmentsToday ?: listOf("Fonte non verificabile"))
+        group("ATTIVITÀ ARRETRATE",s.overdue.map{row->row.site.label+" · "+row.task.title+" · "+row.task.plannedDate+
             " · "+JarvisOperationsPolicy.readiness(row).label+(row.impediment?.let{" · "+it} ?: "")})
-        group("SMART TOMORROW",s.tomorrow.map{row->row.site.label+" · "+row.task.title+" · "+JarvisOperationsPolicy.readiness(row).label+
+        group("ATTIVITÀ DI OGGI",s.due.filter { it.task.occursOn(s.today) }.map { it.site.label+" · "+it.task.title })
+        group("PIANO PROPOSTO PER DOMANI",s.tomorrow.map{row->row.site.label+" · "+row.task.title+" · "+JarvisOperationsPolicy.readiness(row).label+
             (row.impediment?.let{" · "+it} ?: "")})
         group("SETTIMANA · PROSSIMI 7 GIORNI",s.week.entries.map{it.key.toString()+" · "+it.value+" attività aperte"})
         group("SENZA DATA · da pianificare manualmente",s.undated.map{it.site.label+" · "+it.task.title})
         body.addView(text("SMART SCHEDULING · suggerimenti indicativi"))
         body.addView(text("Nessuna sovrapposizione registrata non significa personale disponibile. Verifica prima di spostare."))
-        group("DATE DA VALUTARE",if(read.warnings.isNotEmpty()) listOf("Dati parziali: suggerimenti sospesi") else s.schedulingHints)
+        group("PROPOSTE DI RINVIO E RIPIANIFICAZIONE",if(read.warnings.isNotEmpty()) listOf("Dati parziali: suggerimenti sospesi") else s.schedulingHints)
         group("LOGISTICA · entro domani e senza data",read.logistics?.map{it.title+" · "+it.detail} ?: listOf("Fonte non verificabile"))
         group("SQUADRE · segnalazioni prossimi 7 giorni",read.crew?.map{it.day.toString()+" · "+it.name+" · "+it.description} ?: listOf("Fonte non verificabile"))
         body.addView(text("Rapportini chiusi oggi: "+(read.reportCount?.toString() ?: "non verificabile")))
@@ -125,10 +133,10 @@ class JarvisOperationsActivity:AppCompatActivity() {
         pendingTranscript=null
         openCapture(transcript)
     }
-    private fun openCapture(initial:String){
+    private fun openCapture(initial:String, category:OperationsCategory = OperationsCategory.GENERAL){
         val read=data ?: run{toast("Riapri il briefing e riprova");return}
         if(busy || dialog?.isShowing==true)return
-        dialog=QuickCaptureDialog(this,read.capture,null,initialTitle=initial) submit@{request,finished->
+        dialog=QuickCaptureDialog(this,read.capture,null,defaultCategory=category,initialTitle=initial) submit@{request,finished->
             if(busy){finished(Result.failure(IllegalStateException("Salvataggio in corso")));return@submit}
             busy=true
             val app=applicationContext

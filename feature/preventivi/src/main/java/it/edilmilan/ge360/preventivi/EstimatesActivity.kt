@@ -136,6 +136,13 @@ class EstimatesActivity : AppCompatActivity() {
                         toast("Preventivo non collegato a questo cantiere")
                     } else if (store.isProtected(current)) actions(current) else editItems(current)
                 }
+            } else if (intent.getBooleanExtra(EXTRA_LUMP_DRAFT, false)) {
+                val draft = EstimateRecord(ge360Id = UUID.randomUUID().toString())
+                val item = EstimateItem(ge360Id = UUID.randomUUID().toString(), name = "", priceMode = "body")
+                editQuickItem(item, draft, mutableMapOf(), isNew = true, priceMissing = true) {
+                    draft.items.add(item)
+                    editHeader(draft)
+                }
             } else if (intent.getBooleanExtra(EXTRA_CREATE_NEW, false)) {
                 newEstimateFromContext()
             }
@@ -3187,6 +3194,7 @@ class EstimatesActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_ESTIMATE_ID = "ge360_estimate_id"
+        const val EXTRA_LUMP_DRAFT = "ge360_lump_draft"
         const val EXTRA_CREATE_NEW = "ge360_new_estimate"
         private const val REQ_EXPORT = 601
         private const val REQ_IMPORT = 602
