@@ -348,6 +348,7 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
             current.fireflyStatus != FireflySyncStatus.UNCERTAIN) {
             "Movimento protetto: riconcilia prima della cancellazione"
         }
+        require(!InvoicePaymentLink.hasMarker(current.note)) { "Scollega prima il pagamento dalla fattura" }
         audit(writableDatabase, current, null, "DELETE", "Eliminazione confermata")
         requireSingleUpdate(writableDatabase.delete(TABLE, "id=?", arrayOf(id.toString())))
     }

@@ -117,10 +117,13 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
      * Se lo stesso documento arriva da un'altra vista (cantiere/archivio globale/restore), aggiorniamo il record esistente.
      * Per i FIR, il PDF multipagina viene anche riconciliato con FirStore tramite numero formulario + cantiere.
      */
-    fun save(record: ScannerDocument, reconcileFir: Boolean = false, restoreDocumentLinks: Boolean = false): Long {
-        val now = System.currentTimeMillis()
+    fun save(record: ScannerDocument, reconcileFir: Boolean = false, restoreDocumentLinks: Boolean = false,
+             expected: ScannerDocument? = null): Long = writableDatabase.atomicWrite {
+        val current = if (record.id > 0) get(record.id) else getByGe360Id(record.ge360Id)
+        DocumentAuditPolicy.checkWrite(current,record,expected)
+        val now = maxOf(System.currentTimeMillis(), (current?.updatedAt ?: 0L) + 1L)
         if (record.ge360Id.isBlank()) record.ge360Id = UUID.randomUUID().toString()
-        val existing = if (record.id <= 0) getByGe360Id(record.ge360Id) else null
+        val existing = if (record.id <= 0) current else null
         if (existing != null) {
             record.id = existing.id
             if (record.createdAt <= 0) record.createdAt = existing.createdAt
@@ -132,7 +135,8 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         // Only the explicit restore path or the transaction below can write the association.
         if (!restoreDocumentLinks) values.remove("ddt_reconciliation")
         val savedId = if (record.id > 0) {
-            writableDatabase.update(TABLE, values, "id=?", arrayOf(record.id.toString()))
+            requireSingleUpdate(writableDatabase.update(TABLE, values, "id=? AND ge360_id=?",
+                arrayOf(record.id.toString(),record.ge360Id)))
             record.id
         } else {
             writableDatabase.insertOrThrow(TABLE, null, values).also { record.id = it }
@@ -141,7 +145,7 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         // Structured FIR is reviewed explicitly in FirActivity; preserve legacy opt-in signature
         // without allowing background OCR to overwrite confirmed register values.
         if (reconcileFir) syncStructuredFir(record)
-        return savedId
+        savedId
     }
 
     private fun syncStructuredFir(record: ScannerDocument) {
@@ -214,11 +218,21 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
     }
 
     fun markExpenseCreated(id: Long, expenseGe360Id: String) {
-        writableDatabase.update(TABLE, ContentValues().apply {
+        requireSingleUpdate(writableDatabase.update(TABLE, ContentValues().apply {
             put("expense_ge360_id", expenseGe360Id)
             put("status", ScannerDocument.STATUS_EXPENSE_CREATED)
             put("updated_at", System.currentTimeMillis())
-        }, "id=?", arrayOf(id.toString()))
+        }, "id=?", arrayOf(id.toString())))
+    }
+
+    /** User deletion never removes a shared file; only managed paths may be deleted. */
+    fun removeUnreferencedPdf(path: String): Boolean {
+        if(path.isBlank()) return true
+        val file=File(path).canonicalFile
+        val managed= listOf(File(appContext.filesDir,"scanner"),ToolWarrantyArchive.root(appContext))
+            .any { file.path.startsWith(it.canonicalPath+File.separator) }
+        if(!managed || list().any { DocumentAuditPolicy.samePath(it.pdfPath,path) }) return false
+        return !file.exists() || file.delete()
     }
 
     fun exportJson(): String {

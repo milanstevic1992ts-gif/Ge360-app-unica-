@@ -113,10 +113,11 @@ object DocumentAssistant {
                         }
                     }
                 }
-                result("Differenze fatture / DDT",listOf("Fatture con differenze OCR: "+different,
+                result("Differenze fatture / DDT",listOf(if(comparable==0) "Nessuna fattura confrontabile: differenze non determinabili."
+                    else "Fatture con differenze OCR: "+different,
                     "Confrontabili: "+comparable+"/"+invoices.size+" · non confrontabili: "+excluded,
                     "Il confronto è parziale: quantità e unità esatte, non verifica di consegna o prezzo."),
-                    sources,"Fatture con differenze OCR: "+different+"\nFatture confrontabili: "+comparable+"\nFatture non confrontabili: "+excluded)
+                    sources,if(comparable==0) null else "Fatture con differenze OCR: "+different+"\nFatture confrontabili: "+comparable+"\nFatture non confrontabili: "+excluded)
             }
         }
     }

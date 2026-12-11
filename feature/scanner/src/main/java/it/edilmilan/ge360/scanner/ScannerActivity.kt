@@ -551,10 +551,11 @@ class ScannerActivity : AppCompatActivity() {
                 staleExpenseLink -> "Ricrea la voce Uscita mancante in Spese"
                 else -> "Crea anche una voce Uscita in Spese"
             }
-            isChecked = linkedExpense != null && record.type != "FATTURA"
+            isChecked = linkedExpense != null && DocumentAuditPolicy.mayUpdateExpense(record.type,record.type,reviewClassification?.type)
             setPadding(0, dp(10), 0, dp(4))
         }
         content.addView(createExpense)
+        if (record.type in setOf("FIR","DDT","FATTURA")) createExpense.isEnabled = false
         if (record.type == "FATTURA") content.addView(geSignatureText(
             "La fattura non è un pagamento. Verifica e collega i pagamenti effettivi dalla scheda fattura.", GeType.BODY_SM))
         if (record.type == "FIR") content.addView(TextView(this).apply {
@@ -596,9 +597,8 @@ class ScannerActivity : AppCompatActivity() {
                 }
                 val chosenType = typeSpinner.selectedItem.toString()
                 val typeChanged = chosenType != source.type
-                if (createExpense.isChecked && (chosenType == "FATTURA" || source.type == "FATTURA" ||
-                    reviewClassification?.type == "FATTURA")) {
-                    Toast.makeText(this, "Fattura: collega i pagamenti dalla scheda dedicata, senza creare uscite qui", Toast.LENGTH_LONG).show()
+                if (createExpense.isChecked && !DocumentAuditPolicy.mayUpdateExpense(source.type,chosenType,reviewClassification?.type)) {
+                    Toast.makeText(this, "FIR, DDT e fatture: verifica i pagamenti separatamente in Spese", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
                 if (reviewClassification != null && (draft != null || source.type == "ALTRO" || typeChanged) &&
@@ -626,7 +626,9 @@ class ScannerActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
                 val rawAmount = total.text.toString().trim()
-                val amount = rawAmount.replace(',', '.').toDoubleOrNull()
+                val unchangedLegacyAmount = source.id > 0 && rawAmount == source.totalAmount?.toString()?.replace('.', ',')
+                    && source.totalAmount?.isFinite() == true && !createExpense.isChecked
+                val amount = if(unchangedLegacyAmount) source.totalAmount else DocumentAuditPolicy.amount(rawAmount)
                 if (rawAmount.isNotBlank() && (amount == null || !amount.isFinite())) {
                     total.error = "Importo non leggibile: correggi o lascia vuoto"
                     return@setOnClickListener
@@ -636,8 +638,8 @@ class ScannerActivity : AppCompatActivity() {
                     total.error = "Serve un totale valido per creare/aggiornare la Spesa"
                     return@setOnClickListener
                 }
-                if (draft != null && chosenType == "FIR" && rawAmount.isNotBlank()) {
-                    total.error = "FIR: lascia vuoto l'importo contabile"
+                if (draft != null && chosenType in setOf("FIR","DDT") && rawAmount.isNotBlank()) {
+                    total.error = "FIR/DDT: lascia vuoto l'importo contabile"
                     return@setOnClickListener
                 }
                 record.type = chosenType
@@ -684,7 +686,11 @@ class ScannerActivity : AppCompatActivity() {
                     applyJobsite(record, chosen)
                 }
                 // Position 1 with missingJob preserves the original UUID/code/title.
-                if (source.type == "FATTURA") {
+                if (contextJobsite != null && record.jobsiteId != contextJobsite?.ge360Id) {
+                    Toast.makeText(this,"Per cambiare cantiere usa l'archivio generale",Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                if (source.id > 0) {
                     val markers = financeStore.search(source.ge360Id, FinanceStore.FILTER_ALL).filter {
                         InvoicePaymentLink.refs(it.note).any { ref -> ref.documentId == source.ge360Id }
                     }
@@ -695,14 +701,14 @@ class ScannerActivity : AppCompatActivity() {
                         return@setOnClickListener
                     }
                 }
-                if (staleExpenseLink && !createExpense.isChecked && source.type != "FATTURA" && chosenType != "FATTURA") {
+                if (staleExpenseLink && !createExpense.isChecked && DocumentAuditPolicy.mayUpdateExpense(source.type,chosenType,reviewClassification?.type)) {
                     record.expenseGe360Id = ""
                     record.status = ScannerDocument.STATUS_REVIEWED
                 }
                 var documentSaved = false
                 var movementSaved = false
                 try {
-                store.save(record, reconcileFir = false)
+                store.save(record, reconcileFir = false, expected = source)
                 documentSaved = true
                 draft?.let { drafts.complete(it) }
 
@@ -853,7 +859,7 @@ class ScannerActivity : AppCompatActivity() {
     }
 
     private fun confirmDelete(record: ScannerDocument) {
-        if (record.type == "FATTURA" && financeStore.search(record.ge360Id, FinanceStore.FILTER_ALL).any {
+        if (financeStore.search(record.ge360Id, FinanceStore.FILTER_ALL).any {
                 InvoicePaymentLink.refs(it.note).any { ref -> ref.documentId == record.ge360Id }
             }) {
             Toast.makeText(this, "Scollega prima i pagamenti dalla scheda fattura", Toast.LENGTH_LONG).show()
@@ -863,12 +869,18 @@ class ScannerActivity : AppCompatActivity() {
             .setTitle("Elimina documento")
             .setMessage("Eliminare il documento e il PDF locale? L'eventuale movimento Spese collegato non verrà cancellato automaticamente.")
             .setPositiveButton("Elimina") { _, _ ->
-                val removed = runCatching { store.deleteUnlinked(record) }
+                val removed = runCatching {
+                    require(financeStore.search(record.ge360Id,FinanceStore.FILTER_ALL).none {
+                        InvoicePaymentLink.refs(it.note).any { ref -> ref.documentId == record.ge360Id }
+                    }) { "Scollega prima i pagamenti" }
+                    store.deleteUnlinked(record)
+                }
                 if (removed.isFailure) {
                     Toast.makeText(this, removed.exceptionOrNull()?.message ?: "Eliminazione non riuscita", Toast.LENGTH_LONG).show()
                     return@setPositiveButton
                 }
-                runCatching { File(record.pdfPath).delete() }
+                val cleaned=runCatching { store.removeUnreferencedPdf(record.pdfPath) }.getOrDefault(false)
+                if(!cleaned) Toast.makeText(this,"Scheda eliminata; PDF conservato perché condiviso o non eliminabile",Toast.LENGTH_LONG).show()
                 if (ToolWarrantyArchive.isWarrantyReceipt(record)) {
                     ToolWarrantyArchive.writeIndex(this, store.list())
                 }

@@ -29,7 +29,9 @@ class ScanQualityPolicyTest {
     @Test fun deliveryAndWasteDoNotCreateNewExpenses() {
         assertFalse(ScanQualityPolicy.mayCreateExpense("DDT", false))
         assertFalse(ScanQualityPolicy.mayCreateExpense("FIR", false))
-        assertTrue(ScanQualityPolicy.mayCreateExpense("FATTURA", false))
-        assertTrue(ScanQualityPolicy.mayCreateExpense("DDT", true))
+        assertFalse(ScanQualityPolicy.mayCreateExpense("FATTURA", false))
+        assertFalse(ScanQualityPolicy.mayCreateExpense("DDT", true))
+        assertFalse(ScanQualityPolicy.mayCreateExpense("FIR", true))
+        assertTrue(ScanQualityPolicy.mayCreateExpense("SCONTRINO", false))
     }
 }
