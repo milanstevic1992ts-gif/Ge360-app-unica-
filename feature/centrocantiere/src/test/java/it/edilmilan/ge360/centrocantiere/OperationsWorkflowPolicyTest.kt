@@ -52,6 +52,15 @@ class OperationsWorkflowPolicyTest {
         }
     }
 
+    @Test fun persistentLegacyReminderRemainsVisibleAndCompletable() {
+        val legacy = task(template = "dashboard-reminder:persistent")
+        val item = OperationsWorkflowPolicy.project(legacy)
+        assertNull(item.plannedDate)
+        assertEquals(OperationsPlanningState.UNPLANNED, item.planning(today))
+        assertTrue(item.isOpen)
+        assertEquals(WorkflowStatuses.DONE, OperationsWorkflowPolicy.completionTarget(legacy, item, true))
+    }
+
     @Test fun invalidLegacyDateOrUnknownStatusFailsClosed() {
         assertTrue(runCatching { OperationsWorkflowPolicy.project(task(template = "dashboard-reminder:bad")) }.isFailure)
         assertTrue(runCatching { OperationsWorkflowPolicy.project(task(status = "UNKNOWN")) }.isFailure)

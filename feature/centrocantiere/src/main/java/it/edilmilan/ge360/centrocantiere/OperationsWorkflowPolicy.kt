@@ -42,7 +42,8 @@ object OperationsWorkflowPolicy {
         // Only a date explicitly stored by the existing Home reminder contract
         // is projected. Theoretical dependency forecasts are not appointments.
         val plannedDate = if (task.templateId.startsWith(HOME_REMINDER_PREFIX)) {
-            LocalDate.parse(task.templateId.removePrefix(HOME_REMINDER_PREFIX))
+            val raw = task.templateId.removePrefix(HOME_REMINDER_PREFIX)
+            if (raw == "persistent") null else LocalDate.parse(raw)
         } else null
         return OperationsWorkflowItem(task.ge360Id, task.jobsiteId, task.title,
             state, plannedDate, task.owner, task.updatedAt)
