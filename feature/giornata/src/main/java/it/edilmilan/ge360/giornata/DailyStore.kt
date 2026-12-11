@@ -669,13 +669,27 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
         "daily_reports", null, "jobsite_id=? AND work_date=?", arrayOf(jobsiteId, workDate), null, null, null, "1"
     ).use { if (it.moveToFirst()) reportFromCursor(it) else null }
 
+    /** Explicit review path: do not overwrite a report changed since preview. */
+    fun saveReviewedReport(candidate: DailyReport, expected: DailyReport?): Long = writableDatabase.atomicWrite {
+        require(candidate.jobsiteId.isNotBlank())
+        LocalDate.parse(candidate.workDate)
+        val current=report(candidate.jobsiteId,candidate.workDate)
+        check(current==expected) { "Rapportino modificato altrove: riapri la giornata" }
+        require(candidate.id==(current?.id ?: 0L))
+        require(candidate.ge360Id==(current?.ge360Id ?: ""))
+        if(candidate.closed) require(sessions(candidate.workDate,candidate.jobsiteId).none{it.isRunning()}) {
+            "Sessioni ancora aperte"
+        }
+        saveReport(candidate)
+    }
+
     fun saveReport(report: DailyReport): Long = writableDatabase.atomicWrite {
         require(report.jobsiteId.isNotBlank()) { "Seleziona un cantiere" }
         val now = System.currentTimeMillis()
         if (report.ge360Id.isBlank()) report.ge360Id = UUID.randomUUID().toString()
         if (report.createdAt <= 0) report.createdAt = now
-        report.updatedAt = now
         val existing = report(report.jobsiteId, report.workDate)
+        report.updatedAt = maxOf(now,(existing?.updatedAt ?: 0L)+1L)
         if (report.id <= 0 && existing != null) {
             report.id = existing.id
             report.ge360Id = existing.ge360Id
