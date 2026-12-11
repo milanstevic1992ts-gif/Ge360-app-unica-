@@ -37,7 +37,12 @@ class JarvisLumpDraftEntryTest {
             inputs.single { it.hint.toString() == "Nome lavorazione" }.setText("Prova sintetica")
             price.setText("3500")
             dialog.cancel()
-            EstimateStore(context).use { assertTrue(it.list().isEmpty()) }
+            val store = EstimateStore(context)
+            try {
+                assertTrue(store.list().isEmpty())
+            } finally {
+                store.close()
+            }
             controller.stop().destroy()
         }
     }
