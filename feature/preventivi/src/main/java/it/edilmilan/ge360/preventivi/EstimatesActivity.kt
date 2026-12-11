@@ -2395,9 +2395,13 @@ class EstimatesActivity : AppCompatActivity() {
                 done()
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                val draft = candidate() ?: item.copy()
+                val valid = candidate()
+                val draft = valid ?: item.copy(name = name.text.toString().trim(), unit = selectedUnit(),
+                    priceMode = if (!canChangeMode) item.priceMode else if (mode.body) "body" else "unit",
+                    quantity = if (mode.body) 1.0 else QuickEstimateInput.number(quantity.text.toString()) ?: 0.0,
+                    unitPrice = QuickEstimateInput.number(price.text.toString()) ?: 0.0, room = pendingRoom)
                 // Detailed editor works on a copy: cancel never changes the estimate.
-                editItem(draft, confirmations, priceMissing = priceMissing && QuickEstimateInput.number(price.text.toString()) == null) {
+                editItem(draft, confirmations, priceMissing = QuickEstimateInput.number(price.text.toString()) == null) {
                     if (applyDetails(draft)) { dialog.dismiss(); done() }
                 }
             }
@@ -2477,10 +2481,49 @@ class EstimatesActivity : AppCompatActivity() {
         val room = f(item.room, "Ambiente / stanza")
         val quantity = amountField(item.quantity, "Quantità")
         val price = amountField(if (priceMissing) null else item.unitPrice, "Prezzo")
+        val canChangeMode = !isMeasured && (EstimateCart.canOrganize(item, store.priceList().map { it.code }.toSet(), false) ||
+            EstimateCart.isStandaloneTechnical(item))
+        val mode = SmartEstimateMode(item, if (priceMissing) "" else price.text.toString())
+        val units = (EstimateStore.UNITS + item.unit).distinct().filterNot { it in listOf("corpo", "forfait") }
         val unit = Spinner(this).apply {
-            adapter = ArrayAdapter(this@EstimatesActivity, android.R.layout.simple_spinner_dropdown_item, EstimateStore.UNITS)
-            setSelection(EstimateStore.UNITS.indexOf(item.unit).coerceAtLeast(0))
+            adapter = ArrayAdapter(this@EstimatesActivity, android.R.layout.simple_spinner_dropdown_item, units)
+            setSelection(units.indexOf(item.unit).takeIf { it >= 0 } ?: units.indexOf("m²").coerceAtLeast(0))
+            isEnabled = canChangeMode
         }
+        fun selectedUnit() = if (!canChangeMode) item.unit else if (mode.body) {
+            if (SmartPricing.body(item)) item.unit else "corpo"
+        } else units.getOrElse(unit.selectedItemPosition) { "m²" }
+        val bodyButton = quickButton("A corpo", secondary = true) {}
+        val measureButton = quickButton("A misura", secondary = true) {}
+        val quantityLabel = label("Quantità")
+        val unitLabel = label("Unità")
+        val priceLabel = label("Prezzo")
+        var lastMeasuredUnit = units.getOrElse(unit.selectedItemPosition) { "m²" }
+        fun redrawMode() {
+            val body = mode.body
+            bodyButton.text = if (body) "✓ A corpo" else "A corpo"
+            measureButton.text = if (!body) "✓ A misura" else "A misura"
+            bodyButton.isSelected = body
+            measureButton.isSelected = !body
+            quantityLabel.visibility = if (body) View.GONE else View.VISIBLE
+            quantity.visibility = quantityLabel.visibility
+            unitLabel.visibility = if (!body && canChangeMode) View.VISIBLE else View.GONE
+            unit.visibility = unitLabel.visibility
+            priceLabel.text = if (body) "Importo a corpo (€)" else "Prezzo per ${selectedUnit()} (€)"
+            if (!body && canChangeMode && lastMeasuredUnit != selectedUnit()) {
+                lastMeasuredUnit = selectedUnit()
+                quantity.setText("")
+                price.setText("")
+            }
+        }
+        fun switchMode(nextBody: Boolean) {
+            if (!canChangeMode || mode.body == nextBody) return
+            price.setText(mode.switchTo(nextBody, price.text.toString()))
+            redrawMode()
+        }
+        bodyButton.setOnClickListener { switchMode(true) }
+        measureButton.setOnClickListener { switchMode(false) }
+        unit.onItemSelectedListener = Selected { redrawMode() }
         val section = Spinner(this).apply {
             adapter = ArrayAdapter(this@EstimatesActivity, android.R.layout.simple_spinner_dropdown_item, SECTION_VALUES_UI)
             setSelection(SECTION_VALUES_UI.indexOf(item.section).let { if (it >= 0) it else 0 })
@@ -2526,12 +2569,18 @@ class EstimatesActivity : AppCompatActivity() {
         listOf(
             "Lavorazione" to name,
             "Categoria" to category,
-            "Ambiente" to room,
-            "Quantità" to quantity,
-            "Unità" to unit,
-            "Prezzo" to price,
-            "Sezione documento" to section
+            "Ambiente" to room
         ).forEach { (l, v) -> root.addView(label(l)); root.addView(v, lp52()) }
+        if (canChangeMode) root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(bodyButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
+            addView(measureButton, LinearLayout.LayoutParams(0, -2, 1f))
+        }) else root.addView(quickText(if (mode.body) "A corpo · voce collegata" else "A misura · ${item.unit} · voce collegata", 13))
+        root.addView(quantityLabel); root.addView(quantity, lp52())
+        root.addView(unitLabel); root.addView(unit, lp52())
+        root.addView(priceLabel); root.addView(price, lp52())
+        root.addView(label("Sezione documento")); root.addView(section, lp52())
+        redrawMode()
         root.addView(label("Descrizione tecnica / capitolato"))
         root.addView(description, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(128)))
         root.addView(label("Nota interna"))
@@ -2564,8 +2613,8 @@ class EstimatesActivity : AppCompatActivity() {
                 if (name.text.toString().isBlank()) { name.error = "Nome obbligatorio"; return@setOnClickListener }
                 val newPrice = QuickEstimateInput.number(price.text.toString())
                 if (newPrice == null) { price.error = "Inserisci un prezzo valido"; return@setOnClickListener }
-                val newUnit = if (isMeasured) item.unit else unit.selectedItem.toString()
-                val body = newUnit in listOf("corpo", "forfait") || (newUnit == item.unit && SmartPricing.body(item))
+                val newUnit = selectedUnit()
+                val body = mode.body
                 val newQuantity = if (isMeasured || (body && SmartPricing.body(item))) item.quantity else if (body) 1.0 else QuickEstimateInput.number(quantity.text.toString())
                 if (newQuantity == null || (!isMeasured && !EstimateUxAudit.validInput(newQuantity, newPrice,
                         body))) {
@@ -2594,9 +2643,9 @@ class EstimatesActivity : AppCompatActivity() {
                 item.room = room.text.toString().trim()
                 if (!isMeasured)
                     item.quantity = newQuantity
-                if (!isMeasured) item.unit = newUnit
+                if (canChangeMode) item.unit = newUnit
                 item.unitPrice = newPrice
-                if (!isMeasured) item.priceMode = if (body) "body" else "unit"
+                if (canChangeMode) item.priceMode = if (body) "body" else "unit"
                 item.section = section.selectedItem.toString()
                 item.description = description.text.toString().trim()
                 if (!isMeasured)
