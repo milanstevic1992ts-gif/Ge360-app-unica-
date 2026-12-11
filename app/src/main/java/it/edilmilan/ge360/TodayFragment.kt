@@ -25,6 +25,7 @@ import it.edilmilan.ge360.agenda.AgendaDaySnapshot
 import it.edilmilan.ge360.agenda.AgendaSourceProjection
 import it.edilmilan.ge360.agenda.AgendaStore
 import it.edilmilan.ge360.agenda.OperationalDayActivity
+import it.edilmilan.ge360.agenda.OperationsPlanningActivity
 import it.edilmilan.ge360.agenda.WeeklySitePlannerActivity
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.geActionTile
@@ -308,6 +309,9 @@ class TodayFragment : Fragment() {
     private fun buildOperationsCard(context: Context): View = card(context) {
         addView(context.ge360Eyebrow("OPERATIONS · OGGI"))
         addView(context.geSignatureText("Lavagna di cantiere", GeType.H2, true))
+        addView(context.geSecondaryButton("Calendario operativo") {
+            startActivity(Intent(context, OperationsPlanningActivity::class.java))
+        })
         operationsBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         operationsBody.addView(context.geSignatureText("Lettura lavorazioni…", GeType.BODY_SM))
         addView(operationsBody)

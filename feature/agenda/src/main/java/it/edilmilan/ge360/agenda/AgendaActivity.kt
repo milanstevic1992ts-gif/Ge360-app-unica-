@@ -177,6 +177,12 @@ class AgendaActivity : AppCompatActivity() {
             selectMode(modes[index])
         }
         root.addView(viewButton, LinearLayout.LayoutParams(-1,-2))
+        root.addView(geSecondaryButton("Calendario lavorazioni") {
+            startActivity(Intent(this, OperationsPlanningActivity::class.java).apply {
+                putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, jobsiteContext)
+                putExtra(Ge360Contracts.EXTRA_CLIENT_ID, clientContext)
+            })
+        })
         list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(8), 0, dp(12))

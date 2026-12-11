@@ -27,6 +27,7 @@ import it.edilmilan.ge360.cantieri.ProgressFinishAssessment
 import java.time.temporal.ChronoUnit
 import it.edilmilan.ge360.core.common.Ge360Contracts
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.giornata.DailyStore
 import it.edilmilan.ge360.giornata.PersonnelAssignment
 import it.edilmilan.ge360.giornata.PersonnelRecord
@@ -105,6 +106,9 @@ class WeeklySitePlannerActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams(0, dp(47), if (text == "Questa settimana") 2f else 1f))
         }
         root.addView(nav)
+        root.addView(geSecondaryButton("Calendario lavorazioni") {
+            startActivity(Intent(this, OperationsPlanningActivity::class.java).putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, contextJobsiteId))
+        })
         items = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(8), 0, dp(24))

@@ -29,6 +29,7 @@ on:
       - 'feat/step-61-operations-foundation'
       - 'feat/step-62-live-operations-dashboard'
       - 'feat/step-63-smart-quick-capture'
+      - 'feat/step-64-smart-weekly-planning'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'
@@ -57,6 +58,7 @@ on:
       - 'audit/step-60-document-intelligence-final'
       - 'feat/step-61-operations-foundation'
       - 'feat/step-62-live-operations-dashboard'
+      - 'feat/step-63-smart-quick-capture'
 
 permissions:
   contents: read

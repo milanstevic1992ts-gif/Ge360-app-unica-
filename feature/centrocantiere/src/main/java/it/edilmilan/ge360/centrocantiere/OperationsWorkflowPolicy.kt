@@ -11,7 +11,8 @@ data class OperationsWorkflowItem(
     val plannedDate: LocalDate?,
     val ownerLabel: String,
     val revision: Long,
-    val categoryLabel: String? = null
+    val categoryLabel: String? = null,
+    val originalPlannedDate: LocalDate? = plannedDate
 ) {
     fun planning(today: LocalDate): OperationsPlanningState = when {
         plannedDate == null -> OperationsPlanningState.UNPLANNED
@@ -28,7 +29,6 @@ enum class OperationsExecutionState { TODO, IN_PROGRESS, BLOCKED, COMPLETED, NOT
 enum class OperationsPlanningState { UNPLANNED, OVERDUE, TODAY, FUTURE }
 
 object OperationsWorkflowPolicy {
-    private const val HOME_REMINDER_PREFIX = "dashboard-reminder:"
 
     fun project(task: WorkflowTask): OperationsWorkflowItem {
         require(task.ge360Id.isNotBlank() && task.jobsiteId.isNotBlank())
@@ -40,14 +40,10 @@ object OperationsWorkflowPolicy {
             WorkflowStatuses.NOT_NEEDED -> OperationsExecutionState.NOT_NEEDED
             else -> error("Stato lavorazione non riconosciuto: verificare la fonte")
         }
-        // Only a date explicitly stored by the existing Home reminder contract
-        // is projected. Theoretical dependency forecasts are not appointments.
-        val plannedDate = if (task.templateId.startsWith(HOME_REMINDER_PREFIX)) {
-            val raw = task.templateId.removePrefix(HOME_REMINDER_PREFIX)
-            if (raw == "persistent") null else LocalDate.parse(raw)
-        } else null
+        val plannedDate = OperationsSchedulePolicy.currentDate(task)
         return OperationsWorkflowItem(task.ge360Id, task.jobsiteId, task.title,
-            state, plannedDate, task.owner, task.updatedAt, QuickCapturePolicy.category(task)?.label)
+            state, plannedDate, task.owner, task.updatedAt, QuickCapturePolicy.category(task)?.label,
+            OperationsSchedulePolicy.originalDate(task))
     }
 
     /** Reject stale, cross-site, or ambiguous commands. A checkbox never resolves

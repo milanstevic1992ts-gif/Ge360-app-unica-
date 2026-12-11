@@ -7,6 +7,7 @@ import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
 import it.edilmilan.ge360.centrocantiere.WorkflowStatuses
 import it.edilmilan.ge360.centrocantiere.WorkflowSources
+import it.edilmilan.ge360.centrocantiere.OperationsSchedulePolicy
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -121,16 +122,17 @@ object AgendaSourceProjection {
                     workflow.tasks(job.ge360Id).filter { task ->
                         task.ge360Id.isNotBlank() &&
                             task.status in setOf(WorkflowStatuses.TODO, WorkflowStatuses.IN_PROGRESS, WorkflowStatuses.BLOCKED) &&
-                            (jobsiteUuid.isNotBlank() || task.source == WorkflowSources.MANUAL)
+                            (jobsiteUuid.isNotBlank() || task.source == WorkflowSources.MANUAL || task.operationsDate != null)
                     }.forEach { task ->
-                        val dueDate = reminderDate(task.templateId)
+                        val dueDate = runCatching { OperationsSchedulePolicy.currentDate(task)?.atStartOfDay(ZoneId.systemDefault())?.toInstant()?.toEpochMilli() }
+                            .onFailure { errors += "Data attività non leggibile" }.getOrNull()
                         rows += AgendaSourceDeadline(
                             key = "job-task:" + task.ge360Id,
                             sourceType = AgendaSourceDeadline.JOB_WORKFLOW_TASK,
                             title = task.title + " · " + job.displayTitle(),
                             subtitle = if (task.templateId.startsWith(HOME_REMINDER_PREFIX))
                                 "Promemoria Home · " + task.status + " · " + (if (dueDate == null) "senza data" else "data senza ora")
-                                else "Checklist cantiere · " + task.status + " · nessuna data impostata",
+                                else "Checklist cantiere · " + task.status + " · " + (if (dueDate == null) "nessuna data impostata" else "data senza ora"),
                             dateAt = dueDate ?: 0L,
                             clientGe360Id = job.clientGe360Id,
                             jobsiteGe360Id = job.ge360Id
@@ -153,7 +155,8 @@ object AgendaSourceProjection {
                     task.ge360Id.isNotBlank() && task.templateId.startsWith(HOME_REMINDER_PREFIX) &&
                         task.status in setOf(WorkflowStatuses.TODO, WorkflowStatuses.IN_PROGRESS, WorkflowStatuses.BLOCKED)
                 }.forEach { task ->
-                    val dueDate = reminderDate(task.templateId)
+                    val dueDate = runCatching { OperationsSchedulePolicy.currentDate(task)?.atStartOfDay(ZoneId.systemDefault())?.toInstant()?.toEpochMilli() }
+                            .onFailure { errors += "Data attività non leggibile" }.getOrNull()
                     rows += AgendaSourceDeadline(
                         key = "job-task:" + task.ge360Id,
                         sourceType = AgendaSourceDeadline.JOB_WORKFLOW_TASK,
