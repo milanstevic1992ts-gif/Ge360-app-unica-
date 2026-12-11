@@ -146,6 +146,15 @@ class ScannerActivity : AppCompatActivity() {
         setContentView(buildScreen())
         searchInput.setText(savedInstanceState?.getString("archive_query").orEmpty())
         loadDocuments()
+        if (savedInstanceState == null && intent.hasExtra(EXTRA_OPEN_DOCUMENT_ID)) {
+            val id=intent.getStringExtra(EXTRA_OPEN_DOCUMENT_ID).orEmpty()
+            val doc=store.getByGe360Id(id)
+            if (doc==null || (contextJobsite!=null && doc.jobsiteId!=contextJobsite?.ge360Id)) {
+                Toast.makeText(this,"Documento non disponibile nel contesto richiesto",Toast.LENGTH_LONG).show()
+                finish()
+            } else showDocumentDetail(doc)
+            return
+        }
 
         // Arrivo diretto da "Oggi": parte subito la scansione, perche' il gesto
         // quotidiano e' inquadrare uno scontrino, non sfogliare l'archivio.
@@ -1168,6 +1177,7 @@ class ScannerActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_PREFILL_TYPE = "ge360_scanner_prefill_type"
+        const val EXTRA_OPEN_DOCUMENT_ID = "ge360_scanner_open_document_uuid"
 
         /** Avvia la scansione appena la schermata si apre. */
         const val EXTRA_SCAN_NOW = "ge360_scanner_scan_now"
