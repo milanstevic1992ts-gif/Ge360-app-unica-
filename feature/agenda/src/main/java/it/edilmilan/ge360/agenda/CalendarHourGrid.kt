@@ -22,7 +22,7 @@ internal object CalendarHourGrid {
         return start+" – "+(if(end.toLocalDate()>row.day) "24:00" else end.toLocalTime().format(f))
     }
 
-    fun panel(context:Context,day:LocalDate,rows:List<CalendarTimedRow>,onOpen:(CalendarTimedRow)->Unit):View {
+    fun panel(context:Context,day:LocalDate,rows:List<CalendarTimedRow>,work:List<WorkflowHourBlock> = emptyList(),onWork:(WorkflowHourBlock)->Unit = {},onOpen:(CalendarTimedRow)->Unit):View {
         val root=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
         val zone=ZoneId.systemDefault()
         val sorted=rows.sortedBy { it.at }
@@ -50,6 +50,16 @@ internal object CalendarHourGrid {
                     background=context.brandRounded(Ge360Brand.Surface,CalendarUxGrid.siteColor(row.entry.jobsiteGe360Id),6,2)
                     isClickable=true; isFocusable=true
                     setOnClickListener { onOpen(row) }
+                },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=context.dp(3) })
+            }
+            work.filter { it.visibleAt(hour) }.forEach { block ->
+                items.addView(TextView(context).apply {
+                    text=(if(block.start/60==hour) block.item.details.timeLabel() else "↳ In corso")+" · "+block.item.title+" · Lavorazione"
+                    textSize=13f; setTextColor(Ge360Brand.Text)
+                    setPadding(context.dp(8),context.dp(6),context.dp(8),context.dp(6))
+                    background=context.brandRounded(Ge360Brand.Surface,CalendarUxGrid.siteColor(block.item.jobsiteUuid),6,2)
+                    isClickable=true; isFocusable=true
+                    setOnClickListener { onWork(block) }
                 },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=context.dp(3) })
             }
             line.addView(items,LinearLayout.LayoutParams(0,-2,1f))

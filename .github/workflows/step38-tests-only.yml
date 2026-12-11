@@ -39,6 +39,7 @@ on:
       - 'feature/step-71-smart-preventivi'
       - 'feature/step-72-calendar-ux'
       - 'feature/step-73-quick-task-intelligence'
+      - 'feature/step-73-final-audit'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'

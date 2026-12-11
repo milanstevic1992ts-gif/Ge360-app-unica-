@@ -216,11 +216,17 @@ class OperationsPlanningActivity : AppCompatActivity() {
                 val untimed=tasks.filter { it.item.details.startMinute==null }
                 val timedWork=tasks.filter { it.item.details.startMinute!=null }
                 if(untimed.isNotEmpty()) { body.addView(text("Senza orario")); sectionRows("dated:"+day,untimed) }
-                if(timedWork.isNotEmpty()) { body.addView(text("Lavorazioni con orario")); sectionRows("work-timed:"+day,timedWork) }
+                if(timedWork.isNotEmpty() && mode!=OperationsPeriod.DAY && selected==null) { body.addView(text("Lavorazioni con orario")); sectionRows("work-timed:"+day,timedWork) }
             }
             if (events.isNotEmpty() || mode==OperationsPeriod.DAY || selected!=null) {
                 body.addView(text("Con orario"))
-                if (mode==OperationsPeriod.DAY || selected!=null) body.addView(CalendarHourGrid.panel(this,day,events) { openAgenda(it.entry.id) })
+                if (mode==OperationsPeriod.DAY || selected!=null) body.addView(CalendarHourGrid.panel(this,day,events,WorkflowHourPolicy.blocks(tasks.map { it.item },day),{ block ->
+                    tasks.firstOrNull { it.item.taskUuid==block.item.taskUuid }?.let { row ->
+                        MaterialAlertDialogBuilder(this).setTitle(row.item.title).setItems(arrayOf("Sposta","Durata","Storico")){_,i ->
+                            when(i) { 0 -> if(row.item.isOpen) move(row); 1 -> if(row.item.isOpen) changeDuration(row); 2 -> history(row) }
+                        }.show()
+                    }
+                }) { openAgenda(it.entry.id) })
                 else timedRows("timed:"+day,events,data)
             }
         }
@@ -373,6 +379,7 @@ class OperationsPlanningActivity : AppCompatActivity() {
                 val priority=mapOf("LOW" to "Bassa","NORMAL" to "Normale","HIGH" to "Alta","URGENT" to "Urgente").getValue(d.priority)
                 addView(text(listOfNotNull(d.timeLabel(),"Priorità: "+priority,
                     "Dipendenti: "+d.personnelIds.size,"Materiali: "+d.materialIds.size,"Allegati: "+(d.documentIds.size+d.photoIds.size)).joinToString(" · ")))
+                if(d.materialAmounts.isNotEmpty()) addView(text("Quantità definite: "+d.materialAmounts.size+"/"+d.materialIds.size))
                 d.reminderAt(item.plannedDate)?.let { time ->
                     if(item.isOpen) addView(text(if(time<=System.currentTimeMillis()) "Promemoria da consultare" else "Promemoria: "+java.time.Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd/MM HH:mm"))))
                 }

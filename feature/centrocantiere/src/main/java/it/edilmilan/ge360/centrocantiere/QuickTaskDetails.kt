@@ -15,12 +15,15 @@ data class QuickTaskDetails(
     val materialIds:List<String> = emptyList(),
     val documentIds:List<String> = emptyList(),
     val photoIds:List<String> = emptyList(),
-    val reminderLead:Int?=null
+    val reminderLead:Int?=null,
+    val materialAmounts:Map<String,PlannedMaterialAmount> = emptyMap()
 ) {
     fun validate(date:LocalDate?) {
         listOf(personnelIds,materialIds,documentIds,photoIds).forEach { ids ->
             require(ids.size<=50 && ids.distinct().size==ids.size && ids.all { runCatching { UUID.fromString(it).toString()==it }.getOrDefault(false) })
         }
+        require(materialAmounts.keys.all { it in materialIds })
+        materialAmounts.values.forEach { it.validate() }
         require(priority in listOf("LOW","NORMAL","HIGH","URGENT"))
         require(startMinute==null || (date!=null && startMinute in 0..1439))
         require(durationMinutes in 0..1440 && (durationMinutes==0 || (startMinute!=null && startMinute+durationMinutes<=1440)))
@@ -39,6 +42,7 @@ data class QuickTaskDetails(
         put("startMinute",startMinute ?: JSONObject.NULL);put("durationMinutes",durationMinutes)
         put("materialIds",JSONArray(materialIds));put("documentIds",JSONArray(documentIds));put("photoIds",JSONArray(photoIds))
         put("reminderLead",reminderLead ?: JSONObject.NULL)
+        put("materialAmounts",JSONObject().apply { materialAmounts.toSortedMap().forEach { (id,a) -> put(id,JSONObject().put("quantity",a.quantity).put("unit",a.unit)) } })
     }.toString()
     companion object {
         fun decode(raw:String?):QuickTaskDetails {
@@ -47,8 +51,25 @@ data class QuickTaskDetails(
             val o=JSONObject(raw)
             fun ids(key:String):List<String> { val a=o.getJSONArray(key);return (0 until a.length()).map { a.getString(it) } }
             fun integer(key:String)=if(o.isNull(key)) null else o.getInt(key)
+            val amounts=o.optJSONObject("materialAmounts")?.let { values ->
+                values.keys().asSequence().associateWith { key -> values.getJSONObject(key).let { PlannedMaterialAmount(it.getString("quantity"),it.getString("unit")) } }
+            }.orEmpty()
             return QuickTaskDetails(ids("personnelIds"),o.getString("priority"),integer("startMinute"),o.getInt("durationMinutes"),
-                ids("materialIds"),ids("documentIds"),ids("photoIds"),integer("reminderLead"))
+                ids("materialIds"),ids("documentIds"),ids("photoIds"),integer("reminderLead"),amounts)
+        }
+    }
+}
+
+/** Decimal quantity and original inventory unit; no inferred conversion or stock movement. */
+data class PlannedMaterialAmount(val quantity:String,val unit:String) {
+    fun validate() {
+        require(quantity.matches(Regex("[0-9]{1,9}(\\.[0-9]{1,6})?")))
+        require(quantity.toBigDecimal().signum()>0 && unit.isNotBlank() && unit.length<=40)
+    }
+    companion object {
+        fun parse(input:String,unit:String):PlannedMaterialAmount {
+            val value=input.trim().replace(',','.')
+            return PlannedMaterialAmount(value,unit).also { it.validate() }
         }
     }
 }

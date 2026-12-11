@@ -34,6 +34,12 @@ object OperationsIntegrityPolicy {
             operationsOriginalDate=incoming.operationsOriginalDate ?: existing.operationsOriginalDate,
             operationsEndDate=incoming.operationsEndDate ?: existing.operationsEndDate,
             operationsDetails=incoming.operationsDetails ?: existing.operationsDetails)
+        val before=QuickTaskDetails.decode(existing.operationsDetails)
+        val after=QuickTaskDetails.decode(result.operationsDetails)
+        if(before.materialAmounts.isNotEmpty() && incoming.operationsDetails!=null && !org.json.JSONObject(incoming.operationsDetails).has("materialAmounts")) {
+            require(before.materialIds==after.materialIds) { "Client precedente: quantità materiali non verificabili" }
+            result.operationsDetails=after.copy(materialAmounts=before.materialAmounts).encode()
+        }
         validateImported(result)
         // Do not confuse explicit empty date with omitted legacy field.
         if(result.copy(updatedAt=existing.updatedAt)==existing) return existing

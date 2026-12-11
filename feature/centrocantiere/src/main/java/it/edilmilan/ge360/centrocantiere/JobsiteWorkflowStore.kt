@@ -442,7 +442,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                         " · Categoria: " + request.category.label, candidate.ge360Id)
                 OperationsWorkflowPolicy.project(candidate)
             }
-        }
+        }.also { signalReminderChange() }
 
     /** Same request ID is a no-op, never an update of an existing task.
      * The task and its history event share one transaction. */
@@ -499,7 +499,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                 recordEvent(current.jobsiteId, "OPERATIONS_RESCHEDULE", current.title, detail, current.ge360Id)
                 OperationsWorkflowPolicy.project(next.copy(updatedAt = revision))
             }
-        }
+        }.also { signalReminderChange() }
 
     fun operationsPlanningHistory(siteUuid: String, taskUuid: String): List<WorkflowEvent> {
         require(siteUuid.isNotBlank() && taskUuid.isNotBlank())
@@ -537,7 +537,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                 recordEvent(current.jobsiteId, "TASK_STATUS", current.title, target, current.ge360Id)
                 OperationsWorkflowPolicy.project(current.copy(status = target, updatedAt = revision))
             }
-        }
+        }.also { signalReminderChange() }
 
     fun updateStatus(task: WorkflowTask, status: String) {
         writableDatabase.atomicWrite {
@@ -577,7 +577,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         writableDatabase.delete(PLANS,"task_ge360_id=?",arrayOf(current.ge360Id))
         check(writableDatabase.delete(TASKS,"id=? AND ge360_id=?",arrayOf(current.id.toString(),current.ge360Id))==1)
         recordEvent(current.jobsiteId,"TASK_DELETE","Attività rimossa",current.title,current.ge360Id)
-    }
+    }.also { signalReminderChange() }
 
     fun notes(jobsiteId: String): List<JobsiteNote> {
         if (jobsiteId.isBlank()) return emptyList()
@@ -864,12 +864,18 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         } finally {
             db.endTransaction()
         }
+        signalReminderChange()
         return count
     }
 
     private fun maxOrder(jobsiteId: String): Int = readableDatabase.rawQuery(
         "SELECT COALESCE(MAX(sort_order),0) FROM $TASKS WHERE jobsite_id=?", arrayOf(jobsiteId)
     ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+    fun reminderItems(): List<OperationsWorkflowItem> = allTasks().asSequence().filter { it.operationsDetails!=null && it.status!=WorkflowStatuses.DONE && it.status!=WorkflowStatuses.NOT_NEEDED }
+        .mapNotNull { runCatching { OperationsWorkflowPolicy.project(it) }.getOrNull() }.filter { it.details.reminderLead!=null }.toList()
+
+    private fun signalReminderChange() { runCatching { appContext.sendBroadcast(android.content.Intent("it.edilmilan.ge360.agenda.WORKFLOW_CHANGED").setPackage(appContext.packageName)) } }
 
     private fun allTasks(): List<WorkflowTask> {
         val out = mutableListOf<WorkflowTask>()

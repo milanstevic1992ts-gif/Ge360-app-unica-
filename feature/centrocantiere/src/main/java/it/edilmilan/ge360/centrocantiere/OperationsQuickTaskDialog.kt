@@ -135,11 +135,13 @@ class OperationsQuickTaskDialog(
         val timeDuration=context.geSecondaryButton("Durata oraria") {}
         val reminder=context.geSecondaryButton("Promemoria: nessuno") {}
         val materials=context.geSecondaryButton("Materiali") {}
+        val amountsButton=context.geSecondaryButton("Quantità materiali") {}
         val documents=context.geSecondaryButton("Documenti") {}
         val photos=context.geSecondaryButton("Foto") {}
         refreshExtra={
             peopleButton.text="Dipendenti · "+extra.personnelIds.size
             materials.text="Materiali · "+extra.materialIds.size
+            amountsButton.text="Quantità materiali · "+extra.materialAmounts.size+"/"+extra.materialIds.size
             documents.text="Documenti · "+extra.documentIds.size
             photos.text="Foto · "+extra.photoIds.size
             timeButton.text="Orario: "+(extra.timeLabel() ?: "non impostato")
@@ -170,7 +172,49 @@ class OperationsQuickTaskDialog(
             }
         }
         peopleButton.setOnClickListener { pick("Dipendenti",extra.personnelIds,{QuickTaskReferences.people(context.applicationContext)}) { extra=extra.copy(personnelIds=it) } }
-        materials.setOnClickListener { pick("Materiali necessari",extra.materialIds,{QuickTaskReferences.materials(context.applicationContext)}) { extra=extra.copy(materialIds=it) } }
+        materials.setOnClickListener { pick("Materiali necessari",extra.materialIds,{QuickTaskReferences.materials(context.applicationContext)}) { ids -> extra=extra.copy(materialIds=ids,materialAmounts=extra.materialAmounts.filterKeys { it in ids }) } }
+        amountsButton.setOnClickListener {
+            if(choosing) return@setOnClickListener
+            val ids=extra.materialIds.toList()
+            if(ids.isEmpty()) { Toast.makeText(context,"Scegli prima i materiali",Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+            choosing=true
+            thread(name="ge360-material-amounts",isDaemon=true) {
+                val loaded=runCatching { it.edilmilan.ge360.attrezzi.MaterialInventoryStore(context.applicationContext).use { store ->
+                    ids.map { id -> requireNotNull(store.findByGe360(id)).also { require(it.active) } }
+                } }
+                Handler(Looper.getMainLooper()).post {
+                    choosing=false
+                    if(!body.isAttachedToWindow || ids!=extra.materialIds) return@post
+                    loaded.onSuccess { rows ->
+                        val fields=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL; setPadding(context.dp(20),context.dp(8),context.dp(20),context.dp(12)) }
+                        val editors=rows.associate { m ->
+                            fields.addView(label(m.name+" · "+m.unit))
+                            val input=EditText(context).apply {
+                                applyGe360Input(); hint="Quantità (facoltativa)"
+                                inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                                setText(extra.materialAmounts[m.ge360Id]?.quantity.orEmpty())
+                            }
+                            fields.addView(input); m.ge360Id to (input to m.unit)
+                        }
+                        val d=MaterialAlertDialogBuilder(context).setTitle("Fabbisogno totale attività").setView(ScrollView(context).apply { addView(fields) })
+                            .setNegativeButton("Annulla",null).setPositiveButton("Applica",null).create()
+                        d.setOnShowListener { d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener applyAmounts@{
+                            val amounts=mutableMapOf<String,PlannedMaterialAmount>()
+                            editors.forEach { (id,pair) ->
+                                val raw=pair.first.text.toString()
+                                if(raw.isNotBlank()) {
+                                    val parsed=runCatching { PlannedMaterialAmount.parse(raw,pair.second) }.getOrNull()
+                                    if(parsed==null) { pair.first.error="Quantità positiva non valida"; return@applyAmounts }
+                                    amounts[id]=parsed
+                                }
+                            }
+                            extra=extra.copy(materialAmounts=amounts.toMap()); refreshExtra(); d.dismiss()
+                        } }
+                        d.show()
+                    }.onFailure { Toast.makeText(context,"Materiali non disponibili",Toast.LENGTH_SHORT).show() }
+                }
+            }
+        }
         documents.setOnClickListener { val scope=lastScope; pick("Documenti del cantiere",extra.documentIds,{QuickTaskReferences.documents(context.applicationContext,scope)}) { extra=extra.copy(documentIds=it) } }
         photos.setOnClickListener { val scope=lastScope; pick("Foto del cantiere",extra.photoIds,{QuickTaskReferences.photos(context.applicationContext,scope)}) { extra=extra.copy(photoIds=it) } }
         timeButton.setOnClickListener {
@@ -199,7 +243,7 @@ class OperationsQuickTaskDialog(
         }
         details.addView(owner); details.addView(peopleButton); details.addView(label("Priorità"));details.addView(priority)
         details.addView(timeButton);details.addView(timeDuration);details.addView(reminder)
-        details.addView(materials);details.addView(documents);details.addView(photos);details.addView(note)
+        details.addView(materials);details.addView(amountsButton);details.addView(documents);details.addView(photos);details.addView(note)
         refreshExtra()
         val toggle=context.geSecondaryButton("+ Dettagli facoltativi") {}
         toggle.setOnClickListener {
@@ -237,6 +281,9 @@ class OperationsQuickTaskDialog(
                     if(dialog.isShowing) {
                         dialog.setCancelable(true); buttons(true)
                         result.onSuccess {
+                            if(request.details.reminderLead!=null && android.os.Build.VERSION.SDK_INT>=33 && context is android.app.Activity && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                context.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),7313)
+                            }
                             if(!another) dialog.dismiss()
                             else {
                                 session=QuickTaskSubmission()

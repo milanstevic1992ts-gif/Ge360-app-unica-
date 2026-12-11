@@ -19,6 +19,12 @@ object QuickTaskReferences {
         }
         check(details.personnelIds){people(context)}
         check(details.materialIds){materials(context)}
+        if(details.materialAmounts.isNotEmpty()) MaterialInventoryStore(context).use { store ->
+            details.materialAmounts.forEach { (id,amount) ->
+                val material=store.findByGe360(id)
+                require(material!=null && material.active && material.unit==amount.unit) { "Unità materiale cambiata" }
+            }
+        }
         check(details.documentIds){documents(context,site)}
         check(details.photoIds){photos(context,site)}
     }
