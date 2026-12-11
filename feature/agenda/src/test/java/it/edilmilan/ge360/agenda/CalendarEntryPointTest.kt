@@ -32,6 +32,7 @@ class CalendarEntryPointTest {
         descendants(activity.window.decorView).filterIsInstance<TextView>()
             .first { it.text == "+ Nuova nota" }.performClick()
         val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+        shadowOf(Looper.getMainLooper()).idle()
         val views = descendants(dialog.window!!.decorView).toList()
         for (label in listOf("Titolo", "Dettagli (facoltativi)")) {
             val target = views.filterIsInstance<TextView>().single { it.text == label }.labelFor
