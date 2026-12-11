@@ -322,12 +322,14 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         if (task.createdAt <= 0) task.createdAt = now
         task.updatedAt = now
         val id = if (task.id > 0) {
-            // Legacy editors may hold an old copy. The dedicated command owns scheduling.
-            if (recordChange) findTaskByGe360(task.ge360Id)?.let { latest ->
-                task.operationsDate = latest.operationsDate
-                task.operationsOriginalDate = latest.operationsOriginalDate
+            // Legacy editors may hold an old copy. Omit the schedule columns from
+            // their SQL UPDATE instead of reading and rewriting possibly stale dates.
+            val values = taskValues(task)
+            if (recordChange) {
+                values.remove("operations_date")
+                values.remove("operations_original_date")
             }
-            writableDatabase.update(TASKS, taskValues(task), "id=?", arrayOf(task.id.toString()))
+            writableDatabase.update(TASKS, values, "id=?", arrayOf(task.id.toString()))
             task.id
         } else {
             writableDatabase.insertOrThrow(TASKS, null, taskValues(task)).also { task.id = it }
