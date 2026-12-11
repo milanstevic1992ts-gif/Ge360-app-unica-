@@ -8,11 +8,14 @@ import java.net.URLEncoder
 import java.time.Instant
 import java.util.UUID
 
-internal class CalendarMirror(private val token: String, private val state: SharedPreferences) {
-    private data class Reply(val code: Int, val json: JSONObject)
+internal class CalendarMirror(private val token: String, private val state: SharedPreferences,
+    private val transport: ((String, String, JSONObject?, String?) -> Reply)? = null
+) {
+    data class Reply(val code: Int, val json: JSONObject)
 
     private fun request(method: String, path: String, data: JSONObject? = null, etag: String? = null): Reply {
         check(state.getBoolean("enabled", false))
+        transport?.let { return it(method, path, data, etag) }
         val connection = URL("https://www.googleapis.com/calendar/v3/$path").openConnection() as HttpURLConnection
         try {
             connection.requestMethod = method
