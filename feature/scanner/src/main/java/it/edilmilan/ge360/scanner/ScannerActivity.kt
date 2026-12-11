@@ -13,6 +13,8 @@ import it.edilmilan.ge360.core.common.ui.geActionBar
 import it.edilmilan.ge360.core.common.ui.geSearchChoice
 import it.edilmilan.ge360.core.common.ui.geSignatureText
 import it.edilmilan.ge360.core.common.ui.GeType
+import it.edilmilan.ge360.core.common.ui.GeReadLoader
+import it.edilmilan.ge360.core.common.ui.geAdvancedSection
 import it.edilmilan.ge360.core.common.ui.applyGe360Card
 import android.net.Uri
 import android.os.Bundle
@@ -68,6 +70,14 @@ class ScannerActivity : AppCompatActivity() {
     private lateinit var searchInput: EditText
     private lateinit var statusLabel: TextView
     private lateinit var processing: ProgressBar
+    private lateinit var archiveStatus: TextView
+    private lateinit var filterButton: MaterialButton
+    private lateinit var moreButton: MaterialButton
+    private val archiveLoader = GeReadLoader<SmartArchivePolicy.Snapshot>()
+    private val filterLoader = GeReadLoader<SmartArchivePolicy.Results>()
+    private var archiveSnapshot: SmartArchivePolicy.Snapshot? = null
+    private var archiveFilter = SmartArchivePolicy.Filter()
+    private var archiveLimit = SmartArchivePolicy.PAGE_SIZE
     private var contextJobsite: JobsiteRecord? = null
 
     private lateinit var drafts: ScanDraftStore
@@ -121,6 +131,10 @@ class ScannerActivity : AppCompatActivity() {
         drafts = ScanDraftStore(this)
         selectedType = (savedInstanceState?.getString("scan_type")
             ?: intent.getStringExtra(EXTRA_PREFILL_TYPE).orEmpty()).takeIf { it in typesForCapture }.orEmpty()
+        archiveFilter = SmartArchivePolicy.Filter(
+            type=savedInstanceState?.getString("archive_type"), site=savedInstanceState?.getString("archive_site"),
+            supplier=savedInstanceState?.getString("archive_supplier"), month=savedInstanceState?.getString("archive_month"),
+            fir=savedInstanceState?.getString("archive_fir"), issuesOnly=savedInstanceState?.getBoolean("archive_issues") == true)
         contextJobsite = resolveRequestedJobsite()
         if (contextJobsite == null && JobsiteContextPolicy.hasRequest(
                 intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty(),
@@ -130,6 +144,7 @@ class ScannerActivity : AppCompatActivity() {
             return
         }
         setContentView(buildScreen())
+        searchInput.setText(savedInstanceState?.getString("archive_query").orEmpty())
         loadDocuments()
 
         // Arrivo diretto da "Oggi": parte subito la scansione, perche' il gesto
@@ -146,11 +161,26 @@ class ScannerActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("scan_type", selectedType)
+        outState.putString("archive_type",archiveFilter.type)
+        outState.putString("archive_site",archiveFilter.site)
+        outState.putString("archive_supplier",archiveFilter.supplier)
+        outState.putString("archive_month",archiveFilter.month)
+        outState.putString("archive_fir",archiveFilter.fir)
+        outState.putBoolean("archive_issues",archiveFilter.issuesOnly)
+        if (::searchInput.isInitialized) outState.putString("archive_query",searchInput.text.toString())
         super.onSaveInstanceState(outState)
+    }
+
+    override fun onStop() {
+        archiveLoader.cancel()
+        filterLoader.cancel()
+        super.onStop()
     }
 
     override fun onDestroy() {
         closed = true
+        archiveLoader.cancel()
+        filterLoader.cancel()
         acquisitionExecutor.shutdown()
         store.close()
         jobsiteStore.close()
@@ -189,17 +219,19 @@ class ScannerActivity : AppCompatActivity() {
                 }
             }
         }
-        root.addView(typeButton)
+        val acquisitionOptions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        acquisitionOptions.addView(typeButton)
         draftButton = geSecondaryButton("Bozze da verificare") { showDrafts() }
-        root.addView(geActionBar(draftButton, geSecondaryButton("FIR / Ruderi") {
+        acquisitionOptions.addView(geActionBar(draftButton, geSecondaryButton("FIR / Ruderi") {
             if (!acquisitionBusy && !reviewOpen) openFirModule()
         }))
 
-        root.addView(geSecondaryButton("Fornitori e storico acquisti") {
+        acquisitionOptions.addView(geSecondaryButton("Fornitori e storico acquisti") {
             if (!acquisitionBusy && !reviewOpen) startActivity(Intent(this,SupplierDirectoryActivity::class.java).apply {
                 contextJobsite?.let { putExtra(Ge360Contracts.EXTRA_JOBSITE_ID,it.ge360Id) }
             })
         })
+        geAdvancedSection(root,acquisitionOptions,false,"Tipo scansione, bozze e fornitori")
         processing = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate = true
             visibility = View.GONE
@@ -218,21 +250,33 @@ class ScannerActivity : AppCompatActivity() {
             isSingleLine = true
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = loadDocuments()
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    archiveLimit=SmartArchivePolicy.PAGE_SIZE
+                    applyArchiveFilter(180)
+                }
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
         root.addView(searchInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
+        filterButton=geSecondaryButton("Filtri archivio") { showArchiveFilters() }
+        root.addView(geActionBar(filterButton,geSecondaryButton("Fascicoli") { showArchiveFolders() }))
+        archiveStatus=geSignatureText("Caricamento archivio…",GeType.BODY_SM)
+        root.addView(archiveStatus)
+        moreButton=geSecondaryButton("Mostra altri documenti") {
+            archiveLimit += SmartArchivePolicy.PAGE_SIZE
+            applyArchiveFilter(0)
+        }.apply { visibility=View.GONE }
         adapter = DocumentAdapter()
         listView = ListView(this).apply {
             dividerHeight = 0
             adapter = this@ScannerActivity.adapter
             setOnItemClickListener { _, _, position, _ ->
-                if (!acquisitionBusy && !reviewOpen) this@ScannerActivity.adapter.items.getOrNull(position)?.let(::showDocumentDetail)
+                if (!acquisitionBusy && !reviewOpen) this@ScannerActivity.adapter.items.getOrNull(position)?.entry?.doc?.let(::showDocumentDetail)
             }
         }
         root.addView(listView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(moreButton)
 
         return root
     }
@@ -381,6 +425,8 @@ class ScannerActivity : AppCompatActivity() {
         }
         if (reviewOpen) return
         reviewOpen = true
+        archiveLoader.cancel()
+        filterLoader.cancel()
         val record = source.copy()
         val reviewClassification = classification ?: source.ocrText.takeIf { it.isNotBlank() }
             ?.let(DocumentClassificationEngine::classify)
@@ -751,6 +797,12 @@ class ScannerActivity : AppCompatActivity() {
         if (record.type == "FIR") body.addView(gePrimaryButton("Verifica dati e pesi FIR") { openFirReview(record) })
         if (record.type == "DDT") body.addView(gePrimaryButton("Verifica materiali DDT") { openDdtReview(record) })
         if (record.type == "FATTURA") body.addView(gePrimaryButton("Importi e pagamenti fattura") { openInvoiceReview(record) })
+        if (SmartArchivePolicy.fir(record).isNotBlank()) {
+            body.addView(geSecondaryButton("Fascicolo FIR: tutti i PDF") {
+                selectFolder(SmartArchivePolicy.Filter(type="FIR",fir=SmartArchivePolicy.folder(record)))
+                Toast.makeText(this,"Chiudi la scheda per vedere il fascicolo",Toast.LENGTH_SHORT).show()
+            })
+        }
         if (record.type in setOf("FATTURA","DDT") || record.ddtReconciliation.isNotBlank())
             body.addView(geSecondaryButton("Collegamenti fattura / DDT") {
                 startActivity(Intent(this,DocumentReconciliationActivity::class.java)
@@ -890,26 +942,160 @@ class ScannerActivity : AppCompatActivity() {
 
     private fun loadDocuments() {
         if (!::adapter.isInitialized || acquisitionBusy || reviewOpen || closed) return
-        val query = if (::searchInput.isInitialized) searchInput.text.toString() else ""
-        val rows = contextJobsite?.let { store.forJobsite(it.ge360Id, query) } ?: store.list(query)
-        val pending = drafts.list(contextJobsite?.ge360Id.orEmpty()).count { store.getByGe360Id(it.id) == null }
-        draftButton.text = "Bozze da verificare ($pending)"
-        adapter.items = rows
+        archiveSnapshot=null
+        filterLoader.cancel()
+        adapter.items=emptyList()
         adapter.notifyDataSetChanged()
-        val expenses = rows.count { it.expenseGe360Id.isNotBlank() && financeStore.getByGe360Id(it.expenseGe360Id) != null }
-        val stale = rows.count { it.expenseGe360Id.isNotBlank() && financeStore.getByGe360Id(it.expenseGe360Id) == null }
-        val fir = rows.count { it.type == "FIR" }
-        statusLabel.text = "${rows.size} documenti · $fir FIR · $expenses in Spese${if (stale > 0) " · ⚠ $stale collegamenti mancanti" else ""}${contextJobsite?.let { " · ${it.code}" } ?: ""}"
+        moreButton.visibility=View.GONE
+        archiveStatus.text="Caricamento archivio…"
+        val app=applicationContext
+        val scope=contextJobsite?.ge360Id.orEmpty()
+        archiveLoader.submit(work={
+            val all=DocumentStore(app).use { it.list() }
+            val paymentRows=runCatching { FinanceStore(app).use { it.all() } }.getOrNull()
+            val ids=all.map { it.ge360Id }.toSet()
+            val pending=ScanDraftStore(app).list(scope).count { it.id !in ids }
+            SmartArchivePolicy.build(all,paymentRows,scope,pending) { it.pdfPath.isNotBlank() && File(it.pdfPath).isFile }
+        }) { result ->
+            if (!closed && !acquisitionBusy && !reviewOpen && !isFinishing && !isDestroyed) {
+                result.onSuccess {
+                    archiveSnapshot=it
+                    draftButton.text="Bozze da verificare ("+it.drafts+")"
+                    applyArchiveFilter(0)
+                }.onFailure {
+                    archiveStatus.text="Archivio non disponibile. Riapri o aggiorna dai filtri."
+                }
+            }
+        }
+    }
+
+    private fun applyArchiveFilter(delay: Long) {
+        if (!::adapter.isInitialized || acquisitionBusy || reviewOpen || closed) return
+        val snapshot=archiveSnapshot ?: return
+        val query=searchInput.text.toString()
+        val filter=archiveFilter
+        val limit=archiveLimit
+        filterButton.text="Filtri ("+filter.count()+")"
+        // Do not display rows from a previous query while new results are loading.
+        if (delay>0 || limit==SmartArchivePolicy.PAGE_SIZE) {
+            adapter.items=emptyList(); adapter.notifyDataSetChanged()
+        }
+        moreButton.visibility=View.GONE
+        archiveStatus.text="Ricerca…"
+        filterLoader.submit(delayMs=delay,work={ SmartArchivePolicy.filter(snapshot,query,filter,limit) }) { result ->
+            if (!closed && !acquisitionBusy && !reviewOpen && !isFinishing && !isDestroyed) result.onSuccess { found ->
+                adapter.items=found.hits
+                adapter.notifyDataSetChanged()
+                archiveStatus.text=found.total.toString()+" documenti · "+found.issues+" con segnalazioni · "+
+                    "mostrati "+found.hits.size + (if (!snapshot.financeAvailable) " · Spese non verificabili" else "") +
+                    (if (snapshot.drafts>0) " · "+snapshot.drafts+" bozze" else "")
+                moreButton.visibility=if(found.hits.size<found.total) View.VISIBLE else View.GONE
+            }.onFailure {
+                adapter.items=emptyList(); adapter.notifyDataSetChanged()
+                archiveStatus.text="Ricerca non riuscita. Riprova dai filtri."
+            }
+        }
+    }
+
+    private fun changeArchiveFilter(next: SmartArchivePolicy.Filter) {
+        archiveFilter=next; archiveLimit=SmartArchivePolicy.PAGE_SIZE
+        filterButton.text="Filtri ("+next.count()+")"
+        applyArchiveFilter(0)
+    }
+
+    private fun showArchiveFilters() {
+        if(acquisitionBusy || reviewOpen) return
+        val rows=archiveSnapshot?.entries?.map { it.doc }.orEmpty()
+        val actions=listOf("Tipologia: "+(archiveFilter.type ?: "Tutte"),
+            "Fornitore / soggetto", "Cantiere", "Mese documento",
+            if(archiveFilter.issuesOnly) "Mostra anche documenti senza segnalazioni" else "Solo documenti con segnalazioni",
+            "Azzera filtri", "Aggiorna archivio", "Solo FIR: rimuovi fascicolo")
+        geSearchChoice("Filtri archivio",actions) { index ->
+            when(index){
+                0 -> {
+                    val types=(listOf("FIR","DDT","FATTURA","SCONTRINO","RICEVUTA","ALTRO")+rows.map{it.type}).distinct()
+                    geSearchChoice("Tipologia",listOf("Tutte")+types) { n -> changeArchiveFilter(archiveFilter.copy(type=types.getOrNull(n-1))) }
+                }
+                1 -> chooseSupplier(rows)
+                2 -> chooseSite(rows)
+                3 -> {
+                    val months=rows.map(SmartArchivePolicy::month).distinct().sortedDescending()
+                    geSearchChoice("Mese documento",listOf("Tutti")+months.map{it.ifBlank{"Data assente / non valida"}}) { n ->
+                        changeArchiveFilter(archiveFilter.copy(month=months.getOrNull(n-1)))
+                    }
+                }
+                4 -> changeArchiveFilter(archiveFilter.copy(issuesOnly=!archiveFilter.issuesOnly))
+                5 -> changeArchiveFilter(SmartArchivePolicy.Filter())
+                6 -> loadDocuments()
+                7 -> changeArchiveFilter(archiveFilter.copy(fir=null))
+            }
+        }
+    }
+    private fun selectFolder(filter: SmartArchivePolicy.Filter) {
+        archiveFilter=filter
+        searchInput.setText("")
+        changeArchiveFilter(filter)
+    }
+    private fun chooseSupplier(rows: List<ScannerDocument>, folder: Boolean = false) {
+        val groups=rows.groupBy(SmartArchivePolicy::supplier).entries.sortedBy { it.value.first().supplier }
+        geSearchChoice("Fornitore / soggetto",listOf("Tutti")+groups.map{ g ->
+            g.value.first().supplier.ifBlank{"Non indicato"}+" · "+
+                (if(g.key.startsWith("vat:")) "P.IVA "+g.key.removePrefix("vat:") else "nome")+
+                " · "+g.value.size+" documenti"
+        }) { n ->
+            val key=groups.getOrNull(n-1)?.key
+            if(folder) selectFolder(SmartArchivePolicy.Filter(supplier=key))
+            else changeArchiveFilter(archiveFilter.copy(supplier=key))
+        }
+    }
+    private fun chooseSite(rows: List<ScannerDocument>, folder: Boolean = false) {
+        if(contextJobsite!=null){ Toast.makeText(this,"Vista del cantiere corrente",Toast.LENGTH_SHORT).show(); return }
+        val groups=rows.groupBy{it.jobsiteId}.entries.sortedBy{it.value.first().jobsiteTitle}
+        geSearchChoice("Cantiere",listOf("Tutti")+groups.map{g ->
+            listOf(g.value.first().jobsiteCode,g.value.first().jobsiteTitle).filter{it.isNotBlank()}.joinToString(" · ")
+                .ifBlank{if(g.key.isBlank()) "Senza cantiere" else g.key}+" · "+g.value.size+" documenti"
+        }) { n ->
+            val key=groups.getOrNull(n-1)?.key
+            if(folder) selectFolder(SmartArchivePolicy.Filter(site=key))
+            else changeArchiveFilter(archiveFilter.copy(site=key))
+        }
+    }
+    private fun showArchiveFolders() {
+        if(acquisitionBusy || reviewOpen) return
+        val rows=archiveSnapshot?.entries?.map{it.doc} ?: run {
+            Toast.makeText(this,"Archivio in caricamento o non disponibile",Toast.LENGTH_SHORT).show()
+            return
+        }
+        geSearchChoice("Fascicoli virtuali",listOf("Per cantiere","Per fornitore / soggetto","Per numero FIR")) { index ->
+            // Change the view only when the user explicitly selects a folder.
+            when(index){
+                0 -> if(contextJobsite!=null) selectFolder(SmartArchivePolicy.Filter()) else chooseSite(rows,true)
+                1 -> chooseSupplier(rows,true)
+                2 -> {
+                    val groups=rows.filter{SmartArchivePolicy.fir(it).isNotBlank()}.groupBy(SmartArchivePolicy::folder).entries
+                    if(groups.isEmpty()) Toast.makeText(this,"Nessun fascicolo FIR",Toast.LENGTH_SHORT).show()
+                    else geSearchChoice("Fascicoli FIR",listOf("Tutti")+groups.map{g ->
+                        g.value.first().documentNumber+" · "+g.value.first().jobsiteTitle.ifBlank{"Senza cantiere"}+
+                            " · "+g.value.size+" PDF"
+                    }) { n -> selectFolder(SmartArchivePolicy.Filter(type="FIR",fir=groups.getOrNull(n-1)?.key)) }
+                }
+            }
+        }
     }
 
     private fun setProcessing(active: Boolean, message: String) {
         acquisitionBusy = active
+        if (active) {
+            archiveLoader.cancel(); filterLoader.cancel()
+            if (::archiveStatus.isInitialized) archiveStatus.text="Archivio temporaneamente sospeso durante l'acquisizione"
+        }
         processing.isIndeterminate = true
         processing.visibility = if (active) View.VISIBLE else View.GONE
         scanButton.isEnabled = !active
         importButton.isEnabled = !active
         draftButton.isEnabled = !active
         statusLabel.text = message
+        if (!active && ::adapter.isInitialized && !closed) loadDocuments()
     }
 
     private fun exportMetadata() {
@@ -931,12 +1117,13 @@ class ScannerActivity : AppCompatActivity() {
     }
 
     private inner class DocumentAdapter : BaseAdapter() {
-        var items: List<ScannerDocument> = emptyList()
+        var items: List<SmartArchivePolicy.Hit> = emptyList()
         override fun getCount() = items.size
         override fun getItem(position: Int) = items[position]
-        override fun getItemId(position: Int) = items[position].id
+        override fun getItemId(position: Int) = items[position].entry.doc.id
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
-            val d = items[position]
+            val hit=items[position]
+            val d = hit.entry.doc
             val card = MaterialCardView(this@ScannerActivity).apply {
                 applyGe360Card()
             }
@@ -954,17 +1141,19 @@ class ScannerActivity : AppCompatActivity() {
                 })
                 addView(TextView(this@ScannerActivity).apply {
                     val total = d.totalAmount?.let(::euro) ?: if (d.type == "FIR") "smaltimento rifiuti" else "totale da verificare"
-                    val linked = d.expenseGe360Id.isNotBlank() && financeStore.getByGe360Id(d.expenseGe360Id) != null
-                    val expense = if (linked) " · ✓ Spese" else if (d.expenseGe360Id.isNotBlank()) " · ⚠ Spesa mancante" else ""
+                    val expense = hit.entry.expense.takeIf { it.isNotBlank() }?.let { " · "+it }.orEmpty()
                     val jobsite = if (d.jobsiteCode.isBlank()) "" else " · ${d.jobsiteCode}"
                     text = if (ToolWarrantyArchive.isWarrantyReceipt(d)) {
                         "Garanzia · ${d.toolType.ifBlank { "tipo da indicare" }} · ${d.documentDate.ifBlank { "senza data" }} · $total"
                     } else {
-                        "${d.type} · ${d.documentDate.ifBlank { "senza data" }} · $total$jobsite$expense"
+                        listOf(d.type,d.documentNumber,d.documentDate.ifBlank { "senza data" },total).filter{it.isNotBlank()}.joinToString(" · ")+jobsite+expense
                     }
                     textSize = 12f
                     setPadding(0, dp(4), 0, 0)
                 })
+                if(hit.entry.relation.isNotBlank()) addView(geSignatureText(hit.entry.relation,GeType.BODY_SM))
+                if(hit.entry.issues.isNotEmpty()) addView(geSignatureText("Da verificare: "+hit.entry.issues.joinToString(" · "),GeType.BODY_SM))
+                if(hit.snippet.isNotBlank()) addView(geSignatureText("OCR: "+hit.snippet,GeType.BODY_SM))
             })
             return LinearLayout(this@ScannerActivity).apply {
                 orientation = LinearLayout.VERTICAL
