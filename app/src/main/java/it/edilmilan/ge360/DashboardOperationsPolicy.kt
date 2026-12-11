@@ -17,7 +17,7 @@ internal object DashboardOperationsPolicy {
             put(BoardFilter.TODAY,byDay[OperationsPlanningState.TODAY].orEmpty())
             put(BoardFilter.OVERDUE,byDay[OperationsPlanningState.OVERDUE].orEmpty())
             put(BoardFilter.UNDATED,byDay[OperationsPlanningState.UNPLANNED].orEmpty())
-            put(BoardFilter.ATTENTION,visible.filter(::attention))
+            put(BoardFilter.ATTENTION,visible.filter(DashboardOperationsPolicy::attention))
             put(BoardFilter.FUTURE,board.futureRows)
             put(BoardFilter.DONE,board.completedToday)
         }
@@ -41,7 +41,8 @@ internal object DashboardOperationsPolicy {
         require(size>0)
         val pages=if(items.isEmpty()) 1 else (items.size-1)/size+1
         val index=requested.coerceIn(0,pages-1)
-        return Page(items.drop(index*size).take(size),index,pages)
+        val from=index*size
+        return Page(items.subList(from,from+minOf(size,items.size-from)).toList(),index,pages)
     }
     fun canPostponeTomorrow(row:OperationsBoardRow,day:java.time.LocalDate)=canPostpone(row) &&
         (row.task.plannedDate==null || row.task.plannedDate<=day)

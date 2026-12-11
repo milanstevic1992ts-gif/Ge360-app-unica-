@@ -29,7 +29,16 @@ class QuickTaskSubmissionTest {
     @Test fun invalidDurationAndOwnerRejected() {
         assertTrue(runCatching { QuickTaskSubmission().freeze("site","Work",null,3,OperationsCategory.WORK,"","") }.isFailure)
         assertTrue(runCatching { QuickTaskSubmission().freeze("site","Work",date,367,OperationsCategory.WORK,"","") }.isFailure)
-        val r=QuickTaskSubmission().freeze("site","Work",date,1,OperationsCategory.WORK,"","a".repeat(121))
-        assertTrue(runCatching { QuickCapturePolicy.candidate(r,"site","Bagno") }.isFailure)
+        val session=QuickTaskSubmission()
+        assertTrue(runCatching { session.freeze("site","Work",date,1,OperationsCategory.WORK,"","a".repeat(121)) }.isFailure)
+        val corrected=session.freeze("site","Work",date,1,OperationsCategory.WORK,"","Milan")
+        assertEquals("Milan",QuickCapturePolicy.candidate(corrected,"site","Bagno").owner)
+    }
+    @Test fun invalidTitleDoesNotFreezeRequest() {
+        val session=QuickTaskSubmission()
+        assertTrue(runCatching { session.freeze("site","a".repeat(181),date,1,OperationsCategory.WORK,"","") }.isFailure)
+        val valid=session.freeze("site","Rasare",date,1,OperationsCategory.WORK,"","")
+        assertEquals("Rasare",valid.title)
+        assertSame(valid,session.freeze("other","Changed",date,1,OperationsCategory.GENERAL,"",""))
     }
 }
