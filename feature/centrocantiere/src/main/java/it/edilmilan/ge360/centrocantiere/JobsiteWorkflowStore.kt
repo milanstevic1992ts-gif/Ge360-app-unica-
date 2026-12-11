@@ -322,6 +322,25 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         return id
     }
 
+    /** Task, original date event and history are committed together.
+     * The caller resolves the real jobsite immediately before invoking this method. */
+    fun saveQuickCapture(request: QuickCaptureRequest, verifiedSiteUuid: String, workType: String): OperationsWorkflowItem =
+        writableDatabase.atomicWrite {
+            val candidate = QuickCapturePolicy.candidate(request, verifiedSiteUuid, workType)
+            val previous = findTaskByGe360(candidate.ge360Id)
+            if (previous != null) {
+                require(QuickCapturePolicy.sameRequest(previous, candidate)) { "Richiesta già utilizzata con altri dati" }
+                OperationsWorkflowPolicy.project(previous)
+            } else {
+                candidate.sortOrder = maxOrder(candidate.jobsiteId).coerceIn(0, Int.MAX_VALUE - 10) + 10
+                saveTask(candidate)
+                recordEvent(candidate.jobsiteId, "OPERATIONS_CAPTURE", candidate.title,
+                    "Data iniziale: " + (request.date?.toString() ?: "senza data") +
+                        " · Categoria: " + request.category.label, candidate.ge360Id)
+                OperationsWorkflowPolicy.project(candidate)
+            }
+        }
+
     /** Same request ID is a no-op, never an update of an existing task.
      * The task and its history event share one transaction. */
     fun saveConfirmedJarvisReminder(task: WorkflowTask): Long = writableDatabase.atomicWrite {

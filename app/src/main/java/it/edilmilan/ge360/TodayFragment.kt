@@ -46,6 +46,7 @@ import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
 import it.edilmilan.ge360.centrocantiere.OperationsExecutionState
 import it.edilmilan.ge360.centrocantiere.OperationsPlanningState
 import it.edilmilan.ge360.centrocantiere.OperationsWorkflowItem
+import it.edilmilan.ge360.centrocantiere.QuickCapturePolicy
 import it.edilmilan.ge360.core.common.ui.gePrimaryButton
 import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.core.common.ui.geSignatureText
@@ -91,6 +92,7 @@ class TodayFragment : Fragment() {
     private lateinit var operationsBody: LinearLayout
     private var operationsRead: OperationsBoardRead? = null
     private var operationsBusy = false
+    private var quickCaptureDialog: androidx.appcompat.app.AlertDialog? = null
     private var completedExpanded = false
     private val expandedOperationsSites = mutableSetOf<String>()
     private var lastCompleted: OperationsWorkflowItem? = null
@@ -186,6 +188,8 @@ class TodayFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        quickCaptureDialog?.dismiss()
+        quickCaptureDialog = null
         loader.cancel()
         super.onDestroyView()
     }
@@ -319,6 +323,9 @@ class TodayFragment : Fragment() {
             return
         }
         val board = read.snapshot
+        operationsBody.addView(context.gePrimaryButton("+ Nuova attività") {
+            openQuickCapture(read)
+        }.apply { isEnabled = !operationsBusy })
         if (board.warnings.isNotEmpty()) operationsBody.addView(context.geSignatureText(
             "Dati parziali · " + board.warnings.joinToString(" · "), GeType.BODY_SM).apply {
             setTextColor(Ge360Brand.Warning)
@@ -335,6 +342,8 @@ class TodayFragment : Fragment() {
         board.groups.forEach { group ->
             operationsBody.addView(card(context) {
                 addView(context.geSignatureText(group.site.label + " · " + group.rows.size, GeType.H3, true))
+                addView(context.geSecondaryButton("+ Attività") { openQuickCapture(read, group.site.id) }
+                    .apply { isEnabled = !operationsBusy })
                 val expanded = group.site.id in expandedOperationsSites
                 val shown = if (expanded) group.rows else group.rows.take(6)
                 shown.forEach { addView(operationsRow(it, false)) }
@@ -412,13 +421,51 @@ class TodayFragment : Fragment() {
                 addView(context.geSignatureText(task.title, GeType.H3, true))
                 addView(context.geSignatureText(listOfNotNull(
                     if (done) row.site.label else timing,
-                    status, task.ownerLabel.takeIf { it.isNotBlank() }
+                    status, task.categoryLabel, task.ownerLabel.takeIf { it.isNotBlank() }
                 ).joinToString(" · "), GeType.BODY_SM).apply {
                     if (task.state == OperationsExecutionState.BLOCKED ||
                         (!done && task.planning(day) == OperationsPlanningState.OVERDUE)) setTextColor(Ge360Brand.Danger)
                 })
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
+    }
+
+    private fun openQuickCapture(read: OperationsBoardRead, scope: String? = null) {
+        if (operationsBusy || quickCaptureDialog?.isShowing == true) return
+        val host = activity ?: return
+        val app = host.applicationContext
+        val prefs = app.getSharedPreferences("ge360-operations-capture", Context.MODE_PRIVATE)
+        val preferred = scope ?: prefs.getString("last-site", null)
+        quickCaptureDialog = QuickCaptureDialog(requireContext(), read, preferred) { request, finished ->
+            if (operationsBusy) {
+                finished(Result.failure(IllegalStateException("Operazione in corso")))
+            } else {
+                operationsBusy = true
+                // Re-read the canonical site at write time; never fall back to general.
+                host.geLoad(work = {
+                    val workType = if (request.siteUuid == QuickCapturePolicy.GENERAL_SCOPE) "Generale"
+                    else JobsiteStore(app).use { jobs ->
+                        val job = jobs.getByGe360Id(request.siteUuid) ?: error("Cantiere non presente")
+                        require(job.status != JobsiteStore.STATUS_ARCHIVED) { "Cantiere archiviato" }
+                        job.workType
+                    }
+                    JobsiteWorkflowStore(app).use {
+                        it.saveQuickCapture(request, request.siteUuid, workType)
+                    }
+                    Unit
+                }) { result ->
+                    operationsBusy = false
+                    result.onSuccess {
+                        prefs.edit().putString("last-site", request.siteUuid).apply()
+                    }
+                    finished(result)
+                    if (isAdded && view != null && isResumed) {
+                        if (result.isSuccess) Toast.makeText(requireContext(), "Attività salvata", Toast.LENGTH_SHORT).show()
+                        loadDay()
+                    }
+                }
+            }
+        }.show()
     }
 
     private fun changeOperations(expected: OperationsWorkflowItem, done: Boolean) {
