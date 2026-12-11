@@ -34,6 +34,7 @@ import it.edilmilan.ge360.core.common.ui.geResponsiveTiles
 import it.edilmilan.ge360.core.common.ui.geCompactHeader
 import it.edilmilan.ge360.core.common.ui.GeRadius
 import it.edilmilan.ge360.core.common.ui.GeSpace
+import it.edilmilan.ge360.core.common.ui.geLabeledField
 import it.edilmilan.ge360.core.common.ui.GeTouch
 import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.applyGe360Card
@@ -347,9 +348,10 @@ class TodayFragment : Fragment() {
             setSelection(options.indexOfFirst { it.first==value }.coerceAtLeast(0))
         }
         val site=choice(sites,boardSite);val person=choice(people,boardPerson)
-        form.addView(context.geSignatureText("Cantiere",GeType.BODY_SM));form.addView(site)
-        form.addView(context.geSignatureText("Dipendente",GeType.BODY_SM));form.addView(person)
-        MaterialAlertDialogBuilder(context).setTitle("Filtra lavorazioni").setView(form)
+        form.geLabeledField("Cantiere", site)
+        form.geLabeledField("Dipendente", person)
+        MaterialAlertDialogBuilder(context).setTitle("Filtra lavorazioni")
+            .setView(ScrollView(context).apply { addView(form) })
             .setNegativeButton("Annulla",null).setNeutralButton("Azzera"){_,_->boardSite=null;boardPerson=null;selectBoard(boardFilter)}
             .setPositiveButton("Applica"){_,_->
                 boardSite=sites[site.selectedItemPosition].first;boardPerson=people[person.selectedItemPosition].first;selectBoard(boardFilter)

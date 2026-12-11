@@ -43,6 +43,7 @@ on:
       - 'feature/step-74-smart-scheduling'
       - 'feature/step-75-dashboard-operations'
       - 'feature/step-76-google-calendar'
+      - 'feature/step-77-ux-consistency'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'

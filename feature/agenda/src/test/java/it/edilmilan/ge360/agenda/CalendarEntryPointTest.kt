@@ -24,6 +24,29 @@ class CalendarEntryPointTest {
         if (view is ViewGroup) for (index in 0 until view.childCount) yieldAll(descendants(view.getChildAt(index)))
     }
 
+    @Test fun newNoteExposesPersistentLabelsAndValidation() {
+        val controller = Robolectric.buildActivity(AgendaActivity::class.java)
+        val activity = controller.get()
+        activity.setTheme(com.google.android.material.R.style.Theme_MaterialComponents_DayNight_NoActionBar)
+        controller.create().start()
+        descendants(activity.window.decorView).filterIsInstance<TextView>()
+            .first { it.text == "+ Nuova nota" }.performClick()
+        val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+        val views = descendants(dialog.window!!.decorView).toList()
+        for (label in listOf("Titolo", "Dettagli (facoltativi)")) {
+            val target = views.filterIsInstance<TextView>().single { it.text == label }.labelFor
+            val field = views.filterIsInstance<android.widget.EditText>().single { it.id == target }
+            assertTrue(field.minimumHeight >= 48 * activity.resources.displayMetrics.density - 1)
+            if (label == "Titolo") {
+                dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+                assertEquals("Inserisci un testo", field.error.toString())
+                assertTrue(dialog.isShowing)
+            }
+        }
+        dialog.dismiss()
+        controller.stop().destroy()
+    }
+
     @Test fun agendaShowsOptInAndDisconnectKeepsLocalAppointment() {
         val controller = Robolectric.buildActivity(AgendaActivity::class.java)
         val activity = controller.get()

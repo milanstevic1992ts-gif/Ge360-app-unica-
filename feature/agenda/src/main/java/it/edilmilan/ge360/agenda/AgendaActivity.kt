@@ -42,6 +42,8 @@ import it.edilmilan.ge360.core.common.ui.gePrimaryButton
 import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.core.common.ui.geSearchInput
 import it.edilmilan.ge360.core.common.ui.geSignatureText
+import it.edilmilan.ge360.core.common.ui.geLabeledField
+import it.edilmilan.ge360.core.common.ui.GeSpace
 import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.applyGe360Card
 import it.edilmilan.ge360.core.common.ui.geActionBar
@@ -261,7 +263,7 @@ class AgendaActivity : AppCompatActivity() {
         }
         list.addView(TextView(this).apply {
             text = header + " · " + filtered.size
-            textSize = 11f
+            textSize = GeType.EYEBROW
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Ge360Brand.PrimaryDark)
             setPadding(0, dp(10), 0, dp(8))
@@ -270,7 +272,7 @@ class AgendaActivity : AppCompatActivity() {
             text = if (filter == "Oggi") "Nessun impegno da ricordare oggi."
                 else if (filter == "Note") "Nessuna nota. Tocca + Nuova nota per iniziare."
                 else "Nessun elemento per questa selezione."
-            textSize = 14f
+            textSize = GeType.BODY
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(dp(13), dp(18), dp(13), dp(18))
         })
@@ -285,12 +287,12 @@ class AgendaActivity : AppCompatActivity() {
     private fun renderSources(query: String, now: Long) {
         if (sourceLoading) list.addView(TextView(this).apply {
             text = "Aggiornamento scadenze da Clienti e Cantieri…"
-            textSize = 12f
+            textSize = GeType.BODY_SM
         })
         sourceSnapshot.warnings.forEach { warning ->
             list.addView(TextView(this).apply {
                 text = warning + " · i dati locali non sono stati modificati"
-                textSize = 12f
+                textSize = GeType.BODY_SM
                 setTextColor(Ge360Brand.PrimaryDark)
             })
         }
@@ -312,7 +314,7 @@ class AgendaActivity : AppCompatActivity() {
         if (sources.isEmpty()) return
         list.addView(TextView(this).apply {
             text = "SCADENZE GIÀ REGISTRATE · " + sources.size
-            textSize = 11f
+            textSize = GeType.EYEBROW
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Ge360Brand.PrimaryDark)
             setPadding(0, dp(16), 0, dp(7))
@@ -335,7 +337,7 @@ class AgendaActivity : AppCompatActivity() {
                     addView(TextView(this@AgendaActivity).apply {
                         text = (if (source.dateAt > 0L) SimpleDateFormat("dd/MM/yyyy", Locale.ITALY).format(Date(source.dateAt)) else "Senza data") +
                             " · " + source.subtitle + "\nApri scheda originale ›"
-                        textSize = 12f
+                        textSize = GeType.BODY_SM
                         setTextColor(Ge360Brand.TextSecondary)
                     })
                 })
@@ -399,7 +401,7 @@ class AgendaActivity : AppCompatActivity() {
         if (entry.jobsiteGe360Id.isNotEmpty()) meta.add("Cantiere collegato")
         inner.addView(TextView(this@AgendaActivity).apply {
             text = meta.joinToString("  ·  ")
-            textSize = 11f
+            textSize = GeType.EYEBROW
             setTextColor(Ge360Brand.PrimaryDark)
         })
         inner.addView(geSecondaryButton("⋯ Opzioni") { actions(entry) })
@@ -446,7 +448,7 @@ class AgendaActivity : AppCompatActivity() {
         var leadMinutes = entry.reminderLeadMinutes
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(17), dp(8), dp(17), dp(10))
+            setPadding(dp(GeSpace.LG), dp(GeSpace.SM), dp(GeSpace.LG), dp(GeSpace.MD))
         }
         val title = EditText(this).apply {
             applyGe360Input()
@@ -454,18 +456,17 @@ class AgendaActivity : AppCompatActivity() {
             isSingleLine = true
             setText(entry.title)
         }
-        form.addView(title)
+        form.geLabeledField("Titolo", title)
         val advanced = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val body = EditText(this).apply {
             applyGe360Input()
-            hint = "Dettagli (facoltativi)"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             minLines = 2
             maxLines = 6
             gravity = Gravity.TOP
             setText(entry.body)
         }
-        form.addView(body)
+        form.geLabeledField("Dettagli (facoltativi)", body)
         val dateButton = MaterialButton(this).apply {
             text = if (dueAt == 0L) "＋ Imposta data e ora" else formatter.format(Date(dueAt))
             isAllCaps = false
