@@ -57,6 +57,7 @@ import java.util.Locale
  * Nessuna notifica o integrazione calendario esterno e' ancora attivata.
  */
 class AgendaActivity : AppCompatActivity() {
+    private val calendarLink = CalendarLink(this)
     private val store by lazy { AgendaStore(applicationContext) }
     private lateinit var list: LinearLayout
     private lateinit var search: EditText
@@ -172,6 +173,7 @@ class AgendaActivity : AppCompatActivity() {
             })
         }
         root.addView(search)
+        root.addView(geSecondaryButton("Google Calendar") { calendarLink.settings() })
         viewButton = geChoiceButton("Vista: ${modeLabel(filter)} ▾", "Scegli vista",
             options = { modes.map(::modeLabel) }, selectedIndex = { modes.indexOf(filter) }) { index ->
             selectMode(modes[index])
