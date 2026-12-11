@@ -30,6 +30,7 @@ on:
       - 'feat/step-62-live-operations-dashboard'
       - 'feat/step-63-smart-quick-capture'
       - 'feat/step-64-smart-weekly-planning'
+      - 'feat/step-65-crew-planner'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'
@@ -59,6 +60,7 @@ on:
       - 'feat/step-61-operations-foundation'
       - 'feat/step-62-live-operations-dashboard'
       - 'feat/step-63-smart-quick-capture'
+      - 'feat/step-64-smart-weekly-planning'
 
 permissions:
   contents: read

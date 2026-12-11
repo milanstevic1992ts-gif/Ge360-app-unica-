@@ -26,6 +26,7 @@ import it.edilmilan.ge360.agenda.AgendaSourceProjection
 import it.edilmilan.ge360.agenda.AgendaStore
 import it.edilmilan.ge360.agenda.OperationalDayActivity
 import it.edilmilan.ge360.agenda.OperationsPlanningActivity
+import it.edilmilan.ge360.agenda.CrewPlannerActivity
 import it.edilmilan.ge360.agenda.WeeklySitePlannerActivity
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.geActionTile
@@ -527,6 +528,7 @@ class TodayFragment : Fragment() {
 
     private fun buildTeamCard(context: Context): View = card(context) {
         addView(context.ge360Eyebrow("Squadra di oggi"))
+        addView(context.geSecondaryButton("Organizza squadre") { startActivity(Intent(context, CrewPlannerActivity::class.java)) })
         teamBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         teamBody.addView(context.geSignatureText("Lettura in corso…", GeType.BODY_SM))
         addView(teamBody)

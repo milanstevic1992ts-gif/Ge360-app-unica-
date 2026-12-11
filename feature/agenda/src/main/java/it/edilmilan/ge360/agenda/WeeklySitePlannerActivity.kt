@@ -106,6 +106,7 @@ class WeeklySitePlannerActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams(0, dp(47), if (text == "Questa settimana") 2f else 1f))
         }
         root.addView(nav)
+        root.addView(geSecondaryButton("Squadre e disponibilità") { startActivity(Intent(this, CrewPlannerActivity::class.java)) })
         root.addView(geSecondaryButton("Calendario lavorazioni") {
             startActivity(Intent(this, OperationsPlanningActivity::class.java).putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, contextJobsiteId))
         })
