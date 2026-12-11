@@ -40,7 +40,7 @@ internal object OperationsTodayPolicy {
                 OperationsPlanningState.UNPLANNED -> 2
                 OperationsPlanningState.FUTURE -> 3
             }
-        }.thenBy { it.impediment != null }.thenByDescending { it.task.state == OperationsExecutionState.BLOCKED }
+        }.thenByDescending { listOf("LOW","NORMAL","HIGH","URGENT").indexOf(it.task.details.priority) }.thenBy { it.impediment != null }.thenByDescending { it.task.state == OperationsExecutionState.BLOCKED }
             .thenBy { it.task.plannedDate }.thenBy { it.task.taskUuid }
         val groups = visible.groupBy { it.site }.map { (site, items) ->
             OperationsBoardGroup(site, items.sortedWith(rank))

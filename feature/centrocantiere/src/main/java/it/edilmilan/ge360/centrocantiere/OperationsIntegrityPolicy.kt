@@ -11,6 +11,7 @@ object OperationsIntegrityPolicy {
         task.operationsDate?.takeIf{it.isNotEmpty()}?.let{LocalDate.parse(it)}
         task.operationsOriginalDate?.takeIf{it.isNotEmpty()}?.let{LocalDate.parse(it)}
         OperationsSchedulePolicy.endDate(task)
+        QuickTaskDetails.decode(task.operationsDetails).validate(OperationsSchedulePolicy.currentDate(task))
     }
     fun mergeTask(existing:WorkflowTask,incoming:WorkflowTask):WorkflowTask {
         validateImported(incoming)
@@ -26,9 +27,13 @@ object OperationsIntegrityPolicy {
                 "Client precedente: modifica intervallo non verificabile"
             }
         }
+        if(existing.operationsDetails!=null && incoming.operationsDetails==null) {
+            require(incoming.operationsDate==null || incoming.operationsDate==existing.operationsDate) { "Client precedente: orario non verificabile" }
+        }
         val result=incoming.copy(id=existing.id,operationsDate=incoming.operationsDate ?: existing.operationsDate,
             operationsOriginalDate=incoming.operationsOriginalDate ?: existing.operationsOriginalDate,
-            operationsEndDate=incoming.operationsEndDate ?: existing.operationsEndDate)
+            operationsEndDate=incoming.operationsEndDate ?: existing.operationsEndDate,
+            operationsDetails=incoming.operationsDetails ?: existing.operationsDetails)
         validateImported(result)
         // Do not confuse explicit empty date with omitted legacy field.
         if(result.copy(updatedAt=existing.updatedAt)==existing) return existing

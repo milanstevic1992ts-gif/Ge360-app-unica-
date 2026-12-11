@@ -210,11 +210,13 @@ class OperationsPlanningActivity : AppCompatActivity() {
         if (dayKeys.isEmpty()) body.addView(text(if(data.warnings.isEmpty()) "Nessun impegno nel periodo" else "Nessun impegno verificato nel periodo"))
         dayKeys.forEach { day ->
             body.addView(text(day.format(format).replaceFirstChar { it.uppercase() },true))
-            val tasks = result.dated.filter { it.item.occursOn(day) }
+            val tasks = result.dated.filter { it.item.occursOn(day) }.sortedWith(compareBy<PlanningRow> { it.item.details.startMinute ?: -1 }.thenBy { it.item.title })
             val events = visibleTimed.filter { it.day == day }
             if (tasks.isNotEmpty()) {
-                body.addView(text("Senza orario"))
-                sectionRows("dated:"+day, tasks)
+                val untimed=tasks.filter { it.item.details.startMinute==null }
+                val timedWork=tasks.filter { it.item.details.startMinute!=null }
+                if(untimed.isNotEmpty()) { body.addView(text("Senza orario")); sectionRows("dated:"+day,untimed) }
+                if(timedWork.isNotEmpty()) { body.addView(text("Lavorazioni con orario")); sectionRows("work-timed:"+day,timedWork) }
             }
             if (events.isNotEmpty() || mode==OperationsPeriod.DAY || selected!=null) {
                 body.addView(text("Con orario"))
@@ -367,6 +369,13 @@ class OperationsPlanningActivity : AppCompatActivity() {
                 }
                 addView(text(listOfNotNull(row.siteLabel,item.plannedDate?.let { start -> start.format(format)+(item.plannedEndDate?.let { " – "+it.format(format) } ?: "") } ?: "Senza data",
                     state,item.ownerLabel.takeIf { it.isNotBlank() },item.categoryLabel).joinToString(" · ")))
+                val d=item.details
+                val priority=mapOf("LOW" to "Bassa","NORMAL" to "Normale","HIGH" to "Alta","URGENT" to "Urgente").getValue(d.priority)
+                addView(text(listOfNotNull(d.timeLabel(),"Priorità: "+priority,
+                    "Dipendenti: "+d.personnelIds.size,"Materiali: "+d.materialIds.size,"Allegati: "+(d.documentIds.size+d.photoIds.size)).joinToString(" · ")))
+                d.reminderAt(item.plannedDate)?.let { time ->
+                    if(item.isOpen) addView(text(if(time<=System.currentTimeMillis()) "Promemoria da consultare" else "Promemoria: "+java.time.Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd/MM HH:mm"))))
+                }
                 val move = geSecondaryButton("Sposta") { move(row) }.apply { isEnabled = item.isOpen && !busy }
                 val duration = geSecondaryButton("Durata") { changeDuration(row) }.apply { isEnabled = item.isOpen && item.plannedDate!=null && !busy }
                 val history = geSecondaryButton("Storico") { history(row) }.apply { isEnabled = !busy }

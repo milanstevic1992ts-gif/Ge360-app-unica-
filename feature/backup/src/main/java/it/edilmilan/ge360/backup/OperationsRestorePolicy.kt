@@ -30,7 +30,7 @@ internal object OperationsRestorePolicy {
         val newTasks=keyed(rows(next,"tasks")){it.getString("ge360Id")}
         if(next!=null && replace) oldTasks.forEach{(id,row)->
             val candidate=newTasks[id] ?: return@forEach
-            listOf("operationsDate","operationsOriginalDate","operationsEndDate").forEach{field->
+            listOf("operationsDate","operationsOriginalDate","operationsEndDate","operationsDetails").forEach{field->
                 require(!row.has(field) || candidate.has(field)){"Backup precedente senza date operative: sostituzione rifiutata"}
             }
         }
@@ -41,6 +41,10 @@ internal object OperationsRestorePolicy {
             }
         }
         tasks.values.forEach { row ->
+            if(row.has("operationsDetails") && !row.isNull("operationsDetails")) {
+                val date=row.optString("operationsDate","").takeIf { it.isNotBlank() }?.let(LocalDate::parse)
+                it.edilmilan.ge360.centrocantiere.QuickTaskDetails.decode(row.getString("operationsDetails")).validate(date)
+            }
             val end=row.optString("operationsEndDate","").takeIf { it.isNotBlank() }?.let(LocalDate::parse)
             if(end!=null) {
                 val start=LocalDate.parse(row.getString("operationsDate"))

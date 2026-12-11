@@ -13,7 +13,8 @@ data class OperationsWorkflowItem(
     val revision: Long,
     val categoryLabel: String? = null,
     val originalPlannedDate: LocalDate? = plannedDate,
-    val plannedEndDate: LocalDate? = null
+    val plannedEndDate: LocalDate? = null,
+    val details: QuickTaskDetails = QuickTaskDetails()
 ) {
     fun planning(today: LocalDate): OperationsPlanningState = when {
         plannedDate == null -> OperationsPlanningState.UNPLANNED
@@ -46,7 +47,8 @@ object OperationsWorkflowPolicy {
         val plannedDate = OperationsSchedulePolicy.currentDate(task)
         return OperationsWorkflowItem(task.ge360Id, task.jobsiteId, task.title,
             state, plannedDate, task.owner, task.updatedAt, QuickCapturePolicy.category(task)?.label,
-            OperationsSchedulePolicy.originalDate(task), OperationsSchedulePolicy.endDate(task))
+            OperationsSchedulePolicy.originalDate(task), OperationsSchedulePolicy.endDate(task),
+            QuickTaskDetails.decode(task.operationsDetails).also { it.validate(plannedDate) })
     }
 
     /** Reject stale, cross-site, or ambiguous commands. A checkbox never resolves

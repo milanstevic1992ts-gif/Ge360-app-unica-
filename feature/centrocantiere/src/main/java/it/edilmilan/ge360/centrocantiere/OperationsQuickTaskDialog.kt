@@ -1,6 +1,10 @@
 package it.edilmilan.ge360.centrocantiere
 
 import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.os.Handler
+import android.os.Looper
+import kotlin.concurrent.thread
 import android.content.Context
 import android.view.View
 import android.view.ViewGroup
@@ -56,8 +60,16 @@ class OperationsQuickTaskDialog(
         }
         body.addView(reuse)
         fun updateReuse() { reuse.visibility=if(suggestions[scopes.getOrNull(site.selectedItemPosition)?.first].isNullOrEmpty()) View.GONE else View.VISIBLE }
+        var extra=QuickTaskDetails()
+        var lastScope=scopes.getOrNull(site.selectedItemPosition)?.first.orEmpty()
+        var refreshExtra:()->Unit={}
+        var choosing=false
         site.onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long)=updateReuse()
+            override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long) {
+                val next=scopes.getOrNull(position)?.first.orEmpty()
+                if(next!=lastScope) { extra=extra.copy(documentIds=emptyList(),photoIds=emptyList()); lastScope=next; refreshExtra() }
+                updateReuse()
+            }
             override fun onNothingSelected(parent:AdapterView<*>?)=updateReuse()
         }
         updateReuse()
@@ -87,7 +99,7 @@ class OperationsQuickTaskDialog(
                             val d=date ?: initialDate
                             DatePickerDialog(context,{_,y,m,day -> date=LocalDate.of(y,m+1,day); redrawDate()},d.year,d.monthValue-1,d.dayOfMonth).show()
                         }
-                        3 -> { date=null; days=1; redrawDate() }
+                        3 -> { date=null; days=1; extra=extra.withoutTime(); refreshExtra(); redrawDate() }
                     }
                 }.show()
         }
@@ -117,7 +129,78 @@ class OperationsQuickTaskDialog(
             filters=arrayOf(android.text.InputFilter.LengthFilter(120))
         }
         details.addView(durationButton); details.addView(label("Categoria")); details.addView(category)
-        details.addView(owner); details.addView(note)
+        val peopleButton=context.geSecondaryButton("Dipendenti") {}
+        val priority=spinner(listOf("Normale","Bassa","Alta","Urgente"))
+        val timeButton=context.geSecondaryButton("Orario: non impostato") {}
+        val timeDuration=context.geSecondaryButton("Durata oraria") {}
+        val reminder=context.geSecondaryButton("Promemoria: nessuno") {}
+        val materials=context.geSecondaryButton("Materiali") {}
+        val documents=context.geSecondaryButton("Documenti") {}
+        val photos=context.geSecondaryButton("Foto") {}
+        refreshExtra={
+            peopleButton.text="Dipendenti · "+extra.personnelIds.size
+            materials.text="Materiali · "+extra.materialIds.size
+            documents.text="Documenti · "+extra.documentIds.size
+            photos.text="Foto · "+extra.photoIds.size
+            timeButton.text="Orario: "+(extra.timeLabel() ?: "non impostato")
+            timeDuration.text="Durata oraria: "+extra.durationMinutes+" min"
+            reminder.text="Promemoria: "+(extra.reminderLead?.let { "$it min prima" } ?: "nessuno")
+        }
+        fun pick(caption:String,selected:List<String>,loader:()->List<Pair<String,String>>,apply:(List<String>)->Unit) {
+            if(choosing) return
+            choosing=true
+            val scopeAtOpen=lastScope
+            thread(name="ge360-task-reference-picker",isDaemon=true) {
+                val result=runCatching { loader().distinctBy { it.first }.sortedBy { it.second } }
+                Handler(Looper.getMainLooper()).post {
+                    choosing=false
+                    if(!body.isAttachedToWindow || scopeAtOpen!=lastScope) return@post
+                    result.onSuccess { options ->
+                        if(options.isEmpty()) { Toast.makeText(context,"Nessun elemento disponibile",Toast.LENGTH_SHORT).show(); return@onSuccess }
+                        val checked=BooleanArray(options.size){options[it].first in selected}
+                        MaterialAlertDialogBuilder(context).setTitle(caption)
+                            .setMultiChoiceItems(options.map { it.second }.toTypedArray(),checked){_,i,b -> checked[i]=b}
+                            .setNegativeButton("Annulla",null).setPositiveButton("Applica"){_,_->
+                                val chosen=options.filterIndexed { i,_ -> checked[i] }.map { it.first }
+                                if(chosen.size>50) Toast.makeText(context,"Massimo 50 riferimenti",Toast.LENGTH_SHORT).show()
+                                else { apply(chosen); refreshExtra() }
+                            }.show()
+                    }.onFailure { Toast.makeText(context,"Archivio non disponibile",Toast.LENGTH_SHORT).show() }
+                }
+            }
+        }
+        peopleButton.setOnClickListener { pick("Dipendenti",extra.personnelIds,{QuickTaskReferences.people(context.applicationContext)}) { extra=extra.copy(personnelIds=it) } }
+        materials.setOnClickListener { pick("Materiali necessari",extra.materialIds,{QuickTaskReferences.materials(context.applicationContext)}) { extra=extra.copy(materialIds=it) } }
+        documents.setOnClickListener { val scope=lastScope; pick("Documenti del cantiere",extra.documentIds,{QuickTaskReferences.documents(context.applicationContext,scope)}) { extra=extra.copy(documentIds=it) } }
+        photos.setOnClickListener { val scope=lastScope; pick("Foto del cantiere",extra.photoIds,{QuickTaskReferences.photos(context.applicationContext,scope)}) { extra=extra.copy(photoIds=it) } }
+        timeButton.setOnClickListener {
+            if(date==null) { Toast.makeText(context,"Scegli una data",Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+            MaterialAlertDialogBuilder(context).setTitle("Orario lavorazione").setItems(arrayOf("Imposta ora","Senza orario")){_,i->
+                if(i==1){extra=extra.withoutTime();refreshExtra()}
+                else {val m=extra.startMinute ?: 480; TimePickerDialog(context,{_,h,n->
+                    extra=extra.copy(startMinute=h*60+n,durationMinutes=0);refreshExtra()
+                },m/60,m%60,true).show()}
+            }.show()
+        }
+        timeDuration.setOnClickListener {
+            val m=extra.startMinute
+            if(m==null) {Toast.makeText(context,"Imposta prima l'orario",Toast.LENGTH_SHORT).show();return@setOnClickListener}
+            val choices=listOf(0,15,30,60,90,120,180,240,480).filter { m+it<=1440 }
+            MaterialAlertDialogBuilder(context).setTitle("Durata oraria").setItems(choices.map { "$it min" }.toTypedArray()){_,i->
+                extra=extra.copy(durationMinutes=choices[i]);refreshExtra()
+            }.show()
+        }
+        reminder.setOnClickListener {
+            if(extra.startMinute==null) {Toast.makeText(context,"Imposta prima l'orario",Toast.LENGTH_SHORT).show();return@setOnClickListener}
+            val values=listOf<Int?>(null,0,15,30,60,1440)
+            MaterialAlertDialogBuilder(context).setTitle("Promemoria nel calendario").setItems(values.map { it?.let { n -> "$n min prima" } ?: "Nessuno" }.toTypedArray()){_,i->
+                extra=extra.copy(reminderLead=values[i]);refreshExtra()
+            }.show()
+        }
+        details.addView(owner); details.addView(peopleButton); details.addView(label("Priorità"));details.addView(priority)
+        details.addView(timeButton);details.addView(timeDuration);details.addView(reminder)
+        details.addView(materials);details.addView(documents);details.addView(photos);details.addView(note)
+        refreshExtra()
         val toggle=context.geSecondaryButton("+ Dettagli facoltativi") {}
         toggle.setOnClickListener {
             details.visibility=if(details.visibility==View.VISIBLE) View.GONE else View.VISIBLE
@@ -140,12 +223,13 @@ class OperationsQuickTaskDialog(
         }
         dialog.setOnShowListener {
             fun save(another:Boolean) {
-                if(busy) return
+                if(busy || choosing) return
                 val scope=scopes.getOrNull(site.selectedItemPosition)?.first.orEmpty()
                 if(scope.isBlank()) { error.text="Scegli un cantiere o attività aziendale"; error.visibility=View.VISIBLE; return }
                 if(title.text.isBlank()) { title.error="Scrivi cosa devi fare"; return }
                 val request=session.freeze(scope,title.text.toString(),date,days,
-                    categories[category.selectedItemPosition.coerceIn(0,categories.lastIndex)],note.text.toString(),owner.text.toString())
+                    categories[category.selectedItemPosition.coerceIn(0,categories.lastIndex)],note.text.toString(),owner.text.toString(),
+                    extra.copy(priority=listOf("NORMAL","LOW","HIGH","URGENT")[priority.selectedItemPosition]))
                 busy=true; dialog.setCancelable(false); enableTree(body,false); buttons(false)
                 error.text="Salvataggio…"; error.visibility=View.VISIBLE
                 submit(request) { result ->
@@ -158,7 +242,7 @@ class OperationsQuickTaskDialog(
                                 session=QuickTaskSubmission()
                                 enableTree(body,true)
                                 title.setText(""); note.setText(""); owner.setText("")
-                                category.setSelection(0); days=1; redrawDate()
+                                category.setSelection(0); priority.setSelection(0); extra=QuickTaskDetails(); refreshExtra(); days=1; redrawDate()
                                 details.visibility=View.GONE; toggle.text="+ Dettagli facoltativi"
                                 error.visibility=View.GONE; title.requestFocus()
                             }

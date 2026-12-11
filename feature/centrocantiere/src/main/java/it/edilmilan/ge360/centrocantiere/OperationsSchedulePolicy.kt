@@ -44,6 +44,7 @@ object OperationsSchedulePolicy {
         validateSpan(date,end)
         if (expected.plannedDate == date && expected.plannedEndDate == end) return current
         return current.copy(operationsDate = encode(date), operationsEndDate = if (end != null || current.operationsEndDate != null) encode(end) else null,
-            operationsOriginalDate = current.operationsOriginalDate ?: encode(originalDate(current)))
+            operationsOriginalDate = current.operationsOriginalDate ?: encode(originalDate(current)),
+            operationsDetails = if(date==null && current.operationsDetails!=null) QuickTaskDetails.decode(current.operationsDetails).withoutTime().encode() else current.operationsDetails)
     }
 }

@@ -20,7 +20,8 @@ data class QuickCaptureRequest(
     val category: OperationsCategory = OperationsCategory.GENERAL,
     val description: String = "",
     val endDate: LocalDate? = null,
-    val ownerLabel: String = ""
+    val ownerLabel: String = "",
+    val details: QuickTaskDetails = QuickTaskDetails()
 )
 
 /** Compatible with existing workflow JSON, agenda projection and legacy reminders.
@@ -34,6 +35,7 @@ object QuickCapturePolicy {
         require(UUID.fromString(request.requestUuid).toString() == request.requestUuid) { "ID richiesta non valido" }
         require(request.siteUuid.isNotBlank() && request.siteUuid == verifiedSiteUuid) { "Cantiere non verificato" }
         OperationsSchedulePolicy.validateSpan(request.date,request.endDate)
+        request.details.validate(request.date)
         val title = request.title.trim().replace(Regex("\\s+"), " ")
         require(title.isNotBlank() && title.length <= 180) { "Scrivi un titolo da 1 a 180 caratteri" }
         val owner = request.ownerLabel.trim().replace(Regex("\\s+"), " ")
@@ -45,7 +47,7 @@ object QuickCapturePolicy {
             phase = PHASE_PREFIX + request.category.label, title = title, detail = detail, owner = owner,
             source = WorkflowSources.MANUAL, operationsDate = OperationsSchedulePolicy.encode(request.date),
             operationsOriginalDate = OperationsSchedulePolicy.encode(request.date),
-            operationsEndDate = request.endDate?.toString())
+            operationsEndDate = request.endDate?.toString(), operationsDetails = if(request.details==QuickTaskDetails()) null else request.details.encode())
     }
 
     /** Same request may be retried, never overwrite a different task. */
@@ -54,6 +56,7 @@ object QuickCapturePolicy {
             existing.title == candidate.title && existing.templateId == candidate.templateId &&
             existing.phase == candidate.phase && existing.detail == candidate.detail &&
             existing.operationsEndDate == candidate.operationsEndDate && existing.owner == candidate.owner &&
+            QuickTaskDetails.decode(existing.operationsDetails)==QuickTaskDetails.decode(candidate.operationsDetails) &&
             existing.source == WorkflowSources.MANUAL
 
     fun category(task: WorkflowTask): OperationsCategory? =

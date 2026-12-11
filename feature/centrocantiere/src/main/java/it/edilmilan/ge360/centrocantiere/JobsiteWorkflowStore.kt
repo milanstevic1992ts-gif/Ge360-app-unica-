@@ -35,7 +35,8 @@ data class WorkflowTask(
     var updatedAt: Long = System.currentTimeMillis(),
     var operationsDate: String? = null,
     var operationsOriginalDate: String? = null,
-    var operationsEndDate: String? = null
+    var operationsEndDate: String? = null,
+    var operationsDetails: String? = null
 )
 
 data class JobsiteNote(
@@ -107,6 +108,8 @@ object LearningStatuses {
 
 class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
 
+    private val appContext = context.applicationContext
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE workflow_tasks(
@@ -129,6 +132,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                 operations_date TEXT,
                 operations_original_date TEXT,
                 operations_end_date TEXT,
+                operations_details TEXT,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL
             )""".trimIndent()
@@ -187,6 +191,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         }
         if (oldVersion < 4) createOperationalTemplateTable(db)
         if (oldVersion < 5) db.execSQL("ALTER TABLE workflow_tasks ADD COLUMN operations_end_date TEXT")
+        if (oldVersion < 6) db.execSQL("ALTER TABLE workflow_tasks ADD COLUMN operations_details TEXT")
     }
 
     private fun createTaskPlanTable(db: SQLiteDatabase) {
@@ -407,6 +412,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                 values.remove("operations_date")
                 values.remove("operations_original_date")
                 values.remove("operations_end_date")
+                values.remove("operations_details")
             }
             check(writableDatabase.update(TASKS, values, "id=? AND ge360_id=? AND jobsite_id=?",
                 arrayOf(task.id.toString(),task.ge360Id,task.jobsiteId))==1)
@@ -428,6 +434,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                 require(QuickCapturePolicy.sameRequest(previous, candidate)) { "Richiesta già utilizzata con altri dati" }
                 OperationsWorkflowPolicy.project(previous)
             } else {
+                QuickTaskReferences.verify(appContext,verifiedSiteUuid,request.details)
                 candidate.sortOrder = maxOrder(candidate.jobsiteId).coerceIn(0, Int.MAX_VALUE - 10) + 10
                 saveTask(candidate)
                 recordEvent(candidate.jobsiteId, "OPERATIONS_CAPTURE", candidate.title,
@@ -481,6 +488,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                     put("operations_date", next.operationsDate)
                     put("operations_original_date", next.operationsOriginalDate)
                     put("operations_end_date", next.operationsEndDate)
+                    put("operations_details", next.operationsDetails)
                     put("updated_at", revision)
                 }, "id=? AND ge360_id=? AND jobsite_id=? AND updated_at=? AND status=?",
                     arrayOf(current.id.toString(), current.ge360Id, current.jobsiteId,
@@ -905,7 +913,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         put("phase", t.phase); put("sort_order", t.sortOrder); put("title", t.title.trim()); put("normalized_title", t.normalizedTitle)
         put("detail", t.detail.trim()); put("status", t.status); put("owner", t.owner.trim()); put("source", t.source); put("work_pack_id", t.workPackId)
         put("photo_required", if (t.photoRequired) 1 else 0); put("document_required", if (t.documentRequired) 1 else 0)
-        put("operations_date", t.operationsDate); put("operations_original_date", t.operationsOriginalDate); put("operations_end_date", t.operationsEndDate)
+        put("operations_date", t.operationsDate); put("operations_original_date", t.operationsOriginalDate); put("operations_end_date", t.operationsEndDate); put("operations_details", t.operationsDetails)
         put("created_at", t.createdAt); put("updated_at", t.updatedAt)
     }
 
@@ -932,7 +940,8 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         documentRequired = c.int("document_required") == 1, createdAt = c.long("created_at"), updatedAt = c.long("updated_at"),
         operationsDate = c.getString(c.getColumnIndexOrThrow("operations_date")),
         operationsOriginalDate = c.getString(c.getColumnIndexOrThrow("operations_original_date")),
-        operationsEndDate = c.getString(c.getColumnIndexOrThrow("operations_end_date"))
+        operationsEndDate = c.getString(c.getColumnIndexOrThrow("operations_end_date")),
+        operationsDetails = c.getString(c.getColumnIndexOrThrow("operations_details"))
     )
 
     private fun noteFromCursor(c: Cursor) = JobsiteNote(
@@ -958,6 +967,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         t.operationsDate?.let { put("operationsDate", it) }
         t.operationsOriginalDate?.let { put("operationsOriginalDate", it) }
         t.operationsEndDate?.let { put("operationsEndDate", it) }
+        t.operationsDetails?.let { put("operationsDetails", it) }
     }
 
     private fun noteToJson(n: JobsiteNote) = JSONObject().apply {
@@ -982,7 +992,8 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         createdAt = o.optLong("createdAt", System.currentTimeMillis()), updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
         operationsDate = if (o.has("operationsDate") && !o.isNull("operationsDate")) o.getString("operationsDate") else null,
         operationsOriginalDate = if (o.has("operationsOriginalDate") && !o.isNull("operationsOriginalDate")) o.getString("operationsOriginalDate") else null,
-        operationsEndDate = if (o.has("operationsEndDate") && !o.isNull("operationsEndDate")) o.getString("operationsEndDate") else null
+        operationsEndDate = if (o.has("operationsEndDate") && !o.isNull("operationsEndDate")) o.getString("operationsEndDate") else null,
+        operationsDetails = if (o.has("operationsDetails") && !o.isNull("operationsDetails")) o.getString("operationsDetails") else null
     )
 
     private fun noteFromJson(o: JSONObject) = JobsiteNote(
@@ -1014,7 +1025,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
 
     companion object {
         private const val DB_NAME = "ge360_centro_cantiere.db"
-        private const val DB_VERSION = 5
+        private const val DB_VERSION = 6
         private const val TASKS = "workflow_tasks"
         private const val NOTES = "jobsite_notes"
         private const val EVENTS = "workflow_events"
