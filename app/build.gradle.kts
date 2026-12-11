@@ -11,8 +11,8 @@ android {
         applicationId = "it.edilmilan.ge360"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2126
-        versionName = "0.21.25"
+        versionCode = 2127
+        versionName = "0.21.26"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
