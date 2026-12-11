@@ -387,6 +387,7 @@ class OperationsPlanningActivity : AppCompatActivity() {
                 val priority=mapOf("LOW" to "Bassa","NORMAL" to "Normale","HIGH" to "Alta","URGENT" to "Urgente").getValue(d.priority)
                 addView(text(listOfNotNull(d.timeLabel(),"Priorità: "+priority,
                     "Dipendenti: "+d.personnelIds.size,"Materiali: "+d.materialIds.size,"Allegati: "+(d.documentIds.size+d.photoIds.size)).joinToString(" · ")))
+                d.series?.let { addView(text("Ricorrenza "+(it.index+1)+"/"+it.count)) }
                 if(d.materialAmounts.isNotEmpty()) addView(text("Quantità definite: "+d.materialAmounts.size+"/"+d.materialIds.size))
                 d.reminderAt(item.plannedDate)?.let { time ->
                     if(item.isOpen) addView(text(if(time<=System.currentTimeMillis()) "Promemoria da consultare" else "Promemoria: "+java.time.Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd/MM HH:mm"))))
@@ -414,6 +415,7 @@ class OperationsPlanningActivity : AppCompatActivity() {
         val choices=mutableListOf<Pair<String,()->Unit>>()
         if(item.isOpen) {
             choices.add("Sposta" to { move(row) })
+            if(item.details.series!=null && item.plannedDate!=null) choices.add("Sposta questa e successive aperte" to { moveSeries(row) })
             choices.add("Assegna dipendenti" to { choosePeople(row) })
             if(item.plannedDate!=null) {
                 choices.add("Cambia orario" to { chooseTime(row) })
@@ -521,6 +523,41 @@ class OperationsPlanningActivity : AppCompatActivity() {
         }
     }
 
+    private fun moveSeries(row:PlanningRow) {
+        if(busy) return
+        val initial=row.item.plannedDate ?: return
+        val today=LocalDate.now()
+        DatePickerDialog(this,{_,y,m,d ->
+            val target=LocalDate.of(y,m+1,d)
+            busy=true
+            geLoad(work={
+                verifySite(row.item)
+                val all=JobsiteWorkflowStore(applicationContext).use { it.schedulingItems() }
+                val moves=SmartSchedulingPolicy.seriesMoves(row.item,all,target,today)
+                moves to SmartSchedulingPolicy.batchConflicts(moves.map { it.after },all)
+            }) { result ->
+                busy=false
+                result.onSuccess { (moves,conflicts) ->
+                    val message=moves.joinToString("\n") { it.before.plannedDate.toString()+" → "+it.after.plannedDate }+
+                        "\nCompletate, passate e senza data non incluse (salvo la selezionata aperta)."+
+                        if(conflicts.isEmpty()) "\nNessun conflitto registrato." else "\nPossibili conflitti: "+conflicts.take(8).joinToString(", "){it.title}
+                    MaterialAlertDialogBuilder(this).setTitle("Sposta "+moves.size+" attività").setMessage(message)
+                        .setNegativeButton("Annulla",null).setPositiveButton("Conferma"){_,_->
+                            if(!busy) {
+                                busy=true
+                                geLoad(work={verifySite(row.item);JobsiteWorkflowStore(applicationContext).use {
+                                    it.rescheduleSeries(row.item,target,today,moves,conflicts.map { c -> c.otherId }.toSet())
+                                }}) { saved ->
+                                    busy=false;reload()
+                                    Toast.makeText(this,if(saved.isSuccess) "Serie aggiornata" else "Serie non modificata: verifica e riprova",Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }.show()
+                }.onFailure { Toast.makeText(this,"Serie non verificabile",Toast.LENGTH_LONG).show();reload() }
+            }
+        },initial.year,initial.monthValue-1,initial.dayOfMonth).show()
+    }
+
     private fun duplicate(row:PlanningRow,repeat:Boolean) {
         if(busy) return
         val initial=(row.item.plannedDate ?: LocalDate.now()).plusDays(1)
@@ -528,17 +565,33 @@ class OperationsPlanningActivity : AppCompatActivity() {
             val date=LocalDate.of(y,m+1,d)
             fun run(count:Int,interval:Int) {
                 val id=UUID.randomUUID().toString()
-                MaterialAlertDialogBuilder(this).setTitle(if(count==1) "Duplica attività" else "Crea "+count+" attività")
-                    .setMessage("Stesso cantiere, assegnazioni e materiali. Nessuna copia di foto, documenti o avanzamento. Verifica gli impegni dopo il salvataggio.")
-                    .setNegativeButton("Annulla",null).setPositiveButton("Conferma"){_,_->
-                        if(!busy) {
-                            busy=true
-                            geLoad(work={verifySite(row.item);JobsiteWorkflowStore(applicationContext).use { it.duplicateOperations(row.item,id,date,count,interval) }}) { result ->
-                                busy=false;reload()
-                                Toast.makeText(this,if(result.isSuccess) "Attività create" else "Salvataggio non confermato: verifica prima di riprovare",Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    }.show()
+                if(busy)return
+                busy=true
+                geLoad(work={
+                    verifySite(row.item)
+                    JobsiteWorkflowStore(applicationContext).use { store ->
+                        val proposed=store.previewDuplicate(row.item,id,date,count,interval)
+                        SmartSchedulingPolicy.batchConflicts(proposed,store.schedulingItems())
+                    }
+                }) { preview ->
+                    busy=false
+                    preview.onSuccess { conflicts ->
+                        MaterialAlertDialogBuilder(this).setTitle(if(count==1) "Duplica attività" else "Crea "+count+" attività")
+                            .setMessage("Stesso cantiere, assegnazioni e materiali. Nessuna copia di foto, documenti o avanzamento."+
+                                if(conflicts.isEmpty()) "\nNessun conflitto registrato." else "\nPossibili conflitti: "+conflicts.take(8).joinToString(", "){it.title})
+                            .setNegativeButton("Annulla",null).setPositiveButton("Conferma"){_,_->
+                                if(!busy) {
+                                    busy=true
+                                    geLoad(work={verifySite(row.item);JobsiteWorkflowStore(applicationContext).use {
+                                        it.duplicateOperations(row.item,id,date,count,interval,conflicts.map { c -> c.otherId }.toSet())
+                                    }}) { result ->
+                                        busy=false;reload()
+                                        Toast.makeText(this,if(result.isSuccess) "Attività create" else "Salvataggio non confermato: verifica prima di riprovare",Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }.show()
+                    }.onFailure { Toast.makeText(this,"Ripetizione non verificabile",Toast.LENGTH_LONG).show();reload() }
+                }
             }
             if(!repeat) run(1,7) else MaterialAlertDialogBuilder(this).setTitle("Ripetizione programmata")
                 .setItems(arrayOf("7 giorni consecutivi","4 settimane","8 settimane","6 volte ogni 14 giorni")){_,i->
@@ -562,11 +615,11 @@ class OperationsPlanningActivity : AppCompatActivity() {
         }) { result ->
             busy=false
             result.onSuccess { conflicts ->
-                if(conflicts.isEmpty()) saveWithReason(row,date,reason,end,minute)
+                if(conflicts.isEmpty()) saveWithReason(row,date,reason,end,minute,emptySet())
                 else MaterialAlertDialogBuilder(this).setTitle("Possibili sovrapposizioni")
                     .setMessage(conflicts.take(8).joinToString("\n") { it.title+" · "+it.sharedPeople+" persone · "+if(it.exact) "orari sovrapposti" else "orario non definito" }+
                         "\nControllo indicativo sulle lavorazioni assegnate, non sulle presenze.")
-                    .setNegativeButton("Annulla",null).setPositiveButton("Sposta comunque"){_,_->saveWithReason(row,date,reason,end,minute)}.show()
+                    .setNegativeButton("Annulla",null).setPositiveButton("Sposta comunque"){_,_->saveWithReason(row,date,reason,end,minute,conflicts.map { it.otherId }.toSet())}.show()
             }.onFailure { Toast.makeText(this,"Conflitti non verificabili: nessuna modifica",Toast.LENGTH_LONG).show();reload() }
         }
     }
@@ -606,14 +659,14 @@ class OperationsPlanningActivity : AppCompatActivity() {
     }
 
     private fun saveWithReason(row:PlanningRow,date:LocalDate?,reason:String,
-                               end:LocalDate?=OperationsSchedulePolicy.shiftedEnd(row.item,date),minute:Int?=row.item.details.startMinute) {
+                               end:LocalDate?=OperationsSchedulePolicy.shiftedEnd(row.item,date),minute:Int?=row.item.details.startMinute,allowedConflicts:Set<String>?=null) {
         if(busy) return
         val item=row.item
         val app=applicationContext
         busy=true; render()
         geLoad(work={
             verifySite(item)
-            JobsiteWorkflowStore(app).use { it.rescheduleOperations(item,date,reason,end,minute) }
+            JobsiteWorkflowStore(app).use { it.rescheduleOperations(item,date,reason,end,minute,allowedConflicts) }
         }) { result ->
             busy=false
             Toast.makeText(this,if(result.isSuccess) "Pianificazione aggiornata" else "Modifica non confermata: verifica e riprova",Toast.LENGTH_SHORT).show()

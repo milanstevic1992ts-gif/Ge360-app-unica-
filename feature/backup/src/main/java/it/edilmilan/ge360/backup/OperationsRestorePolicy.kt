@@ -34,6 +34,10 @@ internal object OperationsRestorePolicy {
                 require(!row.has(field) || row.isNull(field) || (candidate.has(field) && !candidate.isNull(field))){"Backup precedente senza dati operativi: sostituzione rifiutata"}
             }
             val raw=row.optString("operationsDetails","")
+            if(raw.isNotBlank() && it.edilmilan.ge360.centrocantiere.QuickTaskDetails.decode(raw).series!=null) {
+                val replacement=candidate.optString("operationsDetails","")
+                require(replacement.isNotBlank() && it.edilmilan.ge360.centrocantiere.QuickTaskDetails.decode(replacement).series==it.edilmilan.ge360.centrocantiere.QuickTaskDetails.decode(raw).series) { "Backup precedente senza identità serie" }
+            }
             if(raw.isNotBlank() && it.edilmilan.ge360.centrocantiere.QuickTaskDetails.decode(raw).materialAmounts.isNotEmpty()) {
                 val replacement=candidate.optString("operationsDetails","")
                 require(replacement.isNotBlank() && JSONObject(replacement).has("materialAmounts")) { "Backup precedente senza quantità materiali: sostituzione rifiutata" }

@@ -27,7 +27,7 @@ class SmartSchedulingPolicyTest {
         assertTrue(SmartSchedulingPolicy.conflicts(item,listOf(other.copy(details=other.details.copy(personnelIds=emptyList())))).isEmpty())
     }
     @Test fun repetitionStableAndEvidenceNotCopied() {
-        val t=task().apply { operationsDetails=QuickTaskDetails.decode(operationsDetails).copy(photoIds=listOf(id),documentIds=listOf(id)).encode() }
+        val t=task().apply { operationsDetails=QuickTaskDetails.decode(operationsDetails).copy(photoIds=listOf(this@SmartSchedulingPolicyTest.id),documentIds=listOf(this@SmartSchedulingPolicyTest.id)).encode() }
         val item=OperationsWorkflowPolicy.project(t)
         val copies=SmartSchedulingPolicy.copies(t,item,person,date.plusDays(1),4,7)
         assertEquals(4,copies.map { it.requestUuid }.distinct().size)
@@ -50,5 +50,31 @@ class SmartSchedulingPolicyTest {
         assertTrue(SmartSchedulingPolicy.reassigned(item,emptyList()).details.personnelIds.isEmpty())
         assertEquals(item.details.durationMinutes,SmartSchedulingPolicy.reassigned(item,emptyList()).details.durationMinutes)
         assertTrue(runCatching { SmartSchedulingPolicy.reassigned(item,listOf(person,person)) }.isFailure)
+    }
+    @Test fun seriesMoveLeavesCompletedAndEarlierUntouched() {
+        val t=task();val item=OperationsWorkflowPolicy.project(t)
+        val members=SmartSchedulingPolicy.copies(t,item,person,date,4,7).map {
+            OperationsWorkflowPolicy.project(QuickCapturePolicy.candidate(it,"site","Bagno"))
+        }
+        val all=listOf(members[0],members[1],members[2].copy(state=OperationsExecutionState.COMPLETED),members[3])
+        val moves=SmartSchedulingPolicy.seriesMoves(all[1],all,date.plusDays(8),date)
+        assertEquals(listOf(all[1].taskUuid,all[3].taskUuid),moves.map { it.before.taskUuid })
+        assertEquals(date.plusDays(22),moves.last().after.plannedDate)
+        assertEquals(all[1].details,moves.first().after.details)
+    }
+    @Test fun batchChecksFinalNotVacatedSlots() {
+        val a=OperationsWorkflowPolicy.project(task())
+        val b=a.copy(taskUuid="b",plannedDate=date.plusDays(1))
+        val moved=listOf(SmartSchedulingPolicy.proposed(a,date.plusDays(1)),SmartSchedulingPolicy.proposed(b,date.plusDays(2)))
+        assertTrue(SmartSchedulingPolicy.batchConflicts(moved,listOf(a,b)).isEmpty())
+        assertTrue(SmartSchedulingPolicy.batchConflicts(moved,listOf(a,b,b.copy(taskUuid="c"))).isNotEmpty())
+    }
+    @Test fun legacyMergeRetainsSeries() {
+        val t=task();val item=OperationsWorkflowPolicy.project(t)
+        val copy=SmartSchedulingPolicy.copies(t,item,person,date,2,7).first()
+        val row=QuickCapturePolicy.candidate(copy,"site","Bagno")
+        val old=org.json.JSONObject(row.operationsDetails!!).apply { remove("series") }.toString()
+        val merged=OperationsIntegrityPolicy.mergeTask(row,row.copy(operationsDetails=old,title="Nuovo",updatedAt=row.updatedAt+1))
+        assertEquals(copy.details.series,OperationsWorkflowPolicy.project(merged).details.series)
     }
 }

@@ -16,12 +16,14 @@ data class QuickTaskDetails(
     val documentIds:List<String> = emptyList(),
     val photoIds:List<String> = emptyList(),
     val reminderLead:Int?=null,
-    val materialAmounts:Map<String,PlannedMaterialAmount> = emptyMap()
+    val materialAmounts:Map<String,PlannedMaterialAmount> = emptyMap(),
+    val series:TaskSeriesLink?=null
 ) {
     fun validate(date:LocalDate?) {
         listOf(personnelIds,materialIds,documentIds,photoIds).forEach { ids ->
             require(ids.size<=50 && ids.distinct().size==ids.size && ids.all { runCatching { UUID.fromString(it).toString()==it }.getOrDefault(false) })
         }
+        series?.validate()
         require(materialAmounts.keys.all { it in materialIds })
         materialAmounts.values.forEach { it.validate() }
         require(priority in listOf("LOW","NORMAL","HIGH","URGENT"))
@@ -43,6 +45,7 @@ data class QuickTaskDetails(
         put("materialIds",JSONArray(materialIds));put("documentIds",JSONArray(documentIds));put("photoIds",JSONArray(photoIds))
         put("reminderLead",reminderLead ?: JSONObject.NULL)
         put("materialAmounts",JSONObject().apply { materialAmounts.toSortedMap().forEach { (id,a) -> put(id,JSONObject().put("quantity",a.quantity).put("unit",a.unit)) } })
+        series?.let { put("series",JSONObject().put("id",it.id).put("index",it.index).put("count",it.count)) }
     }.toString()
     companion object {
         fun decode(raw:String?):QuickTaskDetails {
@@ -55,7 +58,7 @@ data class QuickTaskDetails(
                 values.keys().asSequence().associateWith { key -> values.getJSONObject(key).let { PlannedMaterialAmount(it.getString("quantity"),it.getString("unit")) } }
             }.orEmpty()
             return QuickTaskDetails(ids("personnelIds"),o.getString("priority"),integer("startMinute"),o.getInt("durationMinutes"),
-                ids("materialIds"),ids("documentIds"),ids("photoIds"),integer("reminderLead"),amounts)
+                ids("materialIds"),ids("documentIds"),ids("photoIds"),integer("reminderLead"),amounts,o.optJSONObject("series")?.let { TaskSeriesLink(it.getString("id"),it.getInt("index"),it.getInt("count")) })
         }
     }
 }
@@ -71,5 +74,12 @@ data class PlannedMaterialAmount(val quantity:String,val unit:String) {
             val value=input.trim().replace(',','.')
             return PlannedMaterialAmount(value,unit).also { it.validate() }
         }
+    }
+}
+
+/** Immutable finite series membership; index is chronological creation order, not current date. */
+data class TaskSeriesLink(val id:String,val index:Int,val count:Int) {
+    fun validate() {
+        require(UUID.fromString(id).toString()==id && count in 2..12 && index in 0 until count)
     }
 }

@@ -61,13 +61,42 @@ object SmartSchedulingPolicy {
         val span=if(expected.plannedDate!=null && expected.plannedEndDate!=null)
             java.time.temporal.ChronoUnit.DAYS.between(expected.plannedDate,expected.plannedEndDate) else 0L
         require(count==1 || span<intervalDays) { "Le ripetizioni si sovrappongono" }
-        val details=expected.details.copy(documentIds=emptyList(),photoIds=emptyList())
+        val details=expected.details.copy(documentIds=emptyList(),photoIds=emptyList(),series=null)
         return (0 until count).map { index ->
             val date=first.plusDays(index.toLong()*intervalDays)
             val id=UUID.nameUUIDFromBytes(("ge360-repeat:"+commandUuid+":"+index).toByteArray(Charsets.UTF_8)).toString()
             QuickCaptureRequest(id,source.jobsiteId,source.title,date,category,source.detail,
-                if(span>0) date.plusDays(span) else null,source.owner,details)
+                if(span>0) date.plusDays(span) else null,source.owner,details.copy(series=if(count>1) TaskSeriesLink(commandUuid,index,count) else null))
         }
+    }
+
+    data class Move(val before:OperationsWorkflowItem,val after:OperationsWorkflowItem)
+    /** Shift this and later open occurrences, leaving completed, past and undated siblings alone.
+     * Selected occurrence may itself be overdue; the target must not be in the past. */
+    fun seriesMoves(selected:OperationsWorkflowItem,all:List<OperationsWorkflowItem>,target:LocalDate,today:LocalDate):List<Move> {
+        val link=requireNotNull(selected.details.series)
+        val start=requireNotNull(selected.plannedDate)
+        require(selected.isOpen && target>=today)
+        check(all.count { it==selected }==1) { "Attività cambiata" }
+        val siblings=all.filter { it.details.series?.id==link.id }
+        require(siblings.all { it.jobsiteUuid==selected.jobsiteUuid && it.details.series?.count==link.count })
+        require(siblings.map { it.details.series!!.index }.distinct().size==siblings.size)
+        val shift=java.time.temporal.ChronoUnit.DAYS.between(start,target)
+        val chosen=siblings.filter { it.isOpen && it.details.series!!.index>=link.index &&
+            (it.taskUuid==selected.taskUuid || it.plannedDate?.let { d -> d>=today }==true) }
+        return chosen.sortedBy { it.details.series!!.index }.map {
+            val day=it.plannedDate!!.plusDays(shift)
+            require(day>=today) { "Una ricorrenza finirebbe nel passato" }
+            Move(it,proposed(it,day))
+        }
+    }
+
+    /** Compare against final batch state, not the dates which are about to be vacated. */
+    fun batchConflicts(proposals:List<OperationsWorkflowItem>,others:List<OperationsWorkflowItem>):List<Conflict> {
+        val ids=proposals.map { it.taskUuid }.toSet()
+        require(ids.size==proposals.size)
+        val final=others.filter { it.taskUuid !in ids }+proposals
+        return proposals.flatMap { conflicts(it,final) }.distinctBy { it.otherId }.sortedBy { it.title }
     }
 
     /** Restore the exact previous open state, only against the completed revision. */

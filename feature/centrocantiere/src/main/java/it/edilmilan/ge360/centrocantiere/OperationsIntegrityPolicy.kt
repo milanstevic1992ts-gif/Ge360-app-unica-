@@ -40,6 +40,10 @@ object OperationsIntegrityPolicy {
             require(before.materialIds==after.materialIds) { "Client precedente: quantità materiali non verificabili" }
             result.operationsDetails=after.copy(materialAmounts=before.materialAmounts).encode()
         }
+        val oldSeries=before.series
+        val newSeries=QuickTaskDetails.decode(result.operationsDetails).series
+        require(oldSeries==null || newSeries==null || oldSeries==newSeries) { "Conflitto identità serie" }
+        if(oldSeries!=null && newSeries==null) result.operationsDetails=QuickTaskDetails.decode(result.operationsDetails).copy(series=oldSeries).encode()
         validateImported(result)
         // Do not confuse explicit empty date with omitted legacy field.
         if(result.copy(updatedAt=existing.updatedAt)==existing) return existing

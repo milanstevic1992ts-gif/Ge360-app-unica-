@@ -476,11 +476,12 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
 
     /** Atomic scheduling command, preserving the original template, state and date history. */
     fun rescheduleOperations(expected: OperationsWorkflowItem, date: LocalDate?, reason: String = "",
-                             end: LocalDate? = OperationsSchedulePolicy.shiftedEnd(expected, date), startMinute:Int?=expected.details.startMinute): OperationsWorkflowItem =
+                             end: LocalDate? = OperationsSchedulePolicy.shiftedEnd(expected, date), startMinute:Int?=expected.details.startMinute,allowedConflicts:Set<String>?=null): OperationsWorkflowItem =
         writableDatabase.atomicWrite {
             require(reason.length <= 500)
             val current = findTaskByGe360(expected.taskUuid) ?: error("Attività non più presente")
             val next = OperationsSchedulePolicy.rescheduled(current, expected, date, end,startMinute)
+            if(allowedConflicts!=null) require(SmartSchedulingPolicy.conflicts(OperationsWorkflowPolicy.project(next),schedulingItems()).all { it.otherId in allowedConflicts }) { "Nuovi conflitti: verifica prima di spostare" }
             if (next === current) OperationsWorkflowPolicy.project(current)
             else {
                 val revision = maxOf(System.currentTimeMillis(), current.updatedAt + 1L)
@@ -503,6 +504,26 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
 
     fun schedulingItems():List<OperationsWorkflowItem> = allTasks().map(OperationsWorkflowPolicy::project)
 
+    /** Confirm precisely the previewed revisions; never move newly arrived siblings silently. */
+    fun rescheduleSeries(selected:OperationsWorkflowItem,target:LocalDate,today:LocalDate,
+                         expected:List<SmartSchedulingPolicy.Move>,allowedConflicts:Set<String>):List<OperationsWorkflowItem> =
+        writableDatabase.atomicWrite {
+            val all=schedulingItems()
+            val actual=SmartSchedulingPolicy.seriesMoves(selected,all,target,today)
+            check(actual==expected) { "Serie modificata: aggiorna l'anteprima" }
+            val conflicts=SmartSchedulingPolicy.batchConflicts(actual.map { it.after },all)
+            require(conflicts.all { it.otherId in allowedConflicts }) { "Nuovi conflitti: verifica la pianificazione" }
+            actual.map { move -> rescheduleOperations(move.before,move.after.plannedDate,"Spostamento serie",
+                move.after.plannedEndDate,move.after.details.startMinute) }
+        }.also { signalReminderChange() }
+
+    fun previewDuplicate(expected:OperationsWorkflowItem,commandUuid:String,first:LocalDate,count:Int,intervalDays:Int):List<OperationsWorkflowItem> {
+        val source=findTaskByGe360(expected.taskUuid) ?: error("Attività non più presente")
+        return SmartSchedulingPolicy.copies(source,expected,commandUuid,first,count,intervalDays).map {
+            OperationsWorkflowPolicy.project(QuickCapturePolicy.candidate(it,source.jobsiteId,source.workType))
+        }
+    }
+
     fun reassignOperations(expected:OperationsWorkflowItem,people:List<String>):OperationsWorkflowItem =
         writableDatabase.atomicWrite {
             val current=findTaskByGe360(expected.taskUuid) ?: error("Attività non più presente")
@@ -521,10 +542,14 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         }.also { signalReminderChange() }
 
     fun duplicateOperations(expected:OperationsWorkflowItem,commandUuid:String,first:LocalDate,
-                            count:Int=1,intervalDays:Int=7):List<OperationsWorkflowItem> =
+                            count:Int=1,intervalDays:Int=7,allowedConflicts:Set<String>?=null):List<OperationsWorkflowItem> =
         writableDatabase.atomicWrite {
             val source=findTaskByGe360(expected.taskUuid) ?: error("Attività non più presente")
             val requests=SmartSchedulingPolicy.copies(source,expected,commandUuid,first,count,intervalDays)
+            if(allowedConflicts!=null) {
+                val proposed=requests.map { OperationsWorkflowPolicy.project(QuickCapturePolicy.candidate(it,source.jobsiteId,source.workType)) }
+                require(SmartSchedulingPolicy.batchConflicts(proposed,schedulingItems()).all { it.otherId in allowedConflicts }) { "Nuovi conflitti: verifica prima di creare" }
+            }
             requests.map { request ->
                 val candidate=QuickCapturePolicy.candidate(request,source.jobsiteId,source.workType)
                 val previous=findTaskByGe360(candidate.ge360Id)
