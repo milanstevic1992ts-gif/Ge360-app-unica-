@@ -180,7 +180,10 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
             value.name.length<=100 && value.memberIds.isNotEmpty() &&
             value.memberIds.distinct().size==value.memberIds.size && value.memberIds.all { it.isNotBlank() })
         val existing=crewPresets().firstOrNull { it.uuid==value.uuid }
-        if(existing!=null && existing.updatedAt>=value.updatedAt) return
+        if(existing!=null && existing.updatedAt>=value.updatedAt) {
+            require(existing==value) { "Conflitto revisione squadra" }
+            return
+        }
         writableDatabase.insertWithOnConflict("crew_presets",null,ContentValues().apply {
             put("uuid",value.uuid); put("name",value.name); put("members_json",JSONArray(value.memberIds).toString())
             put("updated_at",value.updatedAt)
@@ -197,7 +200,10 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
     private fun writeCrewAvailability(value: CrewAvailability) {
         require(value.personnelId.isNotBlank() && value.capacityMinutes in 0..1440 && value.reason.length<=100)
         val existing=crewAvailability(value.date,value.date).firstOrNull { it.personnelId==value.personnelId }
-        if(existing!=null && existing.updatedAt>=value.updatedAt) return
+        if(existing!=null && existing.updatedAt>=value.updatedAt) {
+            require(existing==value) { "Conflitto revisione disponibilità" }
+            return
+        }
         writableDatabase.insertWithOnConflict("crew_availability",null,ContentValues().apply {
             put("personnel_id",value.personnelId); put("work_date",value.date.toString())
             put("capacity_minutes",value.capacityMinutes); put("reason",value.reason); put("updated_at",value.updatedAt)

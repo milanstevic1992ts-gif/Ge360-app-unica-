@@ -542,7 +542,9 @@ class JobsiteCenterActivity : AppCompatActivity() {
                             putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, jobsite.ge360Id)
                             putExtra(JobsiteTaskPlanActivity.EXTRA_TASK_ID, task.ge360Id)
                         })
-                    else -> workflowStore.deleteTask(task)
+                    else -> runCatching { workflowStore.deleteTask(task) }.onFailure {
+                        Toast.makeText(this,it.message ?: "Attività non rimossa",Toast.LENGTH_LONG).show()
+                    }
                 }
                 refreshAll()
             }

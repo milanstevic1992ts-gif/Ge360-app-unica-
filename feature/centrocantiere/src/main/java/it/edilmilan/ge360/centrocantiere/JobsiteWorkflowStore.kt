@@ -288,7 +288,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         )
     }
 
-    fun applyTemplate(jobsite: JobsiteRecord, template: WorkflowTemplate): Int {
+    fun applyTemplate(jobsite: JobsiteRecord, template: WorkflowTemplate): Int = writableDatabase.atomicWrite {
         val existing = tasks(jobsite.ge360Id).map { it.normalizedTitle }.toMutableSet()
         var order = maxOrder(jobsite.ge360Id)
         var added = 0
@@ -319,10 +319,10 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         if (added > 0) {
             recordEvent(jobsite.ge360Id, "TEMPLATE", "Applicato modello ${template.title}", "$added attività aggiunte")
         }
-        return added
+        added
     }
 
-    fun applyEstimate(jobsite: JobsiteRecord, estimate: EstimateRecord): Int {
+    fun applyEstimate(jobsite: JobsiteRecord, estimate: EstimateRecord): Int = writableDatabase.atomicWrite {
         val existing = tasks(jobsite.ge360Id).map { it.normalizedTitle }.toMutableSet()
         var order = maxOrder(jobsite.ge360Id)
         var added = 0
@@ -360,7 +360,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                 estimate.ge360Id
             )
         }
-        return added
+        added
     }
 
     fun addManualTask(jobsite: JobsiteRecord, title: String, detail: String = "", owner: String = ""): WorkflowTask {
@@ -382,12 +382,20 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         return task
     }
 
-    fun saveTask(task: WorkflowTask, recordChange: Boolean = true): Long {
+    fun saveTask(task: WorkflowTask, recordChange: Boolean = true, preserveRevision: Boolean = false): Long = writableDatabase.atomicWrite {
         val now = System.currentTimeMillis()
         if (task.ge360Id.isBlank()) task.ge360Id = UUID.randomUUID().toString()
         if (task.normalizedTitle.isBlank()) task.normalizedTitle = normalize(task.title)
         if (task.createdAt <= 0) task.createdAt = now
-        task.updatedAt = now
+        val current = if (task.id > 0) findTaskByGe360(task.ge360Id) else null
+        if (task.id > 0) {
+            check(current != null && current.id == task.id && current.jobsiteId == task.jobsiteId) { "Identità attività cambiata" }
+            if (recordChange) {
+                check(current.updatedAt == task.updatedAt) { "Attività modificata: aggiorna la schermata" }
+                OperationalTemplatePolicy.requireTransition(current,task.status,tasks(current.jobsiteId),taskPlans(current.jobsiteId))
+            }
+        }
+        if (!preserveRevision) task.updatedAt = maxOf(now,(current?.updatedAt ?: 0L)+1L)
         val id = if (task.id > 0) {
             // Legacy editors may hold an old copy. Omit the schedule columns from
             // their SQL UPDATE instead of reading and rewriting possibly stale dates.
@@ -396,13 +404,14 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                 values.remove("operations_date")
                 values.remove("operations_original_date")
             }
-            writableDatabase.update(TASKS, values, "id=?", arrayOf(task.id.toString()))
+            check(writableDatabase.update(TASKS, values, "id=? AND ge360_id=? AND jobsite_id=?",
+                arrayOf(task.id.toString(),task.ge360Id,task.jobsiteId))==1)
             task.id
         } else {
             writableDatabase.insertOrThrow(TASKS, null, taskValues(task)).also { task.id = it }
         }
         if (recordChange) recordEvent(task.jobsiteId, "TASK", task.title, "${task.source} · ${task.status}", task.ge360Id)
-        return id
+        id
     }
 
     /** Task, original date event and history are committed together.
@@ -545,12 +554,15 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         updateStatus(task, next)
     }
 
-    fun deleteTask(task: WorkflowTask) {
-        writableDatabase.delete(PLANS, "task_ge360_id=?", arrayOf(task.ge360Id))
-        writableDatabase.delete(TASKS, "id=?", arrayOf(task.id.toString()))
-        // Incoming dependencies are intentionally NOT auto-rewired:
-        // the schedule will expose a missing predecessor for manual correction.
-        recordEvent(task.jobsiteId, "TASK_DELETE", "Attività rimossa", task.title, task.ge360Id)
+    fun deleteTask(task: WorkflowTask) = writableDatabase.atomicWrite {
+        val current=findTaskByGe360(task.ge360Id) ?: error("Attività non più presente")
+        check(current.id==task.id && current.jobsiteId==task.jobsiteId && current.updatedAt==task.updatedAt) {
+            "Attività modificata: aggiorna la schermata"
+        }
+        OperationsIntegrityPolicy.requireDelete(current,taskPlans(current.jobsiteId))
+        writableDatabase.delete(PLANS,"task_ge360_id=?",arrayOf(current.ge360Id))
+        check(writableDatabase.delete(TASKS,"id=? AND ge360_id=?",arrayOf(current.id.toString(),current.ge360Id))==1)
+        recordEvent(current.jobsiteId,"TASK_DELETE","Attività rimossa",current.title,current.ge360Id)
     }
 
     fun notes(jobsiteId: String): List<JobsiteNote> {
@@ -672,7 +684,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         return out
     }
 
-    fun saveTaskPlan(plan: WorkflowTaskPlan) {
+    fun saveTaskPlan(plan: WorkflowTaskPlan) = writableDatabase.atomicWrite {
         val task = findTaskByGe360(plan.taskGe360Id) ?: error("La lavorazione non esiste più")
         val current = taskPlans(task.jobsiteId)
         TaskScheduleEngine.validateCandidate(task, plan, tasks(task.jobsiteId), current)
@@ -693,10 +705,14 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         if (prior != null) writableDatabase.update(PLANS, values,
             "task_ge360_id=?", arrayOf(plan.taskGe360Id))
         else writableDatabase.insertOrThrow(PLANS, null, values)
+        Unit
     }
 
-    fun removeTaskPlan(taskGe360Id: String) {
+    fun removeTaskPlan(taskGe360Id: String) = writableDatabase.atomicWrite {
+        val task=findTaskByGe360(taskGe360Id) ?: error("Attività non presente")
+        require(!OperationalTemplatePolicy.managed(task)) { "Il piano del modello non può essere rimosso; modifica le dipendenze" }
         writableDatabase.delete(PLANS, "task_ge360_id=?", arrayOf(taskGe360Id))
+        Unit
     }
 
     fun taskSchedule(
@@ -800,17 +816,15 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                 db.delete(LEARNING, null, null)
             }
             root.optJSONArray("tasks")?.let { rows ->
+                val seen=hashSetOf<String>()
                 for (i in 0 until rows.length()) {
+                    val rawId=rows.getJSONObject(i).optString("ge360Id")
+                    require(rawId.isNotBlank() && seen.add(rawId)) { "UUID attività mancante o duplicato" }
                     val incoming = taskFromJson(rows.getJSONObject(i))
-                    findTaskByGe360(incoming.ge360Id)?.let { existing ->
-                        incoming.id = existing.id
-                        // Old peer payloads omit new fields; merge must not erase a local schedule.
-                        if (incoming.operationsDate == null) incoming.operationsDate = existing.operationsDate
-                        if (incoming.operationsOriginalDate == null) incoming.operationsOriginalDate = existing.operationsOriginalDate
-                    }
-                    incoming.operationsDate?.takeIf { it.isNotEmpty() }?.let { LocalDate.parse(it) }
-                    incoming.operationsOriginalDate?.takeIf { it.isNotEmpty() }?.let { LocalDate.parse(it) }
-                    saveTask(incoming, recordChange = false)
+                    OperationsIntegrityPolicy.validateImported(incoming)
+                    val existing=findTaskByGe360(incoming.ge360Id)
+                    val effective=if(existing==null) incoming else OperationsIntegrityPolicy.mergeTask(existing,incoming)
+                    if(effective!==existing) saveTask(effective,recordChange=false,preserveRevision=true)
                     count++
                 }
             }
