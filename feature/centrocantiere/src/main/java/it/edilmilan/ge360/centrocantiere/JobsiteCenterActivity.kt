@@ -85,7 +85,6 @@ class JobsiteCenterActivity : AppCompatActivity() {
         }
 
         setContentView(buildScreen())
-        ensureStarterChecklist()
         refreshAll()
     }
 
@@ -270,6 +269,7 @@ class JobsiteCenterActivity : AppCompatActivity() {
         }
         if (rows.isEmpty()) return
 
+        val plans=workflowStore.taskPlans(jobsite.ge360Id)
         var lastPhase = ""
         rows.forEach { task ->
             if (task.phase != lastPhase) {
@@ -282,11 +282,11 @@ class JobsiteCenterActivity : AppCompatActivity() {
                     setPadding(dp(4), dp(12), dp(4), dp(5))
                 })
             }
-            checklistContainer.addView(taskCard(task))
+            checklistContainer.addView(taskCard(task,OperationalTemplatePolicy.impediment(task,rows,plans)))
         }
     }
 
-    private fun taskCard(task: WorkflowTask): View {
+    private fun taskCard(task: WorkflowTask, impediment: String?): View {
         val statusColor = when (task.status) {
             WorkflowStatuses.DONE -> Ge360Brand.Success
             WorkflowStatuses.IN_PROGRESS -> Ge360Brand.Accent
@@ -304,7 +304,8 @@ class JobsiteCenterActivity : AppCompatActivity() {
             isClickable = true
             isFocusable = true
             setOnClickListener {
-                workflowStore.cycleStatus(task)
+                runCatching { workflowStore.cycleStatus(task) }
+                    .onFailure { Toast.makeText(this@JobsiteCenterActivity,it.message ?: "Attività non modificata",Toast.LENGTH_LONG).show() }
                 refreshAll()
             }
             setOnLongClickListener {
@@ -343,6 +344,8 @@ class JobsiteCenterActivity : AppCompatActivity() {
                 })
                 val meta = buildList {
                     if (task.owner.isNotBlank()) add(task.owner)
+                    if (task.status!=WorkflowStatuses.DONE && impediment!=null) add(impediment)
+                    if (task.phase==OperationalTemplatePolicy.TECH_PHASE) add("Spunta solo dopo verifica reale")
                     if (task.photoRequired) add("📸 foto")
                     if (task.documentRequired) add("📄 documento")
                     if (task.workPackId.isNotBlank()) add("🧰 ${task.workPackId}")
@@ -436,28 +439,8 @@ class JobsiteCenterActivity : AppCompatActivity() {
         }
     }
 
-    private fun ensureStarterChecklist() {
-        if (workflowStore.tasks(jobsite.ge360Id).isNotEmpty()) return
-        val estimate = preferredEstimate(estimateStore.forJobsite(jobsite.ge360Id))
-        val template = WorkflowTemplates.suggestedFor(jobsite.workType)
-        val templateAdded = workflowStore.applyTemplate(jobsite, template)
-        val estimateAdded = estimate?.let { workflowStore.applyEstimate(jobsite, it) } ?: 0
-        if (templateAdded + estimateAdded > 0) {
-            workflowStore.recordEvent(jobsite.ge360Id, "INIT", "Centro Cantiere inizializzato", "Modello ${template.title}${estimate?.let { value -> " + preventivo ${value.number}" } ?: ""}")
-        }
-    }
-
     private fun showTemplateDialog() {
-        val rows = WorkflowTemplates.ALL
-        AlertDialog.Builder(this)
-            .setTitle("Applica modello lavorazioni")
-            .setItems(rows.map { "${it.title} · ${it.tasks.size} attività" }.toTypedArray()) { _, index ->
-                val added = workflowStore.applyTemplate(jobsite, rows[index])
-                Toast.makeText(this, "$added attività aggiunte", Toast.LENGTH_SHORT).show()
-                refreshAll()
-            }
-            .setNegativeButton("Annulla", null)
-            .show()
+        OperationalTemplateDialog(this,jobsite) { refreshAll() }.show()
     }
 
     private fun showEstimateImport() {
@@ -470,9 +453,16 @@ class JobsiteCenterActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("Genera dal preventivo")
             .setItems(rows.map { "${it.number} · ${it.status} · ${money(it.finalTotal)}" }.toTypedArray()) { _, index ->
-                val added = workflowStore.applyEstimate(jobsite, rows[index])
-                Toast.makeText(this, "$added lavorazioni aggiunte senza duplicati", Toast.LENGTH_SHORT).show()
-                refreshAll()
+                val estimate=rows[index]
+                val selected=estimate.items.filter { it.included && !it.optional }
+                AlertDialog.Builder(this).setTitle("Conferma importazione")
+                    .setMessage(selected.joinToString("\n") { WorkflowTemplates.fromEstimateItem(it).title }+
+                        "\n\nVerranno aggiunte solo lavorazioni non già presenti, senza assegnare date o costi.")
+                    .setNegativeButton("Annulla",null).setPositiveButton("Importa") { _,_ ->
+                        runCatching { workflowStore.applyEstimate(jobsite,estimate) }.onSuccess { added ->
+                            Toast.makeText(this,"$added lavorazioni aggiunte",Toast.LENGTH_SHORT).show(); refreshAll()
+                        }.onFailure { Toast.makeText(this,it.message ?: "Importazione non riuscita",Toast.LENGTH_LONG).show() }
+                    }.show()
             }
             .setNegativeButton("Annulla", null)
             .show()
@@ -545,7 +535,8 @@ class JobsiteCenterActivity : AppCompatActivity() {
             .setItems(actions.toTypedArray()) { _, index ->
                 when {
                     index < WorkflowStatuses.ALL.size ->
-                        workflowStore.updateStatus(task, WorkflowStatuses.ALL[index])
+                        runCatching { workflowStore.updateStatus(task, WorkflowStatuses.ALL[index]) }
+                            .onFailure { Toast.makeText(this,it.message ?: "Attività non modificata",Toast.LENGTH_LONG).show() }
                     index == WorkflowStatuses.ALL.size ->
                         startActivity(Intent(this, JobsiteTaskPlanActivity::class.java).apply {
                             putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, jobsite.ge360Id)

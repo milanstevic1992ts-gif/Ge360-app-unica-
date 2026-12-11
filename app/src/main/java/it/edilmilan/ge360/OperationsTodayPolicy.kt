@@ -7,7 +7,8 @@ import java.time.LocalDate
 
 /** No new task owner. Only the canonical workflow UUID is used for commands. */
 internal data class OperationsBoardSite(val id: String, val label: String)
-internal data class OperationsBoardRow(val site: OperationsBoardSite, val task: OperationsWorkflowItem)
+internal data class OperationsBoardRow(val site: OperationsBoardSite, val task: OperationsWorkflowItem,
+    val impediment: String? = null, val technicalCheck: Boolean = false)
 internal data class OperationsBoardGroup(val site: OperationsBoardSite, val rows: List<OperationsBoardRow>)
 internal data class OperationsBoardSnapshot(
     val day: LocalDate,
@@ -39,7 +40,7 @@ internal object OperationsTodayPolicy {
                 OperationsPlanningState.UNPLANNED -> 2
                 OperationsPlanningState.FUTURE -> 3
             }
-        }.thenByDescending { it.task.state == OperationsExecutionState.BLOCKED }
+        }.thenBy { it.impediment != null }.thenByDescending { it.task.state == OperationsExecutionState.BLOCKED }
             .thenBy { it.task.plannedDate }.thenBy { it.task.taskUuid }
         val groups = visible.groupBy { it.site }.map { (site, items) ->
             OperationsBoardGroup(site, items.sortedWith(rank))
