@@ -77,6 +77,7 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
         createPersonnelTable(db)
         createPersonnelPlanningTable(db)
         createDashboardIndex(db)
+        createCrewTables(db)
     }
 
     private fun createDashboardIndex(db: SQLiteDatabase) {
@@ -96,6 +97,7 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
         }
         if (oldVersion < 4) createPersonnelPlanningTable(db)
         if (oldVersion < 5) createDashboardIndex(db)
+        if (oldVersion < 6) createCrewTables(db)
     }
 
     private fun createPersonnelTable(db: SQLiteDatabase) {
@@ -140,6 +142,92 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_assignment_week ON $ASSIGNMENT_TABLE(work_date, personnel_id)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_assignment_jobsite ON $ASSIGNMENT_TABLE(jobsite_id, work_date)")
     }
+
+    private fun createCrewTables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS crew_presets (uuid TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, members_json TEXT NOT NULL, updated_at INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS crew_availability (personnel_id TEXT NOT NULL, work_date TEXT NOT NULL, capacity_minutes INTEGER NOT NULL, reason TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(personnel_id, work_date))")
+    }
+
+    fun crewPresets(): List<CrewPreset> {
+        val rows = mutableListOf<CrewPreset>()
+        readableDatabase.query("crew_presets",null,null,null,null,null,"name COLLATE NOCASE, uuid").use { c ->
+            while(c.moveToNext()) {
+                val members=JSONArray(c.getString(c.getColumnIndexOrThrow("members_json")))
+                rows += CrewPreset(c.getString(c.getColumnIndexOrThrow("uuid")),c.getString(c.getColumnIndexOrThrow("name")),
+                    (0 until members.length()).map { members.getString(it) },c.getLong(c.getColumnIndexOrThrow("updated_at")))
+            }
+        }
+        return rows
+    }
+
+    fun crewAvailability(from: LocalDate? = null, until: LocalDate? = null): List<CrewAvailability> {
+        val clauses=mutableListOf<String>(); val args=mutableListOf<String>()
+        from?.let { clauses += "work_date>=?"; args += it.toString() }
+        until?.let { clauses += "work_date<=?"; args += it.toString() }
+        val rows=mutableListOf<CrewAvailability>()
+        readableDatabase.query("crew_availability",null,clauses.takeIf { it.isNotEmpty() }?.joinToString(" AND "),
+            args.takeIf { it.isNotEmpty() }?.toTypedArray(),null,null,"work_date, personnel_id").use { c ->
+            while(c.moveToNext()) rows += CrewAvailability(c.getString(c.getColumnIndexOrThrow("personnel_id")),
+                LocalDate.parse(c.getString(c.getColumnIndexOrThrow("work_date"))),
+                c.getInt(c.getColumnIndexOrThrow("capacity_minutes")),c.getString(c.getColumnIndexOrThrow("reason")),
+                c.getLong(c.getColumnIndexOrThrow("updated_at")))
+        }
+        return rows
+    }
+
+    private fun writeCrewPreset(value: CrewPreset) {
+        require(UUID.fromString(value.uuid).toString()==value.uuid && value.name.isNotBlank() &&
+            value.name.length<=100 && value.memberIds.isNotEmpty() &&
+            value.memberIds.distinct().size==value.memberIds.size && value.memberIds.all { it.isNotBlank() })
+        val existing=crewPresets().firstOrNull { it.uuid==value.uuid }
+        if(existing!=null && existing.updatedAt>=value.updatedAt) return
+        writableDatabase.insertWithOnConflict("crew_presets",null,ContentValues().apply {
+            put("uuid",value.uuid); put("name",value.name); put("members_json",JSONArray(value.memberIds).toString())
+            put("updated_at",value.updatedAt)
+        },SQLiteDatabase.CONFLICT_REPLACE).also { check(it!=-1L) }
+    }
+
+    fun saveCrewPreset(name: String, members: List<String>): CrewPreset = writableDatabase.atomicWrite {
+        require(members.all { getPersonnel(it)?.active==true }) { "Verifica le persone attive" }
+        val value=CrewPreset(UUID.randomUUID().toString(),name.trim(),members.toList(),System.currentTimeMillis())
+        writeCrewPreset(value)
+        value
+    }
+
+    private fun writeCrewAvailability(value: CrewAvailability) {
+        require(value.personnelId.isNotBlank() && value.capacityMinutes in 0..1440 && value.reason.length<=100)
+        val existing=crewAvailability(value.date,value.date).firstOrNull { it.personnelId==value.personnelId }
+        if(existing!=null && existing.updatedAt>=value.updatedAt) return
+        writableDatabase.insertWithOnConflict("crew_availability",null,ContentValues().apply {
+            put("personnel_id",value.personnelId); put("work_date",value.date.toString())
+            put("capacity_minutes",value.capacityMinutes); put("reason",value.reason); put("updated_at",value.updatedAt)
+        },SQLiteDatabase.CONFLICT_REPLACE).also { check(it!=-1L) }
+    }
+
+    fun setCrewAvailability(id: String,date: LocalDate,minutes: Int,reason: String) = writableDatabase.atomicWrite {
+        require(getPersonnel(id)!=null) { "Persona non presente" }
+        val previous=crewAvailability(date,date).firstOrNull { it.personnelId==id }
+        writeCrewAvailability(CrewAvailability(id,date,minutes,reason.trim(),
+            maxOf(System.currentTimeMillis(),(previous?.updatedAt ?: 0L)+1L)))
+    }
+
+    /** Existing assignments remain the only work-plan records. No timers or pay writes.
+     * Validate the entire batch before inserting any row, then commit all or none. */
+    fun saveCrewBatch(job: JobsiteRecord, request: CrewBatchRequest, confirmWarnings: Boolean): Int =
+        writableDatabase.atomicWrite {
+            val people=request.personnelIds.map { id ->
+                getPersonnel(id)?.takeIf { it.active } ?: error("Persona non attiva o non presente")
+            }
+            CrewPlanningPolicy.checkNew(request,job.ge360Id,assignments(request.date,request.date,includeCancelled=true),
+                crewAvailability(request.date,request.date),confirmWarnings)
+            people.forEach { person ->
+                saveAssignment(PersonnelAssignment(personnelId=person.ge360Id,personnelName=person.name,
+                    jobsiteId=job.ge360Id,jobsiteCode=job.code,jobsiteTitle=job.displayTitle(),
+                    workDate=request.date.toString(),plannedMinutes=request.minutes,hourlyRate=person.hourlyRate,
+                    note=request.note.trim()),requireNew=true)
+            }
+            people.size
+        }
 
     // ---- Personale ---------------------------------------------------------
 
@@ -622,6 +710,13 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
             })
             .put("personnel", JSONArray().apply { personnel(false).forEach { put(personnelToJson(it)) } })
             .put("assignments", JSONArray().apply { assignments(includeCancelled = true).forEach { put(assignmentToJson(it)) } })
+        root.put("crewPresets",JSONArray().apply { crewPresets().forEach { crew ->
+            put(JSONObject().put("uuid",crew.uuid).put("name",crew.name).put("memberIds",JSONArray(crew.memberIds)).put("updatedAt",crew.updatedAt))
+        } })
+        root.put("crewAvailability",JSONArray().apply { crewAvailability().forEach { row ->
+            put(JSONObject().put("personnelId",row.personnelId).put("date",row.date.toString())
+                .put("capacityMinutes",row.capacityMinutes).put("reason",row.reason).put("updatedAt",row.updatedAt))
+        } })
         root.put("sessions", JSONArray().apply { readSessions(null, null, "started_at ASC").forEach { put(sessionToJson(it)) } })
         root.put("reports", JSONArray().apply { reports(Int.MAX_VALUE).reversed().forEach { put(reportToJson(it)) } })
         return root.toString(2)
@@ -638,6 +733,8 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
                 db.delete("work_sessions", null, null)
                 db.delete("daily_reports", null, null)
                 db.delete(ASSIGNMENT_TABLE, null, null)
+                db.delete("crew_presets", null, null)
+                db.delete("crew_availability", null, null)
                 db.delete(PERSONNEL_TABLE, null, null)
             }
 
@@ -668,6 +765,22 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
                 imported++
             }
 
+            root.optJSONArray("crewPresets")?.let { rows ->
+                for(i in 0 until rows.length()) {
+                    val row=rows.getJSONObject(i); val members=row.getJSONArray("memberIds")
+                    writeCrewPreset(CrewPreset(row.getString("uuid"),row.getString("name"),
+                        (0 until members.length()).map { members.getString(it) },row.getLong("updatedAt")))
+                    imported++
+                }
+            }
+            root.optJSONArray("crewAvailability")?.let { rows ->
+                for(i in 0 until rows.length()) {
+                    val row=rows.getJSONObject(i)
+                    writeCrewAvailability(CrewAvailability(row.getString("personnelId"),LocalDate.parse(row.getString("date")),
+                        row.getInt("capacityMinutes"),row.getString("reason"),row.getLong("updatedAt")))
+                    imported++
+                }
+            }
             val legacyRate = root.optDouble("hourlyCost", 0.0).coerceAtLeast(0.0)
             val sessionRows = root.optJSONArray("sessions") ?: JSONArray()
             for (i in 0 until sessionRows.length()) {
@@ -818,7 +931,7 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
 
     companion object {
         private const val DB_NAME = "ge360_giornata.db"
-        private const val DB_VERSION = 5
+        private const val DB_VERSION = 6
         private const val PERSONNEL_TABLE = "personnel"
         private const val ASSIGNMENT_TABLE = "personnel_assignments"
         private const val STANDARD_DAY_MINUTES = 480
