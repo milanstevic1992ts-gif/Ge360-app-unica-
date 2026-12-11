@@ -1072,7 +1072,7 @@ class ScannerActivity : AppCompatActivity() {
                 0 -> if(contextJobsite!=null) selectFolder(SmartArchivePolicy.Filter()) else chooseSite(rows,true)
                 1 -> chooseSupplier(rows,true)
                 2 -> {
-                    val groups=rows.filter{SmartArchivePolicy.fir(it).isNotBlank()}.groupBy(SmartArchivePolicy::folder).entries
+                    val groups=rows.filter{SmartArchivePolicy.fir(it).isNotBlank()}.groupBy(SmartArchivePolicy::folder).entries.toList()
                     if(groups.isEmpty()) Toast.makeText(this,"Nessun fascicolo FIR",Toast.LENGTH_SHORT).show()
                     else geSearchChoice("Fascicoli FIR",listOf("Tutti")+groups.map{g ->
                         g.value.first().documentNumber+" · "+g.value.first().jobsiteTitle.ifBlank{"Senza cantiere"}+
