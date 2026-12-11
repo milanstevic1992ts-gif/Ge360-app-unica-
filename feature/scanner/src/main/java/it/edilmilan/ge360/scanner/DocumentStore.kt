@@ -31,7 +31,8 @@ data class ScannerDocument(
     var createdAt: Long = System.currentTimeMillis(),
     var updatedAt: Long = System.currentTimeMillis(),
     var toolName: String = "",
-    var toolType: String = ""
+    var toolType: String = "",
+    var supplierVat: String = ""
 ) {
     companion object {
         const val STATUS_REVIEWED = "REVIEWED"
@@ -66,7 +67,8 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL,
                 tool_name TEXT NOT NULL DEFAULT '',
-                tool_type TEXT NOT NULL DEFAULT ''
+                tool_type TEXT NOT NULL DEFAULT '',
+                supplier_vat TEXT NOT NULL DEFAULT ''
             )""".trimIndent()
         )
         db.execSQL("CREATE INDEX idx_scanner_date ON $TABLE(document_date DESC, created_at DESC)")
@@ -79,6 +81,7 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             db.execSQL("ALTER TABLE $TABLE ADD COLUMN tool_name TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE $TABLE ADD COLUMN tool_type TEXT NOT NULL DEFAULT ''")
         }
+        if (oldVersion < 3) db.execSQL("ALTER TABLE $TABLE ADD COLUMN supplier_vat TEXT NOT NULL DEFAULT ''")
     }
 
     /** Archivio generale: ogni documento esiste una sola volta e può anche essere associato a un cantiere. */
@@ -173,6 +176,7 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
                 put("document_date", d.documentDate)
                 put("document_number", d.documentNumber)
                 put("supplier", d.supplier)
+                put("supplier_vat", d.supplierVat)
                 put("category", d.category)
                 if (d.taxableAmount != null) put("taxable_amount", d.taxableAmount)
                 if (d.vatAmount != null) put("vat_amount", d.vatAmount)
@@ -205,8 +209,8 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         val q = query.trim()
         if (q.isNotBlank()) {
             val like = "%$q%"
-            clauses += "(supplier LIKE ? OR document_number LIKE ? OR document_date LIKE ? OR type LIKE ? OR category LIKE ? OR jobsite_code LIKE ? OR jobsite_title LIKE ? OR ocr_text LIKE ? OR tool_name LIKE ? OR tool_type LIKE ?)"
-            repeat(10) { args += like }
+            clauses += "(supplier LIKE ? OR document_number LIKE ? OR document_date LIKE ? OR type LIKE ? OR category LIKE ? OR jobsite_code LIKE ? OR jobsite_title LIKE ? OR ocr_text LIKE ? OR tool_name LIKE ? OR tool_type LIKE ? OR supplier_vat LIKE ?)"
+            repeat(11) { args += like }
         }
         val where = clauses.takeIf { it.isNotEmpty() }?.joinToString(" AND ")
         val out = mutableListOf<ScannerDocument>()
@@ -228,6 +232,7 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         put("document_date", d.documentDate)
         put("document_number", d.documentNumber)
         put("supplier", d.supplier)
+        put("supplier_vat", d.supplierVat)
         put("category", d.category)
         if (d.taxableAmount == null) putNull("taxable_amount") else put("taxable_amount", d.taxableAmount)
         if (d.vatAmount == null) putNull("vat_amount") else put("vat_amount", d.vatAmount)
@@ -268,7 +273,8 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         createdAt = c.getLong(c.getColumnIndexOrThrow("created_at")),
         updatedAt = c.getLong(c.getColumnIndexOrThrow("updated_at")),
         toolName = c.getString(c.getColumnIndexOrThrow("tool_name")),
-        toolType = c.getString(c.getColumnIndexOrThrow("tool_type"))
+        toolType = c.getString(c.getColumnIndexOrThrow("tool_type")),
+        supplierVat = c.getString(c.getColumnIndexOrThrow("supplier_vat"))
     )
 
     private fun Cursor.nullableDouble(name: String): Double? {
@@ -279,6 +285,6 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
     companion object {
         private const val TABLE = "scanner_documents"
         private const val DB_NAME = "ge360_scanner.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
     }
 }
