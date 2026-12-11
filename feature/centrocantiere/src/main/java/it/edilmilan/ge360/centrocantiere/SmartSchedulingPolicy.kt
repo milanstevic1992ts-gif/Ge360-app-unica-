@@ -15,7 +15,7 @@ object SmartSchedulingPolicy {
     }
 
     /** Only explicit shared personnel UUIDs; unknown hours are potential conflicts. */
-    data class Conflict(val otherId:String,val title:String,val sharedPeople:Int,val exact:Boolean)
+    data class Conflict(val otherId:String,val title:String,val sharedPeople:Int,val exact:Boolean,val confirmationKey:String)
     fun conflicts(item:OperationsWorkflowItem,others:List<OperationsWorkflowItem>):List<Conflict> {
         val start=item.plannedDate ?: return emptyList()
         if(!item.isOpen || item.details.personnelIds.isEmpty()) return emptyList()
@@ -24,13 +24,16 @@ object SmartSchedulingPolicy {
             .mapNotNull { other ->
                 val os=other.plannedDate!!
                 val oe=other.plannedEndDate ?: os
-                val shared=item.details.personnelIds.intersect(other.details.personnelIds.toSet()).size
+                val sharedIds=item.details.personnelIds.intersect(other.details.personnelIds.toSet()).sorted()
+                val shared=sharedIds.size
                 if(shared==0 || start>oe || os>end) return@mapNotNull null
                 val a=item.details.startMinute; val b=other.details.startMinute
                 val exact=a!=null && b!=null && item.details.durationMinutes>0 && other.details.durationMinutes>0
                 if(exact && a!=null && b!=null && !(a<b+other.details.durationMinutes && b<a+item.details.durationMinutes)) return@mapNotNull null
-                Conflict(other.taskUuid,other.title,shared,exact)
-            }.distinctBy { it.otherId }.sortedBy { it.title }.toList()
+                val pair=listOf(item.taskUuid,other.taskUuid).sorted().joinToString(":")
+                val slots=listOf(item,other).sortedBy { it.taskUuid }.joinToString("|") { "${it.plannedDate}/${it.plannedEndDate}/${it.details.startMinute}/${it.details.durationMinutes}" }
+                Conflict(other.taskUuid,other.title,shared,exact,pair+"|"+slots+"|"+sharedIds.joinToString(","))
+            }.distinctBy { it.confirmationKey }.sortedBy { it.title }.toList()
     }
 
     fun reassigned(item:OperationsWorkflowItem,people:List<String>):OperationsWorkflowItem {
@@ -96,7 +99,7 @@ object SmartSchedulingPolicy {
         val ids=proposals.map { it.taskUuid }.toSet()
         require(ids.size==proposals.size)
         val final=others.filter { it.taskUuid !in ids }+proposals
-        return proposals.flatMap { conflicts(it,final) }.distinctBy { it.otherId }.sortedBy { it.title }
+        return proposals.flatMap { conflicts(it,final) }.distinctBy { it.confirmationKey }.sortedBy { it.title }
     }
 
     /** Restore the exact previous open state, only against the completed revision. */

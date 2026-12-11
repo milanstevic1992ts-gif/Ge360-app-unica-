@@ -77,4 +77,19 @@ class SmartSchedulingPolicyTest {
         val merged=OperationsIntegrityPolicy.mergeTask(row,row.copy(operationsDetails=old,title="Nuovo",updatedAt=row.updatedAt+1))
         assertEquals(copy.details.series,OperationsWorkflowPolicy.project(merged).details.series)
     }
+    @Test fun changedConflictRequiresNewConfirmation() {
+        val item=OperationsWorkflowPolicy.project(task())
+        val other=item.copy(taskUuid="b")
+        val key=SmartSchedulingPolicy.conflicts(item,listOf(other)).single().confirmationKey
+        val changed=other.copy(details=other.details.copy(startMinute=510))
+        assertNotEquals(key,SmartSchedulingPolicy.conflicts(item,listOf(changed)).single().confirmationKey)
+    }
+    @Test fun seriesIdentityCannotBeForgedOrDuplicated() {
+        val t=task()
+        val rows=SmartSchedulingPolicy.copies(t,OperationsWorkflowPolicy.project(t),person,date,2,7)
+            .map { QuickCapturePolicy.candidate(it,"site","Bagno") }
+        OperationsIntegrityPolicy.validateSeriesMembership(rows)
+        assertTrue(runCatching { OperationsIntegrityPolicy.validateSeriesMembership(rows+rows.first()) }.isFailure)
+        assertTrue(runCatching { OperationsIntegrityPolicy.validateSeriesMembership(listOf(rows.first().copy(ge360Id=id))) }.isFailure)
+    }
 }

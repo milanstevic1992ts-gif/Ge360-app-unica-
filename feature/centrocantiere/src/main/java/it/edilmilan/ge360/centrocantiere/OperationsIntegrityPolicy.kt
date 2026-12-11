@@ -50,6 +50,20 @@ object OperationsIntegrityPolicy {
         require(result.updatedAt>existing.updatedAt) {"Conflitto revisione attività: conserva i dati locali e verifica"}
         return result
     }
+    fun validateSeriesMembership(tasks:List<WorkflowTask>) {
+        val members=tasks.mapNotNull { task ->
+            QuickTaskDetails.decode(task.operationsDetails).series?.let { task to it }
+        }
+        members.groupBy { it.second.id }.values.forEach { group ->
+            val first=group.first()
+            require(group.all { (task,link) ->
+                task.jobsiteId==first.first.jobsiteId && link.count==first.second.count &&
+                    task.ge360Id==java.util.UUID.nameUUIDFromBytes(("ge360-repeat:"+link.id+":"+link.index).toByteArray(Charsets.UTF_8)).toString()
+            }) { "Identità serie incoerente" }
+            require(group.map { it.second.index }.distinct().size==group.size) { "Ricorrenza duplicata" }
+        }
+    }
+
     fun requireDelete(task:WorkflowTask,plans:List<WorkflowTaskPlan>) {
         require(plans.none{task.ge360Id in it.predecessorIds}) {
             "Attività utilizzata come predecessore: correggi prima le dipendenze"

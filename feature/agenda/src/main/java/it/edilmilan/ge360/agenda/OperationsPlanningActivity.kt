@@ -460,15 +460,14 @@ class OperationsPlanningActivity : AppCompatActivity() {
         geLoad(work={
             verifySite(row.item)
             val others=JobsiteWorkflowStore(applicationContext).use { it.schedulingItems() }
-            val sites=JobsiteStore(applicationContext).use { it.list().filter { j -> j.status!=JobsiteStore.STATUS_ARCHIVED && j.status!=JobsiteStore.STATUS_COMPLETED }.map { j -> j.ge360Id }.toSet() }
-            SmartSchedulingPolicy.conflicts(proposal,others.filter { it.jobsiteUuid in sites || it.jobsiteUuid==QuickCapturePolicy.GENERAL_SCOPE })
+            SmartSchedulingPolicy.conflicts(proposal,others)
         }) { result ->
             busy=false
             result.onSuccess { conflicts ->
                 fun persist() {
                     if(busy)return
                     busy=true
-                    geLoad(work={verifySite(row.item);JobsiteWorkflowStore(applicationContext).use { it.reassignOperations(row.item,ids) }}) { saved ->
+                    geLoad(work={verifySite(row.item);JobsiteWorkflowStore(applicationContext).use { it.reassignOperations(row.item,ids,conflicts.map { c -> c.confirmationKey }.toSet()) }}) { saved ->
                         busy=false;reload()
                         Toast.makeText(this,if(saved.isSuccess) "Assegnazioni aggiornate" else "Modifica non confermata",Toast.LENGTH_SHORT).show()
                     }
@@ -546,7 +545,7 @@ class OperationsPlanningActivity : AppCompatActivity() {
                             if(!busy) {
                                 busy=true
                                 geLoad(work={verifySite(row.item);JobsiteWorkflowStore(applicationContext).use {
-                                    it.rescheduleSeries(row.item,target,today,moves,conflicts.map { c -> c.otherId }.toSet())
+                                    it.rescheduleSeries(row.item,target,today,moves,conflicts.map { c -> c.confirmationKey }.toSet())
                                 }}) { saved ->
                                     busy=false;reload()
                                     Toast.makeText(this,if(saved.isSuccess) "Serie aggiornata" else "Serie non modificata: verifica e riprova",Toast.LENGTH_LONG).show()
@@ -583,7 +582,7 @@ class OperationsPlanningActivity : AppCompatActivity() {
                                 if(!busy) {
                                     busy=true
                                     geLoad(work={verifySite(row.item);JobsiteWorkflowStore(applicationContext).use {
-                                        it.duplicateOperations(row.item,id,date,count,interval,conflicts.map { c -> c.otherId }.toSet())
+                                        it.duplicateOperations(row.item,id,date,count,interval,conflicts.map { c -> c.confirmationKey }.toSet())
                                     }}) { result ->
                                         busy=false;reload()
                                         Toast.makeText(this,if(result.isSuccess) "Attività create" else "Salvataggio non confermato: verifica prima di riprovare",Toast.LENGTH_LONG).show()
@@ -610,16 +609,15 @@ class OperationsPlanningActivity : AppCompatActivity() {
         geLoad(work={
             verifySite(row.item)
             val others=JobsiteWorkflowStore(applicationContext).use { it.schedulingItems() }
-            val sites=JobsiteStore(applicationContext).use { it.list().filter { j -> j.status!=JobsiteStore.STATUS_ARCHIVED && j.status!=JobsiteStore.STATUS_COMPLETED }.map { j -> j.ge360Id }.toSet() }
-            SmartSchedulingPolicy.conflicts(proposal,others.filter { it.jobsiteUuid in sites || it.jobsiteUuid==QuickCapturePolicy.GENERAL_SCOPE })
+            SmartSchedulingPolicy.conflicts(proposal,others)
         }) { result ->
             busy=false
             result.onSuccess { conflicts ->
                 if(conflicts.isEmpty()) saveWithReason(row,date,reason,end,minute,emptySet())
                 else MaterialAlertDialogBuilder(this).setTitle("Possibili sovrapposizioni")
                     .setMessage(conflicts.take(8).joinToString("\n") { it.title+" · "+it.sharedPeople+" persone · "+if(it.exact) "orari sovrapposti" else "orario non definito" }+
-                        "\nControllo indicativo sulle lavorazioni assegnate, non sulle presenze.")
-                    .setNegativeButton("Annulla",null).setPositiveButton("Sposta comunque"){_,_->saveWithReason(row,date,reason,end,minute,conflicts.map { it.otherId }.toSet())}.show()
+                        "\nControllo indicativo sulle lavorazioni aperte registrate, anche in cantieri non attivi; non sulle presenze.")
+                    .setNegativeButton("Annulla",null).setPositiveButton("Sposta comunque"){_,_->saveWithReason(row,date,reason,end,minute,conflicts.map { it.confirmationKey }.toSet())}.show()
             }.onFailure { Toast.makeText(this,"Conflitti non verificabili: nessuna modifica",Toast.LENGTH_LONG).show();reload() }
         }
     }

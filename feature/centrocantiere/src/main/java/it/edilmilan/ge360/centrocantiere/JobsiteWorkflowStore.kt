@@ -481,7 +481,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
             require(reason.length <= 500)
             val current = findTaskByGe360(expected.taskUuid) ?: error("Attività non più presente")
             val next = OperationsSchedulePolicy.rescheduled(current, expected, date, end,startMinute)
-            if(allowedConflicts!=null) require(SmartSchedulingPolicy.conflicts(OperationsWorkflowPolicy.project(next),schedulingItems()).all { it.otherId in allowedConflicts }) { "Nuovi conflitti: verifica prima di spostare" }
+            if(allowedConflicts!=null) require(SmartSchedulingPolicy.conflicts(OperationsWorkflowPolicy.project(next),schedulingItems()).all { it.confirmationKey in allowedConflicts }) { "Nuovi conflitti: verifica prima di spostare" }
             if (next === current) OperationsWorkflowPolicy.project(current)
             else {
                 val revision = maxOf(System.currentTimeMillis(), current.updatedAt + 1L)
@@ -512,7 +512,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
             val actual=SmartSchedulingPolicy.seriesMoves(selected,all,target,today)
             check(actual==expected) { "Serie modificata: aggiorna l'anteprima" }
             val conflicts=SmartSchedulingPolicy.batchConflicts(actual.map { it.after },all)
-            require(conflicts.all { it.otherId in allowedConflicts }) { "Nuovi conflitti: verifica la pianificazione" }
+            require(conflicts.all { it.confirmationKey in allowedConflicts }) { "Nuovi conflitti: verifica la pianificazione" }
             actual.map { move -> rescheduleOperations(move.before,move.after.plannedDate,"Spostamento serie",
                 move.after.plannedEndDate,move.after.details.startMinute) }
         }.also { signalReminderChange() }
@@ -524,11 +524,12 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         }
     }
 
-    fun reassignOperations(expected:OperationsWorkflowItem,people:List<String>):OperationsWorkflowItem =
+    fun reassignOperations(expected:OperationsWorkflowItem,people:List<String>,allowedConflicts:Set<String>?=null):OperationsWorkflowItem =
         writableDatabase.atomicWrite {
             val current=findTaskByGe360(expected.taskUuid) ?: error("Attività non più presente")
             check(OperationsWorkflowPolicy.project(current)==expected) { "Attività cambiata: aggiorna la schermata" }
             val proposed=SmartSchedulingPolicy.reassigned(expected,people)
+            if(allowedConflicts!=null) require(SmartSchedulingPolicy.conflicts(proposed,schedulingItems()).all { it.confirmationKey in allowedConflicts }) { "Nuovi conflitti: verifica le assegnazioni" }
             QuickTaskReferences.verify(appContext,current.jobsiteId,QuickTaskDetails(personnelIds=proposed.details.personnelIds))
             if(proposed.details==expected.details) expected else {
                 val revision=maxOf(System.currentTimeMillis(),current.updatedAt+1L)
@@ -548,7 +549,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
             val requests=SmartSchedulingPolicy.copies(source,expected,commandUuid,first,count,intervalDays)
             if(allowedConflicts!=null) {
                 val proposed=requests.map { OperationsWorkflowPolicy.project(QuickCapturePolicy.candidate(it,source.jobsiteId,source.workType)) }
-                require(SmartSchedulingPolicy.batchConflicts(proposed,schedulingItems()).all { it.otherId in allowedConflicts }) { "Nuovi conflitti: verifica prima di creare" }
+                require(SmartSchedulingPolicy.batchConflicts(proposed,schedulingItems()).all { it.confirmationKey in allowedConflicts }) { "Nuovi conflitti: verifica prima di creare" }
             }
             requests.map { request ->
                 val candidate=QuickCapturePolicy.candidate(request,source.jobsiteId,source.workType)
@@ -939,6 +940,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                     count++
                 }
             }
+            OperationsIntegrityPolicy.validateSeriesMembership(allTasks())
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -954,7 +956,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
     fun reminderItems(): List<OperationsWorkflowItem> = allTasks().asSequence().filter { it.operationsDetails!=null && it.status!=WorkflowStatuses.DONE && it.status!=WorkflowStatuses.NOT_NEEDED }
         .mapNotNull { runCatching { OperationsWorkflowPolicy.project(it) }.getOrNull() }.filter { it.details.reminderLead!=null }.toList()
 
-    private fun signalReminderChange() { runCatching { appContext.sendBroadcast(android.content.Intent("it.edilmilan.ge360.agenda.WORKFLOW_CHANGED").setPackage(appContext.packageName)) } }
+    private fun signalReminderChange() { runCatching { if(!writableDatabase.inTransaction()) appContext.sendBroadcast(android.content.Intent("it.edilmilan.ge360.agenda.WORKFLOW_CHANGED").setPackage(appContext.packageName)) } }
 
     private fun allTasks(): List<WorkflowTask> {
         val out = mutableListOf<WorkflowTask>()
