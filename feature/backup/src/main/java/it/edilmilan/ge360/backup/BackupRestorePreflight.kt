@@ -387,6 +387,10 @@ internal class BackupRestorePreflight(private val context: Context, private val 
                 daily = daily.exportJson(prepareCatalog = false),
                 finances = finances.exportJson()
             )
+            JobsiteWorkflowStore(context).use { workflow ->
+                OperationsRestorePolicy.check(workflow.exportJson(), readOptionalModule(file,"modules/centro-cantiere.json"),
+                    local.daily,incoming.daily,replaceAll)
+            }
             return RestoreGraphV11.check(incoming, local, replaceAll)
         } finally {
             closeAll(clients, jobs, estimates, plans, documents, gallery, daily, finances, jobsiteArchive)
