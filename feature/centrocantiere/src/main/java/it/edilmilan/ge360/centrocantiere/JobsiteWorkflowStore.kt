@@ -337,6 +337,21 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
     }
 
     /** Operations Center adapter. Includes closed tasks for history, without copies. */
+    /** A completion date is an actual status event, not the task's last edit.
+     * Scope and half-open time window are explicit; the dashboard separately checks
+     * that the task is still completed (a reopened task must not be shown as done). */
+    fun operationsCompletedIds(jobsiteId: String, fromInclusive: Long, untilExclusive: Long): Set<String> {
+        require(jobsiteId.isNotBlank() && fromInclusive < untilExclusive)
+        val ids = mutableSetOf<String>()
+        readableDatabase.query(true, EVENTS, arrayOf("entity_id"),
+            "jobsite_id=? AND event_type=? AND detail=? AND created_at>=? AND created_at<?",
+            arrayOf(jobsiteId, "TASK_STATUS", WorkflowStatuses.DONE, fromInclusive.toString(), untilExclusive.toString()),
+            null, null, null, null).use { c ->
+            while (c.moveToNext()) c.getString(0)?.takeIf { it.isNotBlank() }?.let { ids.add(it) }
+        }
+        return ids
+    }
+
     fun operationsItems(jobsiteId: String): List<OperationsWorkflowItem> =
         tasks(jobsiteId).map(OperationsWorkflowPolicy::project)
 
