@@ -2,6 +2,13 @@ package it.edilmilan.ge360.agenda
 
 import android.content.Context
 import android.os.Looper
+import android.content.res.Configuration
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import org.robolectric.RuntimeEnvironment
+import it.edilmilan.ge360.core.common.ui.GeType
+import it.edilmilan.ge360.core.common.ui.GeTouch
+import it.edilmilan.ge360.core.common.R as CommonR
 import org.robolectric.Shadows.shadowOf
 import android.content.DialogInterface
 import android.view.View
@@ -24,18 +31,40 @@ class CalendarEntryPointTest {
         if (view is ViewGroup) for (index in 0 until view.childCount) yieldAll(descendants(view.getChildAt(index)))
     }
 
-    @Test fun newNoteExposesPersistentLabelsAndValidation() {
+    @Test
+    @Config(qualifiers = "w360dp-notnight")
+    fun newNoteInLightThemeWithLargeText() = verifyNewNote(Configuration.UI_MODE_NIGHT_NO)
+
+    @Test
+    @Config(qualifiers = "w360dp-night")
+    fun newNoteInDarkThemeWithLargeText() = verifyNewNote(Configuration.UI_MODE_NIGHT_YES)
+
+    private fun verifyNewNote(expectedMode: Int) {
+        RuntimeEnvironment.setFontScale(2f)
         val controller = Robolectric.buildActivity(AgendaActivity::class.java)
         val activity = controller.get()
         activity.setTheme(com.google.android.material.R.style.Theme_MaterialComponents_DayNight_NoActionBar)
         controller.create().start()
-        descendants(activity.window.decorView).filterIsInstance<TextView>()
-            .first { it.text == "+ Nuova nota" }.performClick()
+        val config = activity.resources.configuration
+        assertEquals(expectedMode, config.uiMode and Configuration.UI_MODE_NIGHT_MASK)
+        assertEquals(2f, config.fontScale, 0.001f)
+        val create = descendants(activity.window.decorView).filterIsInstance<TextView>()
+            .first { it.text == "+ Nuova nota" }
+        assertEquals(LinearLayout.VERTICAL, (create.parent as LinearLayout).orientation)
+        assertTrue(create.minimumHeight >= GeTouch.COMFORTABLE * activity.resources.displayMetrics.density - 1)
+        create.performClick()
         val dialog = ShadowDialog.getLatestDialog() as AlertDialog
         shadowOf(Looper.getMainLooper()).idle()
         val views = descendants(dialog.window!!.decorView).toList()
         for (label in listOf("Titolo", "Dettagli (facoltativi)")) {
-            val target = views.filterIsInstance<TextView>().single { it.text == label }.labelFor
+            val caption = views.filterIsInstance<TextView>().single { it.text == label }
+            assertEquals(activity.getColor(CommonR.color.ge360_text_secondary), caption.currentTextColor)
+            assertEquals(GeType.CAPTION * activity.resources.displayMetrics.density * config.fontScale,
+                caption.textSize, 1f)
+            assertTrue(views.filterIsInstance<ScrollView>().any { scroll ->
+                descendants(scroll).any { it === caption }
+            })
+            val target = caption.labelFor
             val field = views.filterIsInstance<android.widget.EditText>().single { it.id == target }
             assertTrue(field.minimumHeight >= 48 * activity.resources.displayMetrics.density - 1)
             if (label == "Titolo") {

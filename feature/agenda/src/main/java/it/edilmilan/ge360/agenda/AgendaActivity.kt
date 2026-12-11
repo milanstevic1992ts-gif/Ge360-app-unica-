@@ -199,13 +199,7 @@ class AgendaActivity : AppCompatActivity() {
                     edit(newEntry(if (index == 0) AgendaEntry.TASK else AgendaEntry.EVENT))
                 }.setNegativeButton("Annulla", null).show()
         }
-        root.addView(LinearLayout(this).apply {
-            orientation = if (resources.configuration.screenWidthDp >= 360 && resources.configuration.fontScale <= 1.25f)
-                LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            val wide = orientation == LinearLayout.HORIZONTAL
-            addView(create, if (wide) LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd = dp(4) } else LinearLayout.LayoutParams(-1,-2))
-            addView(other, if (wide) LinearLayout.LayoutParams(0,-2,1f) else LinearLayout.LayoutParams(-1,-2))
-        })
+        root.addView(geActionBar(create, other))
         root.requestFocus()
         return root
     }

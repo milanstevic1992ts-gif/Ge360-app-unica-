@@ -20,3 +20,19 @@ Le Views native consentirebbero di costruire ogni dialogo a mano senza nuove dip
 - **Navigazione → Aggiungi rapidamente e recupero.** Il menu usa lo stesso builder Material della ricerca. Il recupero mostra messaggio e pulsante condivisi dentro un contenitore scorrevole. I dettagli tecnici restano nel log esistente. Ispezionati icone decorative, descrizione del pulsante, selezione della barra e rispetto dell’impostazione di sistema per le animazioni.
 - **Chiaro/scuro e contrasto.** Riuso delle coppie superficie/testo e pulsante/testo del sistema e dei test di contrasto esistenti. Nessuna validazione visiva su dispositivo, TalkBack o screenshot con font al 200%. Le schermate fuori dai percorsi descritti, inclusi eventuali bottom sheet di altri moduli, non sono state validate.
 - **Verifica riproducibile.** Il workflow tests-only esegue controlli statici, test JVM e verifica dell’assenza di APK. Stato, SHA e risultati effettivi sono riportati nella consegna e nel run GitHub Actions.
+
+## Matrice di audit prima del gate
+
+Le prime tre righe descrivono la migrazione. Le successive registrano il riesame del codice delle altre superfici della roadmap.
+
+| Superficie e percorso | Riuso o correzione | Limite e prova residua |
+| --- | --- | --- |
+| Oggi → Filtra lavorazioni | Card Glassy, scala GeType e barra azioni condivise. Etichette associate agli spinner e modulo scorrevole. | Verificare selezione con TalkBack e orientamento orizzontale. |
+| Agenda → Nuova nota | La barra locale duplicava la soglia di impaginazione e non applicava il target comodo. Ora usa geActionBar. Editor con etichette, target e messaggio di errore sul campo. | Test JVM in entrambi i temi a 360 dp e font 200%. Restano tastiera reale, clipping visivo e lettura vocale. |
+| Home → Aggiungi / recupero | Dialogo Material e stato di errore condiviso. Le icone decorative della barra lasciano il nome accessibile al contenitore selezionabile. | Revisione sorgente. Da provare con navigazione gestuale e focus da tastiera. |
+| Spese e Preventivi | ExpensesActivity ed EstimatesActivity riusano pulsanti e card Material del kit. | Campione di codice. Restano i moduli lunghi e gli stati disabilitati su dispositivo. |
+| Clienti e Home di bootstrap | ClientsActivity usa ancora misure tipografiche locali; SafeHomeFragment definisce raggi e spaziature delle card di accesso rapido. | Debito circoscritto a queste viste. Da confrontare a font ingrandito prima di estendere la migrazione. |
+| Ricerca universale e caricamento | UniversalSearchDialog usa input, pulsanti e dialogo condivisi. Distingue ricerca in corso, archivio non leggibile e zero risultati. | Altezza dei risultati limitata nel codice. Da provare con tastiera aperta in orizzontale. |
+| Menu, bottom sheet e movimento | Menu rapidi su AlertDialog Material. La navigazione consulta la preferenza di sistema per le animazioni. Ricerca nel codice applicativo e nelle risorse per BottomSheet senza occorrenze esplicite. | Nessuna prova di transizioni su telefono o di pannelli forniti indirettamente da librerie. |
+
+**Riproduzione JVM.** In CI il blocco anti-APK precede tutti i task Gradle. Con la medesima protezione, eseguire `gradle :feature:agenda:testDebugUnitTest --tests '*CalendarEntryPointTest'`. I due casi Robolectric su API 28 aprono l’azione reale, controllano modalità attiva e font 2×, impilamento e altezza delle azioni, colore e dimensione delle etichette nel contenitore scorrevole, associazioni ai campi e validazione di Salva. Il controllo della gerarchia Views non misura la resa dei pixel né l’annuncio di TalkBack.
