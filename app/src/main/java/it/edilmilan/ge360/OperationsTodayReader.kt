@@ -12,7 +12,9 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 internal data class OperationsBoardRead(val snapshot: OperationsBoardSnapshot, val jobs: List<JobsiteRecord>,
-    val suggestions: Map<String, List<String>> = emptyMap(),val personnelNames:Map<String,String> = emptyMap())
+    val suggestions: Map<String, List<String>> = emptyMap(),val personnelNames:Map<String,String> = emptyMap()) {
+    val index=DashboardOperationsPolicy.Index(snapshot)
+}
 
 /** Called only off the main thread. A broken source is not an empty schedule. */
 internal object OperationsTodayReader {
@@ -38,9 +40,10 @@ internal object OperationsTodayReader {
                     val tasks = workflow.tasks(site.id)
                     val plans = workflow.taskPlans(site.id)
                     suggestions[site.id] = QuickCapturePolicy.suggestions(tasks, site.id)
+                    val impediments=OperationalTemplatePolicy.impediments(tasks,plans)
                     tasks.forEach { task ->
                         runCatching { OperationsWorkflowPolicy.project(task) }
-                            .onSuccess { rows += OperationsBoardRow(site, it, OperationalTemplatePolicy.impediment(task,tasks,plans),
+                            .onSuccess { rows += OperationsBoardRow(site, it, impediments[task.ge360Id],
                                 task.phase==OperationalTemplatePolicy.TECH_PHASE) }
                             .onFailure { warnings += "Una o più attività non leggibili: " + site.label }
                     }

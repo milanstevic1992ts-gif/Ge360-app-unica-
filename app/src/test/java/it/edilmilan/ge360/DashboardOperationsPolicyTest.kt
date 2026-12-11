@@ -35,4 +35,26 @@ class DashboardOperationsPolicyTest {
         val b=row("b",today).let { it.copy(task=it.task.copy(details=it.task.details.copy(startMinute=480))) }
         assertEquals(listOf("b","a"),OperationsTodayPolicy.build(today,listOf(a,b),emptySet()).groups.single().rows.map { it.task.taskUuid })
     }
+    @Test fun pagesRemainBoundedAndReachAllRows() {
+        val rows=(0 until 103).toList()
+        val pages=(0..25).flatMap { DashboardOperationsPolicy.page(rows,it,4).items }
+        assertEquals(rows,pages)
+        assertEquals(3,DashboardOperationsPolicy.page(rows,999,4).items.size)
+        assertEquals(0,DashboardOperationsPolicy.page(emptyList<Int>(),99,4).index)
+    }
+    @Test fun tomorrowNeverMovesFutureTasksEarlier() {
+        assertTrue(DashboardOperationsPolicy.canPostponeTomorrow(row("a",today),today))
+        assertTrue(DashboardOperationsPolicy.canPostponeTomorrow(row("b",null),today))
+        assertFalse(DashboardOperationsPolicy.canPostponeTomorrow(row("c",today.plusDays(3)),today))
+        assertFalse(DashboardOperationsPolicy.canPostponeTomorrow(row("d",today,OperationsExecutionState.BLOCKED),today))
+    }
+    @Test fun indexMatchesCountsAndFiltersWithLargeSnapshot() {
+        val rows=(0 until 2000).map { row("id"+it,if(it%2==0) today else today.plusDays(1)) }
+        val board=OperationsTodayPolicy.build(today,rows,emptySet())
+        val index=DashboardOperationsPolicy.Index(board)
+        assertEquals(1000,index.count(BoardFilter.TODAY))
+        assertEquals(1000,index.count(BoardFilter.FUTURE))
+        assertEquals(1000,index.rows(BoardFilter.TODAY,"a",person).size)
+        assertEquals(4,DashboardOperationsPolicy.page(index.rows(BoardFilter.TODAY),0,4).items.size)
+    }
 }

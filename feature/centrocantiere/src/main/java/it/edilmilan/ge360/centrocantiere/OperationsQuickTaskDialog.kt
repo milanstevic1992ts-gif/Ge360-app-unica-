@@ -276,9 +276,13 @@ class OperationsQuickTaskDialog(
                 val scope=scopes.getOrNull(site.selectedItemPosition)?.first.orEmpty()
                 if(scope.isBlank()) { error.text="Scegli un cantiere o attività aziendale"; error.visibility=View.VISIBLE; return }
                 if(title.text.isBlank()) { title.error="Scrivi cosa devi fare"; return }
-                val request=session.freeze(scope,title.text.toString(),date,days,
+                val request=runCatching { session.freeze(scope,title.text.toString(),date,days,
                     categories[category.selectedItemPosition.coerceIn(0,categories.lastIndex)],note.text.toString(),owner.text.toString(),
-                    extra.copy(priority=listOf("NORMAL","LOW","HIGH","URGENT")[priority.selectedItemPosition.coerceIn(0,3)]))
+                    extra.copy(priority=listOf("NORMAL","LOW","HIGH","URGENT")[priority.selectedItemPosition.coerceIn(0,3)])) }.getOrElse {
+                    error.text="Controlla titolo, note, assegnazioni e orari (titolo massimo 180 caratteri, note 2000)."
+                    error.visibility=View.VISIBLE
+                    return
+                }
                 busy=true; dialog.setCancelable(false); enableTree(body,false); buttons(false)
                 error.text="Salvataggio…"; error.visibility=View.VISIBLE
                 submit(request) { result ->

@@ -12,6 +12,9 @@ class QuickTaskSubmission(private val uuid:String=UUID.randomUUID().toString()) 
         require(days in 1..366 && (date!=null || days==1))
         val end=if(days>1) date!!.plusDays(days.toLong()-1) else null
         details.validate(date)
-        return QuickCaptureRequest(uuid,site,title,date,category,note,end,owner,details).also { frozen=it }
+        val request=QuickCaptureRequest(uuid,site,title,date,category,note,end,owner,details)
+        // Validate before freezing so invalid input can be corrected instead of retrying forever.
+        QuickCapturePolicy.candidate(request,site,"Generale")
+        return request.also { frozen=it }
     }
 }

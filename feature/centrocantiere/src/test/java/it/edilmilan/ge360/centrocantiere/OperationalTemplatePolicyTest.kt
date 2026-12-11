@@ -47,4 +47,14 @@ class OperationalTemplatePolicyTest {
         result.tasks[1].status=WorkflowStatuses.IN_PROGRESS
         assertTrue(runCatching { OperationalTemplatePolicy.requireTransition(result.tasks[0],WorkflowStatuses.TODO,result.tasks,result.plans) }.isFailure)
     }
+    @Test fun indexedDependencyResultsMatchSingleChecksIncludingMissingPlans() {
+        val result=build()
+        val cases=listOf(result.plans,result.plans.drop(1),result.plans+result.plans.first())
+        cases.forEach { plans ->
+            val indexed=OperationalTemplatePolicy.impediments(result.tasks,plans)
+            result.tasks.forEach { task -> assertEquals(OperationalTemplatePolicy.impediment(task,result.tasks,plans),indexed[task.ge360Id]) }
+        }
+        result.tasks.first().status=WorkflowStatuses.DONE
+        assertEquals(null,OperationalTemplatePolicy.impediments(result.tasks,result.plans)[result.tasks[1].ge360Id])
+    }
 }
