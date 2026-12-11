@@ -24,6 +24,7 @@ on:
       - 'feat/step-56-supplier-intelligence'
       - 'feat/step-57-document-reconciliation'
       - 'feat/step-58-smart-document-archive'
+      - 'feat/step-59-jarvis-document-vision'
   pull_request:
     branches:
       - 'feat/step-37-pdf-express'
@@ -47,6 +48,7 @@ on:
       - 'feat/step-55-invoice-intelligence'
       - 'feat/step-56-supplier-intelligence'
       - 'feat/step-57-document-reconciliation'
+      - 'feat/step-58-smart-document-archive'
 
 permissions:
   contents: read

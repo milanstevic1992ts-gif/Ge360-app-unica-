@@ -218,6 +218,15 @@ class JarvisActivity : AppCompatActivity() {
         status = TextView(this).apply { textSize = 13f; setPadding(dp(2), dp(8), dp(2), dp(6)) }
         root.addView(status)
         if (contextRequested) root.addView(contextPanel())
+        if (!contextRequested || contextRef?.kind == JarvisContextLink.Kind.JOBSITE) {
+            root.addView(geSecondaryButton("Jarvis · Interroga documenti") {
+                val target=Intent(this,JarvisDocumentActivity::class.java)
+                contextRef?.takeIf { it.kind==JarvisContextLink.Kind.JOBSITE }?.let {
+                    target.putExtra(JarvisDocumentActivity.EXTRA_SCOPE,it.uuid)
+                }
+                startActivity(target)
+            })
+        }
         includeContext = CheckBox(this).apply {
             text = "Mostra aggregati GE360 locali accanto alla risposta (non inviati)"
             isChecked = false

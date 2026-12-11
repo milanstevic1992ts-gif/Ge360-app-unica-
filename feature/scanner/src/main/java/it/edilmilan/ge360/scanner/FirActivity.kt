@@ -63,7 +63,12 @@ class FirActivity : AppCompatActivity() {
         }
         setContentView(buildScreen())
         loadRows()
-        if (savedInstanceState == null) intent.getStringExtra(EXTRA_REVIEW_DOCUMENT_ID)
+        if (savedInstanceState == null && intent.hasExtra(EXTRA_OPEN_FIR_ID)) {
+            val id=intent.getStringExtra(EXTRA_OPEN_FIR_ID).orEmpty()
+            val record=store.list().singleOrNull { it.ge360Id==id && (contextJobsite==null || it.jobsiteId==contextJobsite?.ge360Id) }
+            if(record==null) { Toast.makeText(this,"Scheda FIR non disponibile",Toast.LENGTH_LONG).show(); finish() }
+            else showDetail(record)
+        } else if (savedInstanceState == null) intent.getStringExtra(EXTRA_REVIEW_DOCUMENT_ID)
             ?.takeIf { it.isNotBlank() }?.let(::reviewDocument)
     }
 
@@ -603,7 +608,10 @@ class FirActivity : AppCompatActivity() {
         }.onFailure { Toast.makeText(this, it.message ?: "PDF non disponibile", Toast.LENGTH_LONG).show() }
     }
 
-    companion object { const val EXTRA_REVIEW_DOCUMENT_ID = "ge360_fir_review_document_uuid" }
+    companion object {
+        const val EXTRA_REVIEW_DOCUMENT_ID = "ge360_fir_review_document_uuid"
+        const val EXTRA_OPEN_FIR_ID = "ge360_fir_open_uuid"
+    }
     private fun plainNumber(value: Double): String = if (value % 1.0 == 0.0) value.toLong().toString() else value.toString().replace('.', ',')
     private fun formatQuantity(value: Double?, unit: String): String = value?.let { "${plainNumber(it)} $unit" }.orEmpty()
     private fun formatKg(value: Double?): String = value?.let { "${plainNumber(it)} kg" }.orEmpty()

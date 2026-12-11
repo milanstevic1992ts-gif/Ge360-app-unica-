@@ -4,6 +4,7 @@
 
     <application>
         <activity android:name=".JarvisActivity" android:exported="false" />
+        <activity android:name=".JarvisDocumentActivity" android:exported="false" />
         <activity android:name=".ProactiveAlertsActivity" android:exported="false" />
     </application>
 </manifest>

@@ -24,6 +24,7 @@ dependencies {
     implementation(project(":feature:preventivi"))
     implementation(project(":feature:planimetrie"))
     implementation(project(":feature:attrezzi"))
+    implementation(project(":feature:scanner"))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
