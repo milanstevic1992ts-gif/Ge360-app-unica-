@@ -174,6 +174,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         db.execSQL("CREATE INDEX idx_events_job ON workflow_events(jobsite_id, created_at DESC)")
         db.execSQL("CREATE INDEX idx_learning_status ON learning_suggestions(status, occurrences DESC)")
         createTaskPlanTable(db)
+        createOperationalTemplateTable(db)
     }
 
     override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -182,6 +183,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
             db.execSQL("ALTER TABLE workflow_tasks ADD COLUMN operations_date TEXT")
             db.execSQL("ALTER TABLE workflow_tasks ADD COLUMN operations_original_date TEXT")
         }
+        if (oldVersion < 4) createOperationalTemplateTable(db)
     }
 
     private fun createTaskPlanTable(db: SQLiteDatabase) {
@@ -198,6 +200,71 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         """.trimIndent())
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_workflow_plan_job ON workflow_task_plans(jobsite_id, updated_at DESC)")
     }
+
+    private fun createOperationalTemplateTable(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS operational_templates (uuid TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL, updated_at INTEGER NOT NULL)")
+    }
+
+    private fun operationalTemplateJson(model: OperationalTemplate) = JSONObject().apply {
+        put("uuid",model.uuid); put("title",model.title); put("sequential",model.sequential); put("revision",model.revision)
+        put("steps",JSONArray().apply { model.steps.forEach { step ->
+            val spec=step.spec
+            put(JSONObject().put("phase",spec.phase).put("title",spec.title).put("detail",spec.detail)
+                .put("workPackId",spec.workPackId).put("photoRequired",spec.photoRequired)
+                .put("documentRequired",spec.documentRequired).put("days",step.days).put("technicalCheck",step.technicalCheck))
+        } })
+    }
+
+    private fun operationalTemplateFromJson(row: JSONObject): OperationalTemplate {
+        val steps=row.getJSONArray("steps")
+        return OperationalTemplate(row.getString("uuid"),row.getString("title"),(0 until steps.length()).map { i ->
+            val step=steps.getJSONObject(i)
+            OperationalTemplateStep(WorkflowTaskTemplate(step.getString("phase"),step.getString("title"),
+                step.optString("detail"),step.optString("workPackId"),step.optBoolean("photoRequired"),
+                step.optBoolean("documentRequired")),step.optInt("days"),step.optBoolean("technicalCheck"))
+        },row.optBoolean("sequential",true),row.getLong("revision")).also { OperationalTemplatePolicy.validate(it) }
+    }
+
+    fun customOperationalTemplates(): List<OperationalTemplate> {
+        val out=mutableListOf<OperationalTemplate>()
+        readableDatabase.query("operational_templates",arrayOf("payload"),null,null,null,null,"updated_at DESC").use { c ->
+            while(c.moveToNext()) out+=operationalTemplateFromJson(JSONObject(c.getString(0)))
+        }
+        return out
+    }
+
+    private fun writeOperationalTemplate(model: OperationalTemplate) {
+        OperationalTemplatePolicy.validate(model)
+        require(UUID.fromString(model.uuid).toString()==model.uuid) { "ID modello personalizzato non valido" }
+        val existing=customOperationalTemplates().firstOrNull { it.uuid==model.uuid }
+        if(existing!=null) {
+            if(existing==model) return
+            require(model.revision>existing.revision) { "Conflitto versione modello" }
+        }
+        check(writableDatabase.insertWithOnConflict("operational_templates",null,ContentValues().apply {
+            put("uuid",model.uuid); put("payload",operationalTemplateJson(model).toString()); put("updated_at",model.revision)
+        },SQLiteDatabase.CONFLICT_REPLACE)!=-1L)
+    }
+
+    fun saveOperationalTemplate(draft: OperationalTemplate, expectedRevision: Long?): OperationalTemplate =
+        writableDatabase.atomicWrite {
+            val current=customOperationalTemplates().firstOrNull { it.uuid==draft.uuid }
+            check(current?.revision==expectedRevision) { "Modello modificato: riapri la libreria" }
+            val model=draft.copy(revision=maxOf(System.currentTimeMillis(),(current?.revision ?: 0L)+1L))
+            writeOperationalTemplate(model)
+            model
+        }
+
+    fun applyOperationalTemplate(jobsite: JobsiteRecord, model: OperationalTemplate): Int =
+        writableDatabase.atomicWrite {
+            val existing=tasks(jobsite.ge360Id)
+            val batch=OperationalTemplatePolicy.materialize(model,jobsite.ge360Id,jobsite.workType,existing,maxOrder(jobsite.ge360Id))
+            batch.tasks.forEach { saveTask(it,recordChange=false) }
+            batch.plans.forEach { saveTaskPlan(it) }
+            recordEvent(jobsite.ge360Id,"OPERATIONS_TEMPLATE","Applicato modello "+model.title,
+                batch.tasks.size.toString()+" attività · versione "+model.revision,model.uuid)
+            batch.tasks.size
+        }
 
     fun tasks(jobsiteId: String): List<WorkflowTask> {
         if (jobsiteId.isBlank()) return emptyList()
@@ -432,6 +499,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         writableDatabase.atomicWrite {
             val current = findTaskByGe360(expected.taskUuid) ?: error("Attività non più presente")
             val target = OperationsWorkflowPolicy.completionTarget(current, expected, done)
+            if (OperationalTemplatePolicy.managed(current)) OperationalTemplatePolicy.requireTransition(current,target,tasks(current.jobsiteId),taskPlans(current.jobsiteId))
             if (current.status == target) {
                 OperationsWorkflowPolicy.project(current)
             } else {
@@ -449,15 +517,20 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         }
 
     fun updateStatus(task: WorkflowTask, status: String) {
-        require(status in WorkflowStatuses.ALL) { "Stato checklist non valido" }
-        if (task.status == status) return
-        task.status = status
-        task.updatedAt = System.currentTimeMillis()
-        writableDatabase.update(TASKS, ContentValues().apply {
-            put("status", status)
-            put("updated_at", task.updatedAt)
-        }, "id=?", arrayOf(task.id.toString()))
-        recordEvent(task.jobsiteId, "TASK_STATUS", task.title, status, task.ge360Id)
+        writableDatabase.atomicWrite {
+            require(status in WorkflowStatuses.ALL) { "Stato checklist non valido" }
+            val current=findTaskByGe360(task.ge360Id) ?: error("Attività non più presente")
+            check(current.id==task.id && current.jobsiteId==task.jobsiteId && current.updatedAt==task.updatedAt) { "Attività cambiata: aggiorna la schermata" }
+            if(current.status!=status) {
+                if(OperationalTemplatePolicy.managed(current)) OperationalTemplatePolicy.requireTransition(current,status,tasks(current.jobsiteId),taskPlans(current.jobsiteId))
+                val revision=maxOf(System.currentTimeMillis(),current.updatedAt+1L)
+                check(writableDatabase.update(TASKS,ContentValues().apply {
+                    put("status",status); put("updated_at",revision)
+                },"id=? AND ge360_id=? AND updated_at=?",arrayOf(current.id.toString(),current.ge360Id,current.updatedAt.toString()))==1)
+                recordEvent(current.jobsiteId,"TASK_STATUS",current.title,status,current.ge360Id)
+                task.status=status; task.updatedAt=revision
+            }
+        }
     }
 
     fun cycleStatus(task: WorkflowTask) {
@@ -593,7 +666,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         val task = findTaskByGe360(plan.taskGe360Id) ?: error("La lavorazione non esiste più")
         val current = taskPlans(task.jobsiteId)
         TaskScheduleEngine.validateCandidate(task, plan, tasks(task.jobsiteId), current)
-        require(plan.plannedWorkdays > 0 || plan.predecessorIds.isNotEmpty()) {
+        require(plan.plannedWorkdays > 0 || plan.predecessorIds.isNotEmpty() || OperationalTemplatePolicy.managed(task)) {
             "Imposta durata o predecessori; usa Rimuovi piano per cancellare la programmazione"
         }
         require(plan.note.length <= 500) { "Nota troppo lunga" }
@@ -668,7 +741,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         val task = findTaskByGe360(plan.taskGe360Id) ?: error("Lavorazione piano non trovata nel backup")
         val plans = taskPlans(task.jobsiteId)
         TaskScheduleEngine.validateCandidate(task, plan, tasks(task.jobsiteId), plans)
-        require(plan.plannedWorkdays > 0 || plan.predecessorIds.isNotEmpty()) {
+        require(plan.plannedWorkdays > 0 || plan.predecessorIds.isNotEmpty() || OperationalTemplatePolicy.managed(task)) {
             "Piano attività privo di durata e dipendenze"
         }
         val previous = plans.firstOrNull { it.taskGe360Id == plan.taskGe360Id }
@@ -695,7 +768,10 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         put("events", JSONArray().apply { allEvents().forEach { put(eventToJson(it)) } })
         put("learningSuggestions", JSONArray().apply { learningSuggestions().forEach { put(learningToJson(it)) } })
         // New plans are backed up in the full ZIP but have no Data Hub contract.
-        if (!forSync) put("taskPlans", JSONArray().apply { allTaskPlans().forEach { put(taskPlanJson(it)) } })
+        if (!forSync) {
+            put("taskPlans", JSONArray().apply { allTaskPlans().forEach { put(taskPlanJson(it)) } })
+            put("operationalTemplates",JSONArray().apply { customOperationalTemplates().forEach { put(operationalTemplateJson(it)) } })
+        }
     }.toString(2)
 
     fun importJson(json: String, replaceAll: Boolean): Int {
@@ -707,6 +783,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         try {
             if (replaceAll) {
                 db.delete(PLANS, null, null)
+                db.delete("operational_templates",null,null)
                 db.delete(TASKS, null, null)
                 db.delete(NOTES, null, null)
                 db.delete(EVENTS, null, null)
@@ -735,6 +812,9 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
             }
             root.optJSONArray("learningSuggestions")?.let { rows ->
                 for (i in 0 until rows.length()) upsertLearning(learningFromJson(rows.getJSONObject(i))).also { count++ }
+            }
+            root.optJSONArray("operationalTemplates")?.let { rows ->
+                for(i in 0 until rows.length()) { writeOperationalTemplate(operationalTemplateFromJson(rows.getJSONObject(i))); count++ }
             }
             root.optJSONArray("taskPlans")?.let { rows ->
                 for (i in 0 until rows.length()) {
@@ -901,7 +981,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
 
     companion object {
         private const val DB_NAME = "ge360_centro_cantiere.db"
-        private const val DB_VERSION = 3
+        private const val DB_VERSION = 4
         private const val TASKS = "workflow_tasks"
         private const val NOTES = "jobsite_notes"
         private const val EVENTS = "workflow_events"

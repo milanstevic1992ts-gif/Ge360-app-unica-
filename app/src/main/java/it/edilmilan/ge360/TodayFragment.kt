@@ -413,11 +413,15 @@ class TodayFragment : Fragment() {
             minimumHeight = context.dp(GeTouch.MINIMUM)
             val choice = CheckBox(context).apply {
                 isChecked = done
-                isEnabled = !operationsBusy && OperationsTodayPolicy.canToggle(task)
+                isEnabled = !operationsBusy && OperationsTodayPolicy.canToggle(task) && (done || row.impediment==null)
                 contentDescription = (if (done) "Riapri " else "Completa ") + task.title
                 setOnClickListener {
                     isChecked = done // wait for the real transaction, never optimistically claim success
-                    changeOperations(task, !done)
+                    if(!done && row.technicalCheck) MaterialAlertDialogBuilder(context)
+                        .setTitle("Verifica tecnica")
+                        .setMessage("Hai verificato realmente che il materiale e il supporto siano idonei?")
+                        .setNegativeButton("Annulla",null).setPositiveButton("Confermo verifica") { _,_ -> changeOperations(task,true) }.show()
+                    else changeOperations(task, !done)
                 }
             }
             addView(choice, LinearLayout.LayoutParams(context.dp(48), context.dp(48)))
@@ -426,7 +430,8 @@ class TodayFragment : Fragment() {
                 addView(context.geSignatureText(task.title, GeType.H3, true))
                 addView(context.geSignatureText(listOfNotNull(
                     if (done) row.site.label else timing,
-                    status, task.categoryLabel, task.ownerLabel.takeIf { it.isNotBlank() }
+                    status, task.categoryLabel, task.ownerLabel.takeIf { it.isNotBlank() },
+                    row.impediment.takeIf { !done }, if(row.technicalCheck && !done) "Verifica reale richiesta" else null
                 ).joinToString(" · "), GeType.BODY_SM).apply {
                     if (task.state == OperationsExecutionState.BLOCKED ||
                         (!done && task.planning(day) == OperationsPlanningState.OVERDUE)) setTextColor(Ge360Brand.Danger)

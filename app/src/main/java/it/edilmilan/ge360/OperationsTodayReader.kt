@@ -6,6 +6,7 @@ import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
 import it.edilmilan.ge360.centrocantiere.OperationsWorkflowPolicy
 import it.edilmilan.ge360.centrocantiere.QuickCapturePolicy
+import it.edilmilan.ge360.centrocantiere.OperationalTemplatePolicy
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -34,10 +35,12 @@ internal object OperationsTodayReader {
             sites.forEach { site ->
                 runCatching {
                     val tasks = workflow.tasks(site.id)
+                    val plans = workflow.taskPlans(site.id)
                     suggestions[site.id] = QuickCapturePolicy.suggestions(tasks, site.id)
                     tasks.forEach { task ->
                         runCatching { OperationsWorkflowPolicy.project(task) }
-                            .onSuccess { rows += OperationsBoardRow(site, it) }
+                            .onSuccess { rows += OperationsBoardRow(site, it, OperationalTemplatePolicy.impediment(task,tasks,plans),
+                                task.phase==OperationalTemplatePolicy.TECH_PHASE) }
                             .onFailure { warnings += "Una o più attività non leggibili: " + site.label }
                     }
                     completed += workflow.operationsCompletedIds(site.id, from, until)
