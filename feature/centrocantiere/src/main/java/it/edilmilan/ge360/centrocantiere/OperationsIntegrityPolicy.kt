@@ -10,6 +10,7 @@ object OperationsIntegrityPolicy {
         require(task.createdAt>0 && task.updatedAt>0)
         task.operationsDate?.takeIf{it.isNotEmpty()}?.let{LocalDate.parse(it)}
         task.operationsOriginalDate?.takeIf{it.isNotEmpty()}?.let{LocalDate.parse(it)}
+        OperationsSchedulePolicy.endDate(task)
     }
     fun mergeTask(existing:WorkflowTask,incoming:WorkflowTask):WorkflowTask {
         validateImported(incoming)
@@ -18,8 +19,17 @@ object OperationsIntegrityPolicy {
         }
         require(existing.operationsOriginalDate==null || incoming.operationsOriginalDate==null ||
             existing.operationsOriginalDate==incoming.operationsOriginalDate) {"Conflitto data originaria"}
+        // A legacy payload may omit the new field. Preserve it for ordinary edits,
+        // but reject ambiguous old-client rescheduling rather than silently lose the range.
+        if(existing.operationsEndDate?.isNotEmpty()==true && incoming.operationsEndDate==null) {
+            require(incoming.operationsDate==null || incoming.operationsDate==existing.operationsDate) {
+                "Client precedente: modifica intervallo non verificabile"
+            }
+        }
         val result=incoming.copy(id=existing.id,operationsDate=incoming.operationsDate ?: existing.operationsDate,
-            operationsOriginalDate=incoming.operationsOriginalDate ?: existing.operationsOriginalDate)
+            operationsOriginalDate=incoming.operationsOriginalDate ?: existing.operationsOriginalDate,
+            operationsEndDate=incoming.operationsEndDate ?: existing.operationsEndDate)
+        validateImported(result)
         // Do not confuse explicit empty date with omitted legacy field.
         if(result.copy(updatedAt=existing.updatedAt)==existing) return existing
         require(result.updatedAt>existing.updatedAt) {"Conflitto revisione attività: conserva i dati locali e verifica"}

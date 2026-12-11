@@ -34,11 +34,12 @@ internal object OperationsPlanningPolicy {
         val ordered = filtered.sortedWith(compareBy<PlanningRow> { it.item.plannedDate }
             .thenBy { it.siteLabel }.thenBy { it.item.taskUuid })
         val dated = ordered.filter { row -> row.item.plannedDate?.let {
-            it >= from && it < until && (selected == null || it == selected)
+            val end = row.item.plannedEndDate ?: it
+            it < until && end >= from && (selected == null || row.item.occursOn(selected))
         } == true }
         val datedIds = dated.map { it.item.taskUuid }.toSet()
         return PlanningSelection(dated, ordered.filter { row ->
-            row.item.isOpen && row.item.taskUuid !in datedIds && row.item.plannedDate?.isBefore(today) == true
+            row.item.isOpen && row.item.taskUuid !in datedIds && (row.item.plannedEndDate ?: row.item.plannedDate)?.isBefore(today) == true
         }, ordered.filter { it.item.isOpen && it.item.plannedDate == null })
     }
 }

@@ -31,7 +31,8 @@ data class AgendaEntry(
     val sourceNoteId: String = "",
     val completed: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val durationMinutes: Int = 0
 ) {
     fun asJson(): JSONObject = JSONObject()
         .put("id", id).put("kind", kind).put("title", title).put("body", body)
@@ -42,6 +43,7 @@ data class AgendaEntry(
         .put("clientGe360Id", clientGe360Id).put("jobsiteGe360Id", jobsiteGe360Id)
         .put("sourceNoteId", sourceNoteId).put("completed", completed)
         .put("createdAt", createdAt).put("updatedAt", updatedAt)
+        .apply { if (durationMinutes > 0) put("durationMinutes",durationMinutes) }
 
     companion object {
         const val NOTE = "NOTE"
@@ -74,6 +76,8 @@ data class AgendaEntry(
             require(title.isNotBlank()) { "Titolo agenda mancante" }
             val dueAt = row.optLong("dueAt", 0)
             require(dueAt >= 0 && (kind != EVENT || dueAt > 0)) { "Data evento mancante o non valida" }
+            val duration = if(row.has("durationMinutes")) row.getInt("durationMinutes") else 0
+            require(duration in 0..10080 && (duration==0 || (dueAt>0 && kind!=NOTE))) { "Durata non valida" }
             val createdAt = row.optLong("createdAt")
             val updatedAt = row.optLong("updatedAt")
             require(createdAt > 0 && updatedAt > 0) { "Cronologia agenda non valida" }
@@ -88,7 +92,7 @@ data class AgendaEntry(
                 jobsiteGe360Id = row.optString("jobsiteGe360Id"),
                 sourceNoteId = row.optString("sourceNoteId"),
                 completed = row.optBoolean("completed", false),
-                createdAt = createdAt, updatedAt = updatedAt
+                createdAt = createdAt, updatedAt = updatedAt, durationMinutes = duration
             )
         }
     }
@@ -110,6 +114,7 @@ class AgendaStore(context: Context) {
 
     fun save(entry: AgendaEntry) = synchronized(LOCK) {
         require(entry.title.isNotBlank()) { "Titolo obbligatorio" }
+        require(entry.durationMinutes in 0..10080 && (entry.durationMinutes==0 || (entry.dueAt>0 && entry.kind!=AgendaEntry.NOTE))) { "Durata non valida" }
         require(entry.kind in setOf(AgendaEntry.NOTE, AgendaEntry.TASK, AgendaEntry.EVENT))
         require(entry.kind != AgendaEntry.EVENT || entry.dueAt > 0) { "Scegli la data dell'appuntamento" }
         require(entry.repeat in AgendaEntry.REPEAT_OPTIONS &&
@@ -148,7 +153,7 @@ class AgendaStore(context: Context) {
         val source = all.firstOrNull { it.id == id && it.kind == AgendaEntry.NOTE }
             ?: throw IllegalArgumentException("Nota non trovata")
         val task = source.copy(
-            id = UUID.randomUUID().toString(), kind = AgendaEntry.TASK, dueAt = 0,
+            id = UUID.randomUUID().toString(), kind = AgendaEntry.TASK, dueAt = 0, durationMinutes = 0,
             sourceNoteId = source.id, completed = false, repeat = AgendaEntry.REPEAT_NONE,
             repeatAnchorDay = 0, reminderEnabled = false, alertedDueAt = 0L,
             createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis()

@@ -30,14 +30,21 @@ internal object OperationsRestorePolicy {
         val newTasks=keyed(rows(next,"tasks")){it.getString("ge360Id")}
         if(next!=null && replace) oldTasks.forEach{(id,row)->
             val candidate=newTasks[id] ?: return@forEach
-            listOf("operationsDate","operationsOriginalDate").forEach{field->
+            listOf("operationsDate","operationsOriginalDate","operationsEndDate").forEach{field->
                 require(!row.has(field) || candidate.has(field)){"Backup precedente senza date operative: sostituzione rifiutata"}
             }
         }
         tasks.values.forEach{row->
             require(row.getString("jobsiteId").isNotBlank())
-            listOf("operationsDate","operationsOriginalDate").forEach{field->
+            listOf("operationsDate","operationsOriginalDate","operationsEndDate").forEach{field->
                 if(row.has(field) && !row.isNull(field))row.getString(field).takeIf{it.isNotEmpty()}?.let{LocalDate.parse(it)}
+            }
+        }
+        tasks.values.forEach { row ->
+            val end=row.optString("operationsEndDate","").takeIf { it.isNotBlank() }?.let(LocalDate::parse)
+            if(end!=null) {
+                val start=LocalDate.parse(row.getString("operationsDate"))
+                require(end>=start && java.time.temporal.ChronoUnit.DAYS.between(start,end)<=365) {"Intervallo operativo non valido"}
             }
         }
         val plans=effective(old,next,"taskPlans",replace){it.getString("taskGe360Id")}

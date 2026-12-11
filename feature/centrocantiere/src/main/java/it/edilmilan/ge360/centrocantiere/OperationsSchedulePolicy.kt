@@ -23,11 +23,27 @@ object OperationsSchedulePolicy {
 
     fun encode(day: LocalDate?): String = day?.toString().orEmpty()
 
-    fun rescheduled(current: WorkflowTask, expected: OperationsWorkflowItem, date: LocalDate?): WorkflowTask {
+    // Inclusive civil date; no timezone or invented hour. Null/empty = one day.
+    fun validateSpan(start: LocalDate?, end: LocalDate?) {
+        require(end == null || (start != null && !end.isBefore(start) &&
+            java.time.temporal.ChronoUnit.DAYS.between(start,end) <= 365)) { "Intervallo non valido (massimo 366 giorni)" }
+    }
+    fun endDate(task: WorkflowTask): LocalDate? {
+        val end = task.operationsEndDate?.takeIf { it.isNotEmpty() }?.let(LocalDate::parse)
+        validateSpan(currentDate(task),end)
+        return end
+    }
+    fun shiftedEnd(item: OperationsWorkflowItem,date: LocalDate?): LocalDate? =
+        if(date == null || item.plannedDate == null || item.plannedEndDate == null) null
+        else date.plusDays(java.time.temporal.ChronoUnit.DAYS.between(item.plannedDate,item.plannedEndDate))
+
+    fun rescheduled(current: WorkflowTask, expected: OperationsWorkflowItem, date: LocalDate?,
+                    end: LocalDate? = shiftedEnd(expected,date)): WorkflowTask {
         check(OperationsWorkflowPolicy.project(current) == expected) { "Attività cambiata: aggiorna la schermata" }
         require(expected.isOpen) { "Riapri l'attività prima di riprogrammarla" }
-        if (expected.plannedDate == date) return current
-        return current.copy(operationsDate = encode(date),
+        validateSpan(date,end)
+        if (expected.plannedDate == date && expected.plannedEndDate == end) return current
+        return current.copy(operationsDate = encode(date), operationsEndDate = if (end != null || current.operationsEndDate != null) encode(end) else null,
             operationsOriginalDate = current.operationsOriginalDate ?: encode(originalDate(current)))
     }
 }

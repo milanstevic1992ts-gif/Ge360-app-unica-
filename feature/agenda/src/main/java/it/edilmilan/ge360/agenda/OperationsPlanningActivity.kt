@@ -191,7 +191,7 @@ class OperationsPlanningActivity : AppCompatActivity() {
             },
             geSecondaryButton("›") { navigate(1) }.apply { contentDescription = "Periodo successivo" }
         ))
-        val dates = CalendarUxPolicy.dayMarks(periodRows,timed)
+        val dates = CalendarUxPolicy.dayMarks(periodRows,timed,from,until)
         if (mode == OperationsPeriod.MONTH || mode == OperationsPeriod.WEEK) {
             body.addView(CalendarUxGrid.panel(this, mode, anchor, selected, dates) { day ->
                 selected = if (selected == day) null else day
@@ -200,12 +200,12 @@ class OperationsPlanningActivity : AppCompatActivity() {
             if (selected != null) body.addView(geSecondaryButton("Mostra tutto il periodo") { selected=null; render() })
         }
         val visibleTimed = timed.filter { selected == null || it.day == selected }
-        val dayKeys = (result.dated.mapNotNull { it.item.plannedDate } + visibleTimed.map { it.day }).distinct().sorted()
+        val dayKeys = (result.dated.flatMap { CalendarUxPolicy.workDays(it,from,until) }.filter { selected==null || it==selected } + visibleTimed.map { it.day }).distinct().sorted()
         body.addView(text("PROGRAMMATE · " + (result.dated.size+visibleTimed.size),true))
         if (dayKeys.isEmpty()) body.addView(text(if(data.warnings.isEmpty()) "Nessun impegno nel periodo" else "Nessun impegno verificato nel periodo"))
         dayKeys.forEach { day ->
             body.addView(text(day.format(format).replaceFirstChar { it.uppercase() },true))
-            val tasks = result.dated.filter { it.item.plannedDate == day }
+            val tasks = result.dated.filter { it.item.occursOn(day) }
             val events = visibleTimed.filter { it.day == day }
             if (tasks.isNotEmpty()) {
                 body.addView(text("Senza orario"))
@@ -213,7 +213,8 @@ class OperationsPlanningActivity : AppCompatActivity() {
             }
             if (events.isNotEmpty()) {
                 body.addView(text("Con orario"))
-                timedRows("timed:"+day,events,data)
+                if (mode==OperationsPeriod.DAY || selected!=null) body.addView(CalendarHourGrid.panel(this,day,events) { openAgenda(it.entry.id) })
+                else timedRows("timed:"+day,events,data)
             }
         }
         if (result.overdue.isNotEmpty()) {
@@ -277,7 +278,7 @@ class OperationsPlanningActivity : AppCompatActivity() {
                 orientation=LinearLayout.VERTICAL
                 setPadding(dp(12),dp(10),dp(12),dp(10))
                 background=brandRounded(Ge360Brand.Surface,CalendarUxGrid.siteColor(entry.jobsiteGe360Id),12,2)
-                addView(text(row.time.format(DateTimeFormatter.ofPattern("HH:mm"))+" · "+entry.title,true))
+                addView(text(CalendarHourGrid.label(row)+" · "+entry.title,true))
                 addView(text(label+" · "+if(entry.kind==AgendaEntry.EVENT) "Appuntamento" else "Attività"))
                 isClickable=true; isFocusable=true
                 setOnClickListener { openAgenda(entry.id) }
@@ -327,13 +328,26 @@ class OperationsPlanningActivity : AppCompatActivity() {
             if(data.sites.size==1) setSelection(1)
         }
         var date=day
+        var end:LocalDate?=null
+        val endButton=geSecondaryButton("Fine: stesso giorno") {}
+        endButton.setOnClickListener {
+            MaterialAlertDialogBuilder(this).setTitle("Durata lavorazione")
+                .setItems(arrayOf("Un giorno","2 giorni","3 giorni","5 giorni","Scegli fine")) { _,i ->
+                    if(i==4) DatePickerDialog(this,{_,y,m,d ->
+                        val chosen=LocalDate.of(y,m+1,d)
+                        if(chosen<date || chosen>date.plusDays(365)) Toast.makeText(this,"Data finale non valida",Toast.LENGTH_SHORT).show()
+                        else { end=chosen; endButton.text="Fine: "+chosen.format(format) }
+                    },date.year,date.monthValue-1,date.dayOfMonth).show()
+                    else { end=listOf(null,date.plusDays(1),date.plusDays(2),date.plusDays(4))[i]; endButton.text="Fine: "+(end?.format(format) ?: "stesso giorno") }
+                }.show()
+        }
         val dateButton=geSecondaryButton(day.format(format)) {}
         dateButton.setOnClickListener {
-            DatePickerDialog(this,{_,y,m,d -> date=LocalDate.of(y,m+1,d); dateButton.text=date.format(format)},
+            DatePickerDialog(this,{_,y,m,d -> val next=LocalDate.of(y,m+1,d); end=end?.let { next.plusDays(java.time.temporal.ChronoUnit.DAYS.between(date,it)) }; date=next; dateButton.text=date.format(format); endButton.text="Fine: "+(end?.format(format) ?: "stesso giorno")},
                 date.year,date.monthValue-1,date.dayOfMonth).show()
         }
         form.addView(text("Cosa devi fare?")); form.addView(title)
-        form.addView(text("Cantiere")); form.addView(picker); form.addView(text("Quando?")); form.addView(dateButton)
+        form.addView(text("Cantiere")); form.addView(picker); form.addView(text("Quando?")); form.addView(dateButton); form.addView(endButton)
         val dialog=MaterialAlertDialogBuilder(this).setTitle("Nuova lavorazione").setView(form)
             .setNegativeButton("Annulla",null).setPositiveButton("Salva",null).create()
         val requestId=UUID.randomUUID().toString()
@@ -343,7 +357,7 @@ class OperationsPlanningActivity : AppCompatActivity() {
                 val scope=data.sites.getOrNull(picker.selectedItemPosition-1)?.first
                 if(title.text.isBlank()) { title.error="Inserisci la lavorazione"; return@setOnClickListener }
                 if(scope==null) { Toast.makeText(this,"Scegli il cantiere",Toast.LENGTH_SHORT).show(); return@setOnClickListener }
-                val request=QuickCaptureRequest(requestId,scope,title.text.toString(),date)
+                val request=QuickCaptureRequest(requestId,scope,title.text.toString(),date,endDate=end)
                 val app=applicationContext
                 busy=true
                 dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).isEnabled=false
@@ -395,16 +409,28 @@ class OperationsPlanningActivity : AppCompatActivity() {
                     OperationsExecutionState.COMPLETED -> "Completata"
                     OperationsExecutionState.NOT_NEEDED -> "Non necessaria"
                 }
-                addView(text(listOfNotNull(row.siteLabel,item.plannedDate?.format(format) ?: "Senza data",
+                addView(text(listOfNotNull(row.siteLabel,item.plannedDate?.let { start -> start.format(format)+(item.plannedEndDate?.let { " – "+it.format(format) } ?: "") } ?: "Senza data",
                     state,item.ownerLabel.takeIf { it.isNotBlank() },item.categoryLabel).joinToString(" · ")))
                 val move = geSecondaryButton("Sposta") { move(row) }.apply { isEnabled = item.isOpen && !busy }
+                val duration = geSecondaryButton("Durata") { changeDuration(row) }.apply { isEnabled = item.isOpen && item.plannedDate!=null && !busy }
                 val history = geSecondaryButton("Storico") { history(row) }.apply { isEnabled = !busy }
-                addView(geActionBar(move,history))
+                addView(geActionBar(move,duration,history))
             })
         }
         if(rows.size>12) body.addView(geSecondaryButton(if(all) "Mostra meno" else "Mostra altre " + (rows.size-12)) {
             if(all) expanded.remove(key) else expanded.add(key); render()
         })
+    }
+
+    private fun changeDuration(row:PlanningRow) {
+        val start=row.item.plannedDate ?: return
+        val initial=row.item.plannedEndDate ?: start
+        DatePickerDialog(this,{_,y,m,d ->
+            val end=LocalDate.of(y,m+1,d)
+            if(end<start || end>start.plusDays(365)) {
+                Toast.makeText(this,"Data finale non valida",Toast.LENGTH_SHORT).show()
+            } else saveWithReason(row,start,"Modifica durata",if(end==start) null else end)
+        },initial.year,initial.monthValue-1,initial.dayOfMonth).show()
     }
 
     private fun move(row: PlanningRow) {
@@ -432,7 +458,8 @@ class OperationsPlanningActivity : AppCompatActivity() {
             .setNegativeButton("Annulla",null).setPositiveButton("Conferma"){_,_->saveWithReason(row,date,reason.text.toString())}.show()
     }
 
-    private fun saveWithReason(row:PlanningRow,date:LocalDate?,reason:String) {
+    private fun saveWithReason(row:PlanningRow,date:LocalDate?,reason:String,
+                               end:LocalDate?=it.edilmilan.ge360.centrocantiere.OperationsSchedulePolicy.shiftedEnd(row.item,date)) {
         if(busy) return
         val item=row.item
         val app=applicationContext
@@ -442,7 +469,7 @@ class OperationsPlanningActivity : AppCompatActivity() {
                 val job=jobs.getByGe360Id(item.jobsiteUuid) ?: error("Cantiere non presente")
                 require(job.status!=JobsiteStore.STATUS_ARCHIVED)
             }
-            JobsiteWorkflowStore(app).use { it.rescheduleOperations(item,date,reason) }
+            JobsiteWorkflowStore(app).use { it.rescheduleOperations(item,date,reason,end) }
         }) { result ->
             busy=false
             Toast.makeText(this,if(result.isSuccess) "Pianificazione aggiornata" else "Modifica non confermata: verifica e riprova",Toast.LENGTH_SHORT).show()

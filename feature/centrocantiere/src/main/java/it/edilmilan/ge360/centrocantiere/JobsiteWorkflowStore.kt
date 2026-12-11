@@ -34,7 +34,8 @@ data class WorkflowTask(
     var createdAt: Long = System.currentTimeMillis(),
     var updatedAt: Long = System.currentTimeMillis(),
     var operationsDate: String? = null,
-    var operationsOriginalDate: String? = null
+    var operationsOriginalDate: String? = null,
+    var operationsEndDate: String? = null
 )
 
 data class JobsiteNote(
@@ -127,6 +128,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                 document_required INTEGER NOT NULL DEFAULT 0,
                 operations_date TEXT,
                 operations_original_date TEXT,
+                operations_end_date TEXT,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL
             )""".trimIndent()
@@ -184,6 +186,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
             db.execSQL("ALTER TABLE workflow_tasks ADD COLUMN operations_original_date TEXT")
         }
         if (oldVersion < 4) createOperationalTemplateTable(db)
+        if (oldVersion < 5) db.execSQL("ALTER TABLE workflow_tasks ADD COLUMN operations_end_date TEXT")
     }
 
     private fun createTaskPlanTable(db: SQLiteDatabase) {
@@ -403,6 +406,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
             if (recordChange) {
                 values.remove("operations_date")
                 values.remove("operations_original_date")
+                values.remove("operations_end_date")
             }
             check(writableDatabase.update(TASKS, values, "id=? AND ge360_id=? AND jobsite_id=?",
                 arrayOf(task.id.toString(),task.ge360Id,task.jobsiteId))==1)
@@ -427,7 +431,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                 candidate.sortOrder = maxOrder(candidate.jobsiteId).coerceIn(0, Int.MAX_VALUE - 10) + 10
                 saveTask(candidate)
                 recordEvent(candidate.jobsiteId, "OPERATIONS_CAPTURE", candidate.title,
-                    "Data iniziale: " + (request.date?.toString() ?: "senza data") +
+                    "Data iniziale: " + (request.date?.toString() ?: "senza data") + (request.endDate?.let { " fino al $it" } ?: "") +
                         " · Categoria: " + request.category.label, candidate.ge360Id)
                 OperationsWorkflowPolicy.project(candidate)
             }
@@ -464,24 +468,26 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
     }
 
     /** Atomic scheduling command, preserving the original template, state and date history. */
-    fun rescheduleOperations(expected: OperationsWorkflowItem, date: LocalDate?, reason: String = ""): OperationsWorkflowItem =
+    fun rescheduleOperations(expected: OperationsWorkflowItem, date: LocalDate?, reason: String = "",
+                             end: LocalDate? = OperationsSchedulePolicy.shiftedEnd(expected, date)): OperationsWorkflowItem =
         writableDatabase.atomicWrite {
             require(reason.length <= 500)
             val current = findTaskByGe360(expected.taskUuid) ?: error("Attività non più presente")
-            val next = OperationsSchedulePolicy.rescheduled(current, expected, date)
+            val next = OperationsSchedulePolicy.rescheduled(current, expected, date, end)
             if (next === current) OperationsWorkflowPolicy.project(current)
             else {
                 val revision = maxOf(System.currentTimeMillis(), current.updatedAt + 1L)
                 val count = writableDatabase.update(TASKS, ContentValues().apply {
                     put("operations_date", next.operationsDate)
                     put("operations_original_date", next.operationsOriginalDate)
+                    put("operations_end_date", next.operationsEndDate)
                     put("updated_at", revision)
                 }, "id=? AND ge360_id=? AND jobsite_id=? AND updated_at=? AND status=?",
                     arrayOf(current.id.toString(), current.ge360Id, current.jobsiteId,
                         current.updatedAt.toString(), current.status))
                 check(count == 1) { "Attività cambiata: aggiorna la schermata" }
                 val detail = (expected.plannedDate?.toString() ?: "senza data") + " → " +
-                    (date?.toString() ?: "senza data") + reason.trim().let { if (it.isBlank()) "" else " · " + it }
+                    (date?.toString() ?: "senza data") + (end?.let { " fino al $it" } ?: "") + reason.trim().let { if (it.isBlank()) "" else " · " + it }
                 recordEvent(current.jobsiteId, "OPERATIONS_RESCHEDULE", current.title, detail, current.ge360Id)
                 OperationsWorkflowPolicy.project(next.copy(updatedAt = revision))
             }
@@ -899,7 +905,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         put("phase", t.phase); put("sort_order", t.sortOrder); put("title", t.title.trim()); put("normalized_title", t.normalizedTitle)
         put("detail", t.detail.trim()); put("status", t.status); put("owner", t.owner.trim()); put("source", t.source); put("work_pack_id", t.workPackId)
         put("photo_required", if (t.photoRequired) 1 else 0); put("document_required", if (t.documentRequired) 1 else 0)
-        put("operations_date", t.operationsDate); put("operations_original_date", t.operationsOriginalDate)
+        put("operations_date", t.operationsDate); put("operations_original_date", t.operationsOriginalDate); put("operations_end_date", t.operationsEndDate)
         put("created_at", t.createdAt); put("updated_at", t.updatedAt)
     }
 
@@ -925,7 +931,8 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         source = c.string("source"), workPackId = c.string("work_pack_id"), photoRequired = c.int("photo_required") == 1,
         documentRequired = c.int("document_required") == 1, createdAt = c.long("created_at"), updatedAt = c.long("updated_at"),
         operationsDate = c.getString(c.getColumnIndexOrThrow("operations_date")),
-        operationsOriginalDate = c.getString(c.getColumnIndexOrThrow("operations_original_date"))
+        operationsOriginalDate = c.getString(c.getColumnIndexOrThrow("operations_original_date")),
+        operationsEndDate = c.getString(c.getColumnIndexOrThrow("operations_end_date"))
     )
 
     private fun noteFromCursor(c: Cursor) = JobsiteNote(
@@ -950,6 +957,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         put("createdAt", t.createdAt); put("updatedAt", t.updatedAt)
         t.operationsDate?.let { put("operationsDate", it) }
         t.operationsOriginalDate?.let { put("operationsOriginalDate", it) }
+        t.operationsEndDate?.let { put("operationsEndDate", it) }
     }
 
     private fun noteToJson(n: JobsiteNote) = JSONObject().apply {
@@ -973,7 +981,8 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         photoRequired = o.optBoolean("photoRequired"), documentRequired = o.optBoolean("documentRequired"),
         createdAt = o.optLong("createdAt", System.currentTimeMillis()), updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
         operationsDate = if (o.has("operationsDate") && !o.isNull("operationsDate")) o.getString("operationsDate") else null,
-        operationsOriginalDate = if (o.has("operationsOriginalDate") && !o.isNull("operationsOriginalDate")) o.getString("operationsOriginalDate") else null
+        operationsOriginalDate = if (o.has("operationsOriginalDate") && !o.isNull("operationsOriginalDate")) o.getString("operationsOriginalDate") else null,
+        operationsEndDate = if (o.has("operationsEndDate") && !o.isNull("operationsEndDate")) o.getString("operationsEndDate") else null
     )
 
     private fun noteFromJson(o: JSONObject) = JobsiteNote(
@@ -1005,7 +1014,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
 
     companion object {
         private const val DB_NAME = "ge360_centro_cantiere.db"
-        private const val DB_VERSION = 4
+        private const val DB_VERSION = 5
         private const val TASKS = "workflow_tasks"
         private const val NOTES = "jobsite_notes"
         private const val EVENTS = "workflow_events"

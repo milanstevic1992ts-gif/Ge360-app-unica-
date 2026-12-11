@@ -437,6 +437,7 @@ class AgendaActivity : AppCompatActivity() {
 
     private fun edit(entry: AgendaEntry) {
         var dueAt = entry.dueAt
+        var durationMinutes = entry.durationMinutes
         var clientId = entry.clientGe360Id
         var jobsiteId = entry.jobsiteGe360Id
         var repeatRule = entry.repeat
@@ -501,10 +502,20 @@ class AgendaActivity : AppCompatActivity() {
                     updateDateControls()
                 }.setNegativeButton("Annulla", null).show()
         }
+        val durationButton = geSecondaryButton("Durata: " + (if(durationMinutes==0) "non impostata" else "$durationMinutes min")) {}
+        durationButton.setOnClickListener {
+            val choices = listOf(0,15,30,45,60,90,120,180,240,480,1440,2880,4320,10080)
+            MaterialAlertDialogBuilder(this).setTitle("Durata impegno")
+                .setItems(choices.map { if(it==0) "Non impostata" else if(it>=1440) "${it/1440} giorni" else "$it min" }.toTypedArray()) { _,i ->
+                    durationMinutes=choices[i]
+                    durationButton.text="Durata: "+(if(durationMinutes==0) "non impostata" else "$durationMinutes min")
+                }.setNegativeButton("Annulla",null).show()
+        }
         val dateGroup = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(dateButton)
             addView(quickDates)
+            if (entry.kind != AgendaEntry.NOTE) addView(durationButton)
             if (entry.kind != AgendaEntry.EVENT) addView(removeDate)
         }
         if (entry.kind == AgendaEntry.NOTE && dueAt == 0L) advanced.addView(dateGroup) else form.addView(dateGroup)
@@ -625,7 +636,7 @@ class AgendaActivity : AppCompatActivity() {
                 runCatching {
                     store.save(entry.copy(
                         title = textTitle, body = body.text.toString().trim(),
-                        dueAt = dueAt, priority = if (high.isChecked) AgendaEntry.HIGH else AgendaEntry.NORMAL,
+                        dueAt = dueAt, durationMinutes = if(dueAt>0 && entry.kind!=AgendaEntry.NOTE) durationMinutes else 0, priority = if (high.isChecked) AgendaEntry.HIGH else AgendaEntry.NORMAL,
                         scope = if (privateScope.isChecked) AgendaEntry.PRIVATE else AgendaEntry.WORK,
                         clientGe360Id = clientId, jobsiteGe360Id = jobsiteId,
                         repeat = repeatRule, repeatAnchorDay = day,
