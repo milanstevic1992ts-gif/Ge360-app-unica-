@@ -23,6 +23,27 @@ class JarvisLumpDraftEntryTest {
         if (view is ViewGroup) for (i in 0 until view.childCount) yieldAll(fields(view.getChildAt(i)))
     }
 
+    @Test fun recreationCancelsUnconfirmedCommandPreview() {
+        val context = RuntimeEnvironment.getApplication()
+        val command = JarvisOperationalCommand.parse("preventivo a corpo da 3.500,50 euro") as JarvisOperationalCommand.Estimate
+        val controller = Robolectric.buildActivity(EstimatesActivity::class.java, EstimatesActivity.lumpDraftIntent(context, command))
+        controller.get().setTheme(com.google.android.material.R.style.Theme_MaterialComponents_DayNight_NoActionBar)
+        controller.setup()
+        val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+        val input = fields(dialog.window!!.decorView).single { it.hint.toString() == "Nome lavorazione" }
+        input.setText("Prova ricreazione")
+        val saved = android.os.Bundle()
+        controller.pause().saveInstanceState(saved).stop().destroy()
+        val restored = Robolectric.buildActivity(EstimatesActivity::class.java, EstimatesActivity.lumpDraftIntent(context, command))
+        restored.get().setTheme(com.google.android.material.R.style.Theme_MaterialComponents_DayNight_NoActionBar)
+        restored.create(saved).start().resume()
+        assertEquals("Anteprima chiusa. Riapri Jarvis per preparare una nuova bozza.", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        assertSame(dialog, ShadowDialog.getLatestDialog())
+        val store = EstimateStore(context)
+        try { assertTrue(store.list().isEmpty()) } finally { store.close() }
+        restored.pause().stop().destroy()
+    }
+
     @Test fun openingAndCancellingTwiceLeavesArchiveEmpty() {
         val context = RuntimeEnvironment.getApplication()
         for ((raw, expected) in listOf("3500" to "3500", "3.500,50" to "3500.50", "3500" to "3500")) {

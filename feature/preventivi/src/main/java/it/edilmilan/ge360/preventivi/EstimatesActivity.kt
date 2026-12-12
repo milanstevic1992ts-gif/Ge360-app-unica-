@@ -111,6 +111,8 @@ class EstimatesActivity : AppCompatActivity() {
         }
     }
 
+    private var commandPreview: AlertDialog? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = EstimateStore(this)
@@ -129,6 +131,7 @@ class EstimatesActivity : AppCompatActivity() {
         filter = savedInstanceState?.getString("archive_filter")?.takeIf { it == "Tutti" || it in EstimateStatuses.ALL } ?: "Tutti"
         setContentView(buildScreen())
         search.setText(savedInstanceState?.getString("archive_query").orEmpty())
+        if (savedInstanceState?.getBoolean("command_preview_open") == true) toast("Anteprima chiusa. Riapri Jarvis per preparare una nuova bozza.")
         if (savedInstanceState == null) {
             val existingId = intent.getStringExtra(EXTRA_ESTIMATE_ID)?.takeIf { it.isNotBlank() }
             if (existingId != null) {
@@ -156,6 +159,7 @@ class EstimatesActivity : AppCompatActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("command_preview_open", commandPreview?.isShowing == true)
         outState.putString("archive_filter", filter)
         outState.putString("archive_query", if (::search.isInitialized) search.text.toString() else "")
         outState.putString("pending_evidence_estimate", pendingEvidenceEstimate)
@@ -2424,6 +2428,10 @@ class EstimatesActivity : AppCompatActivity() {
             }
         }
         redraw()
+        if (commandPrice != null) {
+            commandPreview = dialog
+            dialog.setOnDismissListener { commandPreview = null }
+        }
         dialog.show()
     }
 

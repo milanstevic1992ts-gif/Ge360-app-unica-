@@ -29,6 +29,24 @@ class JarvisOperationsActivity:AppCompatActivity() {
     private var busy=false
     private var dialog:AlertDialog?=null
     private var pendingTranscript:String?=null
+    private val localSpeech by lazy { LocalCommandSpeech(this) }
+    private var commandEntry: AlertDialog? = null
+    private var permissionTarget: android.widget.EditText? = null
+    private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val field = permissionTarget
+        permissionTarget = null
+        if (field != null && commandEntry?.isShowing == true) {
+            if (granted) localSpeech.listen(field) else field.error = "Puoi scrivere il comando senza microfono."
+        }
+    }
+    private fun dictateCommand(field: android.widget.EditText) {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            localSpeech.listen(field)
+        else {
+            permissionTarget = field
+            microphone.launch(android.Manifest.permission.RECORD_AUDIO)
+        }
+    }
     private val sections = mutableMapOf<String, List<String>>()
     private val expanded=mutableSetOf<String>()
     private val speech=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
@@ -44,6 +62,7 @@ class JarvisOperationsActivity:AppCompatActivity() {
     }
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
+        if (savedInstanceState?.getBoolean("command_was_open") == true) toast("Comando interrotto. Riapri il campo per ricominciare.")
         pendingTranscript=savedInstanceState?.getString("transcript")?.takeIf{it.length in 1..180}
         setContentView(geScreen().apply{
             addView(buildScreenHeaderWithSubtitle(this@JarvisOperationsActivity,"Jarvis Operations","Briefing locale · suggerimenti da verificare",onBack={finish()}))
@@ -52,9 +71,9 @@ class JarvisOperationsActivity:AppCompatActivity() {
         })
     }
     override fun onResume(){super.onResume();if(!busy && dialog?.isShowing!=true)reload()}
-    override fun onSaveInstanceState(outState:Bundle){outState.putString("transcript",pendingTranscript);super.onSaveInstanceState(outState)}
-    override fun onStop(){loader.cancel();super.onStop()}
-    override fun onDestroy(){dialog?.dismiss();super.onDestroy()}
+    override fun onSaveInstanceState(outState:Bundle){outState.putBoolean("command_was_open",commandEntry?.isShowing == true);outState.putString("transcript",pendingTranscript);super.onSaveInstanceState(outState)}
+    override fun onStop(){localSpeech.stop();loader.cancel();super.onStop()}
+    override fun onDestroy(){commandEntry?.dismiss();dialog?.dismiss();super.onDestroy()}
     private fun text(v:String,strong:Boolean=false)=geSignatureText(v,if(strong)GeType.H3 else GeType.BODY_SM,strong)
     private fun toast(v:String)=Toast.makeText(this,v,Toast.LENGTH_LONG).show()
     private fun reload(){
@@ -122,7 +141,8 @@ class JarvisOperationsActivity:AppCompatActivity() {
         }.apply{isEnabled=!busy})
         body.addView(geSecondaryButton("Aggiorna dati locali"){reload()}.apply{isEnabled=!busy})
     }
-    private fun commandDialog() = showJarvisCommandEntry { command ->
+    private fun commandDialog() {
+        commandEntry = showJarvisCommandEntry(if (localSpeech.available()) ::dictateCommand else null) { command ->
         when (command) {
             is JarvisOperationalCommand.Show -> {
                 val heading = command.section.heading
@@ -136,6 +156,11 @@ class JarvisOperationsActivity:AppCompatActivity() {
             is JarvisOperationalCommand.Estimate -> startActivity(EstimatesActivity.lumpDraftIntent(this, command))
             is JarvisOperationalCommand.Clarify -> Unit
         }
+        }.also { entry -> entry.setOnDismissListener {
+            localSpeech.stop()
+            permissionTarget = null
+            commandEntry = null
+        } }
     }
     private fun group(label:String,values:List<String>){
         sections[label] = values

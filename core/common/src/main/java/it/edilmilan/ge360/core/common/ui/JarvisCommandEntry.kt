@@ -5,7 +5,10 @@ import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import it.edilmilan.ge360.core.common.JarvisOperationalCommand
 
-fun android.content.Context.showJarvisCommandEntry(onPreview: (JarvisOperationalCommand) -> Unit) {
+fun android.content.Context.showJarvisCommandEntry(
+    dictate: ((EditText) -> Unit)? = null,
+    onPreview: (JarvisOperationalCommand) -> Unit
+): AlertDialog {
     val input = EditText(this).apply {
         hint = "Scrivi il comando"
         inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -14,8 +17,10 @@ fun android.content.Context.showJarvisCommandEntry(onPreview: (JarvisOperational
     }
     val entry = MaterialAlertDialogBuilder(this).setTitle("Comando operativo locale")
         .setMessage("Piano di domani · Attività arretrate · Assegnazioni di oggi · Trasporto materiali · Preventivo a corpo da … euro · Proposta di rinvio")
+        .apply { if (dictate != null) setNeutralButton("Detta sul dispositivo", null) }
         .setView(input).setNegativeButton("Annulla", null).setPositiveButton("Anteprima", null).create()
     entry.show()
+    if (dictate != null) entry.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { dictate(input) }
     entry.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
         val command = JarvisOperationalCommand.parse(input.text.toString())
         if (command is JarvisOperationalCommand.Clarify) {
@@ -25,4 +30,5 @@ fun android.content.Context.showJarvisCommandEntry(onPreview: (JarvisOperational
         entry.dismiss()
         onPreview(command)
     }
+    return entry
 }
