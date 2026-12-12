@@ -1,5 +1,6 @@
 package it.edilmilan.ge360
 
+import it.edilmilan.ge360.centrocantiere.OperationsPlanningState
 import it.edilmilan.ge360.centrocantiere.OperationsExecutionState
 import it.edilmilan.ge360.centrocantiere.SmartSchedulingPolicy
 import java.time.LocalDate
@@ -11,6 +12,7 @@ internal enum class JarvisReadiness(val label:String) {
 internal data class JarvisOperationsSummary(val today:LocalDate,val due:List<OperationsBoardRow>,
     val tomorrow:List<OperationsBoardRow>,val week:Map<LocalDate,Int>,val undated:List<OperationsBoardRow>,
     val warnings:List<String>,val schedulingHints:List<String> = emptyList()) {
+    val overdue get() = due.filter { it.task.planning(today) == OperationsPlanningState.OVERDUE }
     val blocked get()=due.count{JarvisOperationsPolicy.readiness(it)==JarvisReadiness.BLOCKED}
 }
 internal object JarvisOperationsPolicy {
@@ -34,8 +36,8 @@ internal object JarvisOperationsPolicy {
                 if(days.isEmpty()) null else row.site.label+" · "+row.task.title+" → verifica "+days.joinToString(", ")
             }.take(5).toList()
         return JarvisOperationsSummary(today,open.filter{it.task.plannedDate?.let{d->!d.isAfter(today)}==true},
-            open.filter{it.task.plannedDate==today.plusDays(1)},
-            (0..6).associate{offset->val day=today.plusDays(offset.toLong());day to open.count{it.task.plannedDate==day}},
+            open.filter{it.task.occursOn(today.plusDays(1))},
+            (0..6).associate{offset->val day=today.plusDays(offset.toLong());day to open.count{it.task.occursOn(day)}},
             open.filter{it.task.plannedDate==null},warnings.distinct(),hints)
     }
     /** Counts only, no site/person names, free text, credentials or IDs. No commands. */

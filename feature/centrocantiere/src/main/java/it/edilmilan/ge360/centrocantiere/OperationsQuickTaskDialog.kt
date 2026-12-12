@@ -30,7 +30,7 @@ class OperationsQuickTaskDialog(
     private val sites: List<Pair<String,String>>,
     private val suggestions: Map<String,List<String>>,
     private val preferredScope: String?,
-    private val initialDate: LocalDate = LocalDate.now(),
+    private val initialDate: LocalDate? = LocalDate.now(),
     private val defaultCategory: OperationsCategory = OperationsCategory.GENERAL,
     private val allowedCategories: Set<OperationsCategory> = OperationsCategory.values().toSet(),
     private val initialTitle: String = "",
@@ -55,7 +55,7 @@ class OperationsQuickTaskDialog(
         }
         val site=spinner(scopes.map { it.second })
         site.setSelection(scopes.indexOfFirst { it.first==preferredScope }.coerceAtLeast(0))
-        if(scopes.size==2) site.setSelection(1)
+        if(scopes.size==2 && defaultCategory != OperationsCategory.TRANSPORT) site.setSelection(1)
         body.addView(label("Cosa devi fare?")); body.addView(title)
         body.addView(label("Dove?")); body.addView(site)
         val reuse=context.geSecondaryButton("Riusa una lavorazione precedente") {
@@ -101,7 +101,7 @@ class OperationsQuickTaskDialog(
                         0 -> { date=LocalDate.now(); redrawDate() }
                         1 -> { date=LocalDate.now().plusDays(1); redrawDate() }
                         2 -> {
-                            val d=date ?: initialDate
+                            val d=date ?: initialDate ?: LocalDate.now()
                             DatePickerDialog(context,{_,y,m,day -> date=LocalDate.of(y,m+1,day); redrawDate()},d.year,d.monthValue-1,d.dayOfMonth).show()
                         }
                         3 -> { date=null; days=1; extra=extra.withoutTime(); refreshExtra(); redrawDate() }
