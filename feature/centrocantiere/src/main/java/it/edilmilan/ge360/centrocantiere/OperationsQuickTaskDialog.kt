@@ -55,7 +55,7 @@ class OperationsQuickTaskDialog(
         }
         val site=spinner(scopes.map { it.second })
         site.setSelection(scopes.indexOfFirst { it.first==preferredScope }.coerceAtLeast(0))
-        if(scopes.size==2) site.setSelection(1)
+        if(scopes.size==2 && defaultCategory != OperationsCategory.TRANSPORT) site.setSelection(1)
         body.addView(label("Cosa devi fare?")); body.addView(title)
         body.addView(label("Dove?")); body.addView(site)
         val reuse=context.geSecondaryButton("Riusa una lavorazione precedente") {

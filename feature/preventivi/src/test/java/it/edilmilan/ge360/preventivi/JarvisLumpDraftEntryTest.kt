@@ -1,6 +1,7 @@
 package it.edilmilan.ge360.preventivi
 
-import android.content.Intent
+import it.edilmilan.ge360.core.common.JarvisOperationalCommand
+import it.edilmilan.ge360.core.common.ui.showJarvisCommandEntry
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -24,18 +25,26 @@ class JarvisLumpDraftEntryTest {
 
     @Test fun openingAndCancellingTwiceLeavesArchiveEmpty() {
         val context = RuntimeEnvironment.getApplication()
-        val intent = Intent(context, EstimatesActivity::class.java)
-            .putExtra(EstimatesActivity.EXTRA_LUMP_DRAFT, true)
-        repeat(2) {
-            val controller = Robolectric.buildActivity(EstimatesActivity::class.java, intent)
+        for ((raw, expected) in listOf("3500" to "3500", "3.500,50" to "3500.50", "3500" to "3500")) {
+            val host = Robolectric.buildActivity(EstimatesActivity::class.java)
+            host.get().setTheme(com.google.android.material.R.style.Theme_MaterialComponents_DayNight_NoActionBar)
+            host.create().start()
+            var intent: android.content.Intent? = null
+            host.get().showJarvisCommandEntry { command ->
+                intent = EstimatesActivity.lumpDraftIntent(context, command as JarvisOperationalCommand.Estimate)
+            }
+            val entry = ShadowDialog.getLatestDialog() as AlertDialog
+            fields(entry.window!!.decorView).single().setText("preventivo a corpo da $raw euro")
+            entry.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            host.stop().destroy()
+            val controller = Robolectric.buildActivity(EstimatesActivity::class.java, requireNotNull(intent))
             controller.get().setTheme(com.google.android.material.R.style.Theme_MaterialComponents_DayNight_NoActionBar)
             controller.create().start()
             val dialog = ShadowDialog.getLatestDialog() as AlertDialog
             val inputs = fields(dialog.window!!.decorView).toList()
             val price = inputs.single { it.hint.toString() == "Prezzo €" }
-            assertTrue(price.text.isEmpty())
+            assertEquals(0, expected.toBigDecimal().compareTo(price.text.toString().replace(',', '.').toBigDecimal()))
             inputs.single { it.hint.toString() == "Nome lavorazione" }.setText("Prova sintetica")
-            price.setText("3500")
             dialog.cancel()
             val store = EstimateStore(context)
             try {

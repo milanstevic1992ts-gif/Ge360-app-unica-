@@ -1,5 +1,7 @@
 package it.edilmilan.ge360
 
+import it.edilmilan.ge360.core.common.JarvisOperationalCommand
+import android.widget.EditText
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
@@ -28,6 +30,7 @@ class JarvisOperationsActivity:AppCompatActivity() {
     private var busy=false
     private var dialog:AlertDialog?=null
     private var pendingTranscript:String?=null
+    private val sections = mutableMapOf<String, List<String>>()
     private val expanded=mutableSetOf<String>()
     private val speech=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
         if(result.resultCode==Activity.RESULT_OK) {
@@ -73,7 +76,8 @@ class JarvisOperationsActivity:AppCompatActivity() {
         if(read.warnings.isNotEmpty())body.addView(text("Dati parziali: "+read.warnings.joinToString(" · ")))
         body.addView(text("Entro oggi: "+s.due.size+" attività aperte · "+s.blocked+" impedimenti registrati · "+s.undated.size+" senza data"))
         body.addView(text("Nessuna attività è dichiarata pronta automaticamente: verifica materiali, attrezzi, personale e condizioni reali."))
-        body.addView(gePrimaryButton("Detta una nuova attività"){
+        body.addView(gePrimaryButton("Comando operativo locale"){commandDialog()})
+        body.addView(geSecondaryButton("Detta una nuova attività"){
             MaterialAlertDialogBuilder(this).setTitle("Riconoscimento vocale")
                 .setMessage("Android può usare un servizio di riconoscimento esterno. La trascrizione sarà solo una bozza da controllare.")
                 .setNegativeButton("Annulla",null).setPositiveButton("Detta"){_,_->
@@ -119,7 +123,23 @@ class JarvisOperationsActivity:AppCompatActivity() {
         }.apply{isEnabled=!busy})
         body.addView(geSecondaryButton("Aggiorna dati locali"){reload()}.apply{isEnabled=!busy})
     }
+    private fun commandDialog() = showJarvisCommandEntry { command ->
+                when (command) {
+                    is JarvisOperationalCommand.Show -> {
+                        val heading = command.section.heading
+                        val values = sections[heading].orEmpty()
+                        val warnings = data?.warnings.orEmpty()
+                        MaterialAlertDialogBuilder(this).setTitle(heading)
+                            .setMessage((warnings + values.ifEmpty { listOf("Nessun elemento nelle fonti lette.") }).joinToString("\n"))
+                            .setPositiveButton("Chiudi", null).show()
+                    }
+                    JarvisOperationalCommand.Transport -> openCapture("", OperationsCategory.TRANSPORT)
+                    is JarvisOperationalCommand.Estimate -> startActivity(EstimatesActivity.lumpDraftIntent(this, command))
+                    is JarvisOperationalCommand.Clarify -> Unit
+                }
+    }
     private fun group(label:String,values:List<String>){
+        sections[label] = values
         body.addView(text(label+" · "+values.size,true))
         if(values.isEmpty())body.addView(text("Nessun elemento registrato nelle fonti lette."))
         (if(label in expanded)values else values.take(8)).forEach{body.addView(text("• "+it))}

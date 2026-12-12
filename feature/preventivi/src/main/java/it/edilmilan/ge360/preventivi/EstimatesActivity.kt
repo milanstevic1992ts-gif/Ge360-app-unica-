@@ -62,6 +62,7 @@ import java.util.Locale
 import it.edilmilan.ge360.preventivi.EstimateDocumentFormatter.customerSummary
 import it.edilmilan.ge360.preventivi.EstimateDocumentFormatter.customerItem
 import it.edilmilan.ge360.preventivi.EstimateDocumentFormatter.aiPrompt
+import it.edilmilan.ge360.core.common.JarvisOperationalCommand
 import java.util.UUID
 
 class EstimatesActivity : AppCompatActivity() {
@@ -139,7 +140,12 @@ class EstimatesActivity : AppCompatActivity() {
             } else if (intent.getBooleanExtra(EXTRA_LUMP_DRAFT, false)) {
                 val draft = EstimateRecord(ge360Id = UUID.randomUUID().toString())
                 val item = EstimateItem(ge360Id = UUID.randomUUID().toString(), name = "", priceMode = "body")
-                editQuickItem(item, draft, mutableMapOf(), isNew = true, priceMissing = true) {
+                val cents = intent.getLongExtra(EXTRA_LUMP_CENTS, -1L)
+                val price = cents.takeIf { it >= 0 }?.let {
+                    runCatching { EconomicEngine.euroDouble(it) }.getOrNull()
+                }
+                if (price != null) item.unitPrice = price
+                editQuickItem(item, draft, mutableMapOf(), isNew = true, priceMissing = price == null, commandPrice = price) {
                     draft.items.add(item)
                     editHeader(draft)
                 }
@@ -2163,7 +2169,7 @@ class EstimatesActivity : AppCompatActivity() {
     private fun editQuickItem(
         item: EstimateItem, record: EstimateRecord, confirmations: MutableMap<String, String>,
         isNew: Boolean = false, priceMissing: Boolean = false, openDetails: Boolean = false,
-        historical: SavedWorkPrice? = null, roomSession: QuickRoomSession? = null, done: () -> Unit
+        historical: SavedWorkPrice? = null, roomSession: QuickRoomSession? = null, commandPrice: Double? = null, done: () -> Unit
     ) {
         if (isMeasuredItem(item)) {
             editItem(item, confirmations, done = done)
@@ -2207,6 +2213,10 @@ class EstimatesActivity : AppCompatActivity() {
         } else root.addView(TextView(this).apply { text = item.name; setTypeface(typeface, Typeface.BOLD) })
         val quantity = amountField(item.quantity, "Quantità")
         val price = amountField(if (priceMissing) null else item.unitPrice, "Prezzo €")
+        if (commandPrice != null) {
+            price.keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789,.")
+            price.setText(EconomicEngine.decimal(commandPrice).toPlainString().replace('.', ','))
+        }
         if (isNew && item.priceListCode.isNotBlank()) root.addView(geSignatureText(
             if (priceMissing) "Prezzo non impostato: inseriscilo tu." else "Prezzo iniziale · modificabile per questo preventivo.",
             GeType.BODY_SM))
@@ -3194,6 +3204,10 @@ class EstimatesActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_ESTIMATE_ID = "ge360_estimate_id"
+        private const val EXTRA_LUMP_CENTS = "ge360_lump_cents"
+        fun lumpDraftIntent(context: android.content.Context, command: JarvisOperationalCommand.Estimate) =
+            Intent(context, EstimatesActivity::class.java).putExtra(EXTRA_LUMP_DRAFT, true)
+                .putExtra(EXTRA_LUMP_CENTS, command.cents)
         const val EXTRA_LUMP_DRAFT = "ge360_lump_draft"
         const val EXTRA_CREATE_NEW = "ge360_new_estimate"
         private const val REQ_EXPORT = 601
