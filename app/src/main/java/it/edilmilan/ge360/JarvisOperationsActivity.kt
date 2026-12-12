@@ -1,7 +1,6 @@
 package it.edilmilan.ge360
 
 import it.edilmilan.ge360.core.common.JarvisOperationalCommand
-import android.widget.EditText
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
@@ -124,19 +123,19 @@ class JarvisOperationsActivity:AppCompatActivity() {
         body.addView(geSecondaryButton("Aggiorna dati locali"){reload()}.apply{isEnabled=!busy})
     }
     private fun commandDialog() = showJarvisCommandEntry { command ->
-                when (command) {
-                    is JarvisOperationalCommand.Show -> {
-                        val heading = command.section.heading
-                        val values = sections[heading].orEmpty()
-                        val warnings = data?.warnings.orEmpty()
-                        MaterialAlertDialogBuilder(this).setTitle(heading)
-                            .setMessage((warnings + values.ifEmpty { listOf("Nessun elemento nelle fonti lette.") }).joinToString("\n"))
-                            .setPositiveButton("Chiudi", null).show()
-                    }
-                    JarvisOperationalCommand.Transport -> openCapture("", OperationsCategory.TRANSPORT)
-                    is JarvisOperationalCommand.Estimate -> startActivity(EstimatesActivity.lumpDraftIntent(this, command))
-                    is JarvisOperationalCommand.Clarify -> Unit
-                }
+        when (command) {
+            is JarvisOperationalCommand.Show -> {
+                val heading = command.section.heading
+                val values = sections[heading].orEmpty()
+                val warnings = data?.warnings.orEmpty()
+                MaterialAlertDialogBuilder(this).setTitle(heading)
+                    .setMessage((warnings + values.ifEmpty { listOf("Nessun elemento nelle fonti lette.") }).joinToString("\n"))
+                    .setPositiveButton("Chiudi", null).show()
+            }
+            JarvisOperationalCommand.Transport -> openCapture("", OperationsCategory.TRANSPORT)
+            is JarvisOperationalCommand.Estimate -> startActivity(EstimatesActivity.lumpDraftIntent(this, command))
+            is JarvisOperationalCommand.Clarify -> Unit
+        }
     }
     private fun group(label:String,values:List<String>){
         sections[label] = values
