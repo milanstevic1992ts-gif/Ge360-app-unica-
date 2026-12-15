@@ -3,6 +3,7 @@ name: GE360 Step 38 — Tests only (NO APK)
 on:
   push:
     branches:
+      - 'feature/home-today-summary'
       - 'audit/step-38-estimate-ux-final'
       - 'feat/step-39-personnel-payroll'
       - 'feat/step-40-smart-workforce'

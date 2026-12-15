@@ -316,7 +316,7 @@ class TodayFragment : Fragment() {
         }
 
     private fun buildOperationsCard(context: Context): View = card(context) {
-        addView(context.ge360Eyebrow("OPERATIONS · OGGI"))
+        addView(context.ge360Eyebrow("La tua giornata"))
         addView(context.geSignatureText("Cosa facciamo oggi?", GeType.H2, true))
         operationsBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         operationsBody.addView(context.geSignatureText("Lettura lavorazioni…", GeType.BODY_SM))
@@ -369,11 +369,25 @@ class TodayFragment : Fragment() {
         }
         val board=read.snapshot
         val index=read.index
-        operationsBody.addView(context.gePrimaryButton("+ Nuova attività") { openQuickCapture(read,boardSite) }.apply { isEnabled=!operationsBusy })
         if(board.warnings.isNotEmpty()) operationsBody.addView(context.geSignatureText("Dati parziali · "+board.warnings.joinToString(" · "),GeType.BODY_SM).apply { setTextColor(Ge360Brand.Warning) })
-        fun metric(filter:BoardFilter)=context.geSecondaryButton(filter.label+" "+index.count(filter)) { selectBoard(filter) }
-            .apply { contentDescription=filter.label+", "+index.count(filter)+" attività"+if(boardFilter==filter) ", selezionato" else "" }
-        operationsBody.addView(context.geActionBar(metric(BoardFilter.TODAY),metric(BoardFilter.OVERDUE),metric(BoardFilter.ATTENTION)))
+        // Global overview: opening a category clears any previous site/person filter.
+        listOf(
+            BoardFilter.TODAY to "Da fare oggi",
+            BoardFilter.ISSUES to "In ritardo o bloccate",
+            BoardFilter.IN_PROGRESS to "Lavori in corso"
+        ).forEach { (filter, label) ->
+            val count = index.count(filter)
+            val total = if (board.warnings.isEmpty()) "$count" else "$count verificate · dati parziali"
+            operationsBody.addView(context.geSecondaryButton("$label · $total") {
+                boardSite = null
+                boardPerson = null
+                selectBoard(filter)
+            }.apply {
+                contentDescription = "$label, $total" + if (boardFilter == filter && boardSite == null && boardPerson == null) ", selezionato" else ""
+            })
+        }
+        operationsBody.addView(context.geSignatureText("Una lavorazione può comparire in più categorie.", GeType.BODY_SM))
+        operationsBody.addView(context.gePrimaryButton("+ Nuova attività") { openQuickCapture(read,boardSite) }.apply { isEnabled=!operationsBusy })
         operationsBody.addView(context.geSignatureText("Piano di oggi: ${board.plannedTodayDone}/${board.plannedTodayTotal} completate"+if(board.warnings.isNotEmpty()) " · conteggio parziale" else "",GeType.BODY_SM))
         if(board.plannedTodayTotal>0) operationsBody.addView(android.widget.ProgressBar(context,null,android.R.attr.progressBarStyleHorizontal).apply {
             max=board.plannedTodayTotal;progress=board.plannedTodayDone;contentDescription="Completate ${board.plannedTodayDone} di ${board.plannedTodayTotal}"
@@ -452,6 +466,13 @@ class TodayFragment : Fragment() {
             addView(choice, LinearLayout.LayoutParams(context.dp(48), context.dp(48)))
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
+                val job = operationsRead?.jobs?.firstOrNull { it.ge360Id == row.site.id }
+                if (job != null) {
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = task.title + ", apri cantiere " + row.site.label
+                    setOnClickListener { openJobsite(job) }
+                }
                 addView(context.geSignatureText(task.title, GeType.H3, true))
                 addView(context.geSignatureText(listOfNotNull(
                     if (done) row.site.label else timing,

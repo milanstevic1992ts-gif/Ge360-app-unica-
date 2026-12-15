@@ -3,7 +3,7 @@ package it.edilmilan.ge360
 import it.edilmilan.ge360.centrocantiere.OperationsExecutionState
 import it.edilmilan.ge360.centrocantiere.OperationsPlanningState
 
-internal enum class BoardFilter(val label:String) { FOCUS("Da fare"),TODAY("Oggi"),OVERDUE("Arretrate"),UNDATED("Senza data"),ATTENTION("Attenzione"),FUTURE("Programmate"),DONE("Completate oggi") }
+internal enum class BoardFilter(val label:String) { FOCUS("Da fare"),TODAY("Oggi"),OVERDUE("Arretrate"),UNDATED("Senza data"),ATTENTION("Attenzione"),FUTURE("Programmate"),DONE("Completate oggi"),ISSUES("In ritardo o bloccate"),IN_PROGRESS("Lavori in corso") }
 
 /** UI projection only; filters never modify source rows or global KPIs. */
 internal object DashboardOperationsPolicy {
@@ -12,6 +12,12 @@ internal object DashboardOperationsPolicy {
     class Index(board:OperationsBoardSnapshot) {
         private val buckets=buildMap<BoardFilter,List<OperationsBoardRow>> {
             val visible=board.groups.flatMap { it.rows }
+            val open = visible + board.futureRows
+            put(BoardFilter.ISSUES, open.filter {
+                it.task.planning(board.day) == OperationsPlanningState.OVERDUE ||
+                    it.task.state == OperationsExecutionState.BLOCKED || it.impediment != null
+            })
+            put(BoardFilter.IN_PROGRESS, open.filter { it.task.state == OperationsExecutionState.IN_PROGRESS })
             put(BoardFilter.FOCUS,visible)
             val byDay=visible.groupBy { it.task.planning(board.day) }
             put(BoardFilter.TODAY,byDay[OperationsPlanningState.TODAY].orEmpty())

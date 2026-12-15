@@ -57,4 +57,21 @@ class DashboardOperationsPolicyTest {
         assertEquals(1000,index.rows(BoardFilter.TODAY,"a",person).size)
         assertEquals(4,DashboardOperationsPolicy.page(index.rows(BoardFilter.TODAY),0,4).items.size)
     }
+    @Test fun overviewIncludesFutureBlocksAndRunningWorkWithoutDuplicatingLateBlocks() {
+        val lateBlocked = row("late-blocked", today.minusDays(1), OperationsExecutionState.BLOCKED)
+        val futureBlocked = row("future-blocked", today.plusDays(2), OperationsExecutionState.BLOCKED)
+        val dependency = row("dependency", today.plusDays(2)).copy(impediment="Materiale mancante")
+        val running = row("running", today.plusDays(1), OperationsExecutionState.IN_PROGRESS)
+        val complete = row("complete", today.minusDays(1), OperationsExecutionState.COMPLETED)
+        val urgent = row("urgent", today, priority="URGENT")
+        val board = OperationsTodayPolicy.build(today, listOf(lateBlocked, futureBlocked, dependency, running, complete, urgent), setOf("complete"), listOf("Dati parziali"))
+        val index = DashboardOperationsPolicy.Index(board)
+        assertEquals(setOf("late-blocked", "future-blocked", "dependency"), index.rows(BoardFilter.ISSUES).map { it.task.taskUuid }.toSet())
+        assertEquals(3, index.count(BoardFilter.ISSUES))
+        assertEquals(listOf(running), index.rows(BoardFilter.IN_PROGRESS))
+        assertEquals(listOf(urgent), index.rows(BoardFilter.TODAY))
+        assertTrue(index.rows(BoardFilter.ISSUES, "missing").isEmpty())
+        assertEquals(3, index.count(BoardFilter.ISSUES))
+        assertEquals(listOf("Dati parziali"), board.warnings)
+    }
 }
