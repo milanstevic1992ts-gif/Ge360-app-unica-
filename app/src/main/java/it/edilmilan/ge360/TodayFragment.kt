@@ -387,7 +387,7 @@ class TodayFragment : Fragment() {
             })
         }
         operationsBody.addView(context.geSignatureText("Una lavorazione può comparire in più categorie.", GeType.BODY_SM))
-        operationsBody.addView(context.gePrimaryButton("+ Nuova attività") { openQuickCapture(read,boardSite) }.apply { isEnabled=!operationsBusy })
+        operationsBody.addView(context.gePrimaryButton("+ Registra") { openRegister(read,boardSite) }.apply { isEnabled=!operationsBusy })
         operationsBody.addView(context.geSignatureText("Piano di oggi: ${board.plannedTodayDone}/${board.plannedTodayTotal} completate"+if(board.warnings.isNotEmpty()) " · conteggio parziale" else "",GeType.BODY_SM))
         if(board.plannedTodayTotal>0) operationsBody.addView(android.widget.ProgressBar(context,null,android.R.attr.progressBarStyleHorizontal).apply {
             max=board.plannedTodayTotal;progress=board.plannedTodayDone;contentDescription="Completate ${board.plannedTodayDone} di ${board.plannedTodayTotal}"
@@ -419,9 +419,9 @@ class TodayFragment : Fragment() {
                     context.geSecondaryButton("‹"){taskPages[group.site.id]=slice.index-1;renderOperations()}.apply { isEnabled=slice.index>0;contentDescription="Attività precedenti" },
                     context.geSecondaryButton("Pagina "+(slice.index+1)+"/"+slice.pages+" ›"){taskPages[group.site.id]=slice.index+1;renderOperations()}.apply { isEnabled=slice.index+1<slice.pages;contentDescription="Altre attività" }))
                 val job=read.jobs.firstOrNull { it.ge360Id==group.site.id }
-                if(job!=null) addView(context.geActionBar(context.geSecondaryButton("+ Attività"){openQuickCapture(read,group.site.id)}.apply { isEnabled=!operationsBusy },
+                if(job!=null) addView(context.geActionBar(context.geSecondaryButton("+ Registra"){openRegister(read,group.site.id)}.apply { isEnabled=!operationsBusy },
                     context.geSecondaryButton("Apri cantiere"){openJobsite(job)}))
-                else addView(context.geSecondaryButton("+ Attività"){openQuickCapture(read,group.site.id)}.apply { isEnabled=!operationsBusy })
+                else addView(context.geSecondaryButton("+ Registra"){openRegister(read,group.site.id)}.apply { isEnabled=!operationsBusy })
             })
         }
         if(groupSlice.pages>1) operationsBody.addView(context.geActionBar(
@@ -487,6 +487,37 @@ class TodayFragment : Fragment() {
                 })
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if(!done && DashboardOperationsPolicy.canPostponeTomorrow(row,day)) addView(context.geSecondaryButton("Domani") { postponeTomorrow(row) }.apply { isEnabled=!operationsBusy })
+        }
+    }
+
+    private fun openRegister(read: OperationsBoardRead, scope: String? = null) {
+        if (operationsBusy) return
+        val context = requireContext()
+        fun chooseAction(job: JobsiteRecord?) {
+            val labels = listOf("Attività", "Nota", "Foto · apri galleria", "Scansiona documento", "Spesa")
+            context.geSearchChoice("Registra · " + (job?.displayTitle() ?: "Attività aziendali"), labels) { index ->
+                if (index == 0) {
+                    openQuickCapture(read, job?.ge360Id ?: QuickCapturePolicy.GENERAL_SCOPE)
+                } else {
+                    val route = listOf(SmartNavigation.Route.NOTE, SmartNavigation.Route.GALLERY,
+                        SmartNavigation.Route.SCAN, SmartNavigation.Route.NEW_EXPENSE)[index - 1]
+                    val target = if (job == null) SmartNavigation.intent(context, route)
+                        else SmartNavigation.jobsiteIntent(context, route, job.ge360Id)
+                    startActivity(target)
+                }
+            }
+        }
+        if (scope != null && scope != QuickCapturePolicy.GENERAL_SCOPE) {
+            val job = read.jobs.firstOrNull { it.ge360Id == scope }
+            if (job == null) Toast.makeText(context, "Cantiere non disponibile: aggiorna la giornata", Toast.LENGTH_LONG).show()
+            else chooseAction(job)
+            return
+        }
+        if (scope == QuickCapturePolicy.GENERAL_SCOPE) { chooseAction(null); return }
+        val jobs = read.jobs.filter { it.ge360Id.isNotBlank() }
+        context.geSearchChoice("Dove vuoi registrare?", listOf("Attività aziendali · senza cantiere") +
+            jobs.map { it.displayTitle() + " · " + it.code }) { index ->
+            chooseAction(if (index == 0) null else jobs[index - 1])
         }
     }
 

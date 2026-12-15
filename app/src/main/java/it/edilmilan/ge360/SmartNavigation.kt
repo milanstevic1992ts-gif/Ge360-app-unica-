@@ -85,6 +85,7 @@ internal object SmartNavigation {
         QuickAction("Apri centro cantiere", Route.JOBSITE_HUB),
         QuickAction("Registra spesa", Route.NEW_EXPENSE),
         QuickAction("Scansiona scontrino", Route.SCAN_RECEIPT),
+        QuickAction("Scansiona documento", Route.SCAN),
         QuickAction("Ore e squadra", Route.JOBSITE_LABOR),
         QuickAction("Preventivi", Route.ESTIMATES),
         QuickAction("Nuovo preventivo", Route.NEW_ESTIMATE),
