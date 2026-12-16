@@ -308,6 +308,20 @@ class MainSectionFragment : Fragment() {
                 }
             }
         }
+        secondaryButton("Sincronizza PDF e foto su Debian") {
+            val host = activity ?: return@secondaryButton
+            val app = host.applicationContext
+            androidx.appcompat.app.AlertDialog.Builder(host)
+                .setTitle("File Vault GE360")
+                .setMessage("Inviare i PDF dello Scanner e le foto della Galleria al backend HTTPS configurato in Jarvis? I file aziendali saranno copiati sul server, gli originali resteranno sul telefono. Sincronizza prima il Data Hub.")
+                .setNegativeButton("Annulla", null)
+                .setPositiveButton("Sincronizza") { _, _ ->
+                    Toast.makeText(app, "Sincronizzazione file avviata", Toast.LENGTH_SHORT).show()
+                    it.edilmilan.ge360.sync.FileVaultSyncCoordinator.start(app) { message ->
+                        Toast.makeText(app, message, Toast.LENGTH_LONG).show()
+                    }
+                }.show()
+        }
         secondaryButton("Sincronizza Data Hub ora") {
             DataHubSyncCoordinator.syncAsync(requireContext().applicationContext, force = true) { result ->
                 // Callback is delivered on the main thread. The fragment may
