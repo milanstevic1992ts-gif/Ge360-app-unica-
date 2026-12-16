@@ -35,7 +35,7 @@ class UltronBridgeClient(private val config: BridgeServiceConfig, private val ht
     }
     fun checkConnection() {
         // Authenticated endpoint, unlike /health.
-        http.request(config, "/api/subscriptions").jsonObject()
+        http.request(config, "/api/subscriptions")
     }
     fun send(text: String, key: String): String {
         val result = http.request(config, "/api/messages", "POST",
