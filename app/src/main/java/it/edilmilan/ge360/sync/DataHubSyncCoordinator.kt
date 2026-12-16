@@ -10,6 +10,7 @@ import java.net.SocketTimeoutException
 import java.io.IOException
 import it.edilmilan.ge360.core.backup.BackupOperationGate
 import it.edilmilan.ge360.core.backup.RestoreRecoveryState
+import it.edilmilan.ge360.agenda.AgendaStore
 import it.edilmilan.ge360.attrezzi.ToolsStore
 import it.edilmilan.ge360.attrezzi.CustomWorkPackStore
 import it.edilmilan.ge360.attrezzi.VanPreparationPlan
@@ -551,9 +552,8 @@ object DataHubSyncCoordinator {
 
         if (ready.isNotEmpty() && !persistenceUncertain) {
             val device = deviceId(prefs)
-            // Keep compensi isolated for compatibility with older backends.
-            val batches = listOf(ready.keys.filter { it != "compensi" }, ready.keys.filter { it == "compensi" })
-                .filter { it.isNotEmpty() }
+            // Older backends may reject either new module. Do not lose legacy acknowledgements.
+            val batches = DataHubProtocol.pushBatches(ready.keys)
             for (names in batches) {
                 if (persistenceUncertain || Thread.currentThread().isInterrupted) {
                     failed += names.size
@@ -675,6 +675,8 @@ object DataHubSyncCoordinator {
                 snapshot("jobsite_archive", jobsiteArchive.exportJson()),
                 snapshot("giornata", daily.exportJson()),
                 snapshot("compensi", compensiSnapshot(compensi, daily)),
+                // Never export PRIVATE agenda entries to the shared Data Hub.
+                snapshot("agenda", AgendaStore(context).exportForSyncJson()),
                 snapshot("messaggi", messages.exportJson()),
                 snapshot("spese", finances.exportJson()),
                 snapshot("scanner", documents.exportJson()),
