@@ -39,7 +39,7 @@ object SurveyEstimateContract {
     /** Unita' di misura di una superficie: il battiscopa si misura in metri lineari. */
     fun unitOf(surface: String): String = if (surface == SURFACE_SKIRTING) UNIT_LENGTH else UNIT_AREA
 
-    internal fun round2(value: Double): Double = Math.round(value * 100.0) / 100.0
+    fun round2(value: Double): Double = Math.round(value * 100.0) / 100.0
 }
 
 /** Una superficie misurata sul rilievo, con il punto del rilievo da cui arriva. */
@@ -52,7 +52,8 @@ data class SurveySurfaceRef(
     val wallLabel: String = "",
     val quantity: Double,
     val unit: String,
-    val fingerprint: String = ""
+    val fingerprint: String = "",
+    val heightM: Double = 0.0
 ) {
     fun valid(): Boolean = planId.isNotBlank() && roomId.isNotBlank() &&
         surface in SurveyEstimateContract.SURFACES &&
@@ -69,6 +70,7 @@ data class SurveySurfaceRef(
         .put("quantity", quantity)
         .put("unit", unit)
         .put("fingerprint", fingerprint)
+        .put("height", heightM)
 
     companion object {
         fun fromJson(o: JSONObject) = SurveySurfaceRef(
@@ -80,7 +82,8 @@ data class SurveySurfaceRef(
             wallLabel = o.optString("wallLabel"),
             quantity = o.getDouble("quantity"),
             unit = o.getString("unit"),
-            fingerprint = o.optString("fingerprint")
+            fingerprint = o.optString("fingerprint"),
+            heightM = o.optDouble("height", 0.0)
         )
     }
 }
