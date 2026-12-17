@@ -29,4 +29,18 @@ class OperationsIntegrityPolicyTest {
         assertTrue(runCatching{OperationsIntegrityPolicy.requireDelete(task,listOf(plan))}.isFailure)
         OperationsIntegrityPolicy.requireDelete(task,emptyList())
     }
+
+    @Test fun legacyOmissionPreservesSpanAndRejectsAmbiguousMove(){
+        val range=task.copy(operationsEndDate="2026-12-14")
+        val merged=OperationsIntegrityPolicy.mergeTask(range,range.copy(id=0,operationsEndDate=null,title="Rasare bagno",updatedAt=11))
+        assertEquals("2026-12-14",merged.operationsEndDate)
+        assertTrue(runCatching{OperationsIntegrityPolicy.mergeTask(range,range.copy(id=0,operationsEndDate=null,operationsDate="2026-12-12",updatedAt=11))}.isFailure)
+        val cleared=OperationsIntegrityPolicy.mergeTask(range,range.copy(id=0,operationsEndDate="",updatedAt=11))
+        assertEquals("",cleared.operationsEndDate)
+    }
+
+    @Test fun invalidEndBeforeStartIsRejected(){
+        assertTrue(runCatching{OperationsIntegrityPolicy.validateImported(task.copy(operationsEndDate="2026-12-09"))}.isFailure)
+        assertTrue(runCatching{OperationsIntegrityPolicy.validateImported(task.copy(operationsDate="",operationsEndDate="2026-12-14"))}.isFailure)
+    }
 }

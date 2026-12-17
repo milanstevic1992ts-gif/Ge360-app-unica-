@@ -53,12 +53,23 @@ object OperationalTemplatePolicy {
         return TemplateApplication(rows,plans)
     }
 
+    /** Build the read-only dependency index once per site, not once per task. */
+    fun impediments(rows:List<WorkflowTask>,plans:List<WorkflowTaskPlan>):Map<String,String?> {
+        val tasks=rows.groupBy { it.jobsiteId }.mapValues { (_,items) -> items.associateBy { it.ge360Id } }
+        val planIndex=plans.groupBy { it.jobsiteId to it.taskGe360Id }
+        return rows.filter(::managed).associate { task -> task.ge360Id to
+            indexedImpediment(task,tasks[task.jobsiteId].orEmpty(),planIndex[task.jobsiteId to task.ge360Id]?.singleOrNull()) }
+    }
+
     /** Fail closed for managed tasks if their local plan was lost or never synchronized. */
     fun impediment(task: WorkflowTask, rows: List<WorkflowTask>, plans: List<WorkflowTaskPlan>): String? {
         if(!managed(task)) return null
-        val plan = plans.singleOrNull { it.taskGe360Id == task.ge360Id && it.jobsiteId == task.jobsiteId }
-            ?: return "Piano del modello non disponibile: verifica le dipendenze"
-        val byId = rows.filter { it.jobsiteId == task.jobsiteId }.associateBy { it.ge360Id }
+        return indexedImpediment(task,rows.filter { it.jobsiteId==task.jobsiteId }.associateBy { it.ge360Id },
+            plans.singleOrNull { it.taskGe360Id==task.ge360Id && it.jobsiteId==task.jobsiteId })
+    }
+
+    private fun indexedImpediment(task:WorkflowTask,byId:Map<String,WorkflowTask>,plan:WorkflowTaskPlan?):String? {
+        if(plan==null)return "Piano del modello non disponibile: verifica le dipendenze"
         val waiting = plan.predecessorIds.map { id ->
             val previous = byId[id] ?: return "Predecessore non presente: verifica il piano"
             if(previous.status == WorkflowStatuses.DONE ||

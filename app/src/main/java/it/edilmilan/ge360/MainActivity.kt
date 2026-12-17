@@ -16,7 +16,9 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
+import android.widget.ScrollView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import it.edilmilan.ge360.core.common.ui.geEmptyState
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
@@ -315,7 +317,7 @@ class MainActivity : BaseGeActivity() {
                 currentDestination = itemId
                 updateNavSelection(itemId)
             } else {
-                showNavigationRecovery(error)
+                showNavigationRecovery()
             }
         }
     }
@@ -337,7 +339,7 @@ class MainActivity : BaseGeActivity() {
                 .commitNow()
         }.onFailure { error ->
             Log.e("GE360_HOME", "Dashboard completa non caricabile", error)
-            showNavigationRecovery(error)
+            showNavigationRecovery()
         }
     }
 
@@ -364,59 +366,18 @@ class MainActivity : BaseGeActivity() {
         }
     }
 
-    private fun showNavigationRecovery(error: Throwable) {
+    private fun showNavigationRecovery() {
         val container = findViewById<FrameLayout>(R.id.mainContainer) ?: return
         container.removeAllViews()
-        container.addView(
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(dp(28), dp(28), dp(28), dp(28))
-                setBackgroundColor(Ge360Brand.Background)
-
-                addView(TextView(this@MainActivity).apply {
-                    text = "GE360 è avviato"
-                    textSize = 24f
-                    setTextColor(Ge360Brand.ForestDark)
-                    gravity = Gravity.CENTER
-                    setTypeface(typeface, Typeface.BOLD)
-                })
-
-                addView(TextView(this@MainActivity).apply {
-                    text = "Una sezione non si è caricata. I dati non sono stati cancellati."
-                    textSize = 14f
-                    setTextColor(Ge360Brand.TextSecondary)
-                    gravity = Gravity.CENTER
-                    setPadding(0, dp(10), 0, dp(8))
-                })
-
-                addView(TextView(this@MainActivity).apply {
-                    text = "${error::class.java.simpleName}: ${error.message.orEmpty().take(160)}"
-                    textSize = 12f
-                    setTextColor(Ge360Brand.TextSecondary)
-                    gravity = Gravity.CENTER
-                    setPadding(0, 0, 0, dp(18))
-                })
-
-                addView(TextView(this@MainActivity).apply {
-                    text = "Torna alla Home"
-                    textSize = 14f
-                    setTextColor(Ge360Brand.OnPrimary)
-                    gravity = Gravity.CENTER
-                    setTypeface(typeface, Typeface.BOLD)
-                    setPadding(dp(20), dp(13), dp(20), dp(13))
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(14).toFloat()
-                        setColor(Ge360Brand.PrimaryDark)
-                    }
-                    setOnClickListener { showDestination(R.id.nav_home, force = true) }
-                })
-            },
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
+        container.addView(ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(Ge360Brand.Background)
+            addView(this@MainActivity.geEmptyState(
+                "GE360 è avviato",
+                "Una sezione non si è caricata. I dati non sono stati cancellati.",
+                "Torna alla Home"
+            ) { showDestination(R.id.nav_home, force = true) })
+        })
     }
 
     private fun startNonCriticalServices() {
@@ -446,7 +407,7 @@ class MainActivity : BaseGeActivity() {
     private fun showQuickAdd() {
         val actions = SmartNavigation.quickActions
         runCatching {
-            AlertDialog.Builder(this)
+            MaterialAlertDialogBuilder(this)
                 .setTitle("Cosa vuoi aggiungere?")
                 .setItems(actions.map { it.label }.toTypedArray()) { _, which ->
                     actions.getOrNull(which)?.let { launchOperational(it.route) }

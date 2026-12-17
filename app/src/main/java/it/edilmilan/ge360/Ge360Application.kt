@@ -56,6 +56,7 @@ class Ge360Application : Application() {
             kotlin.concurrent.thread(name="ge360-startup-scheduler") {
                 if (!RestoreRecoveryState.hasPending(app)) {
                     runCatching { JarvisProactiveScheduler.schedule(app) }
+                    runCatching { it.edilmilan.ge360.agenda.AgendaReminderScheduler.reschedule(app) }
                 }
             }
         }, 2_500L)

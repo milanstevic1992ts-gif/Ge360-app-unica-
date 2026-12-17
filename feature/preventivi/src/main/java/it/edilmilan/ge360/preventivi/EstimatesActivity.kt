@@ -62,6 +62,7 @@ import java.util.Locale
 import it.edilmilan.ge360.preventivi.EstimateDocumentFormatter.customerSummary
 import it.edilmilan.ge360.preventivi.EstimateDocumentFormatter.customerItem
 import it.edilmilan.ge360.preventivi.EstimateDocumentFormatter.aiPrompt
+import it.edilmilan.ge360.core.common.JarvisOperationalCommand
 import java.util.UUID
 
 class EstimatesActivity : AppCompatActivity() {
@@ -110,6 +111,8 @@ class EstimatesActivity : AppCompatActivity() {
         }
     }
 
+    private var commandPreview: AlertDialog? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = EstimateStore(this)
@@ -128,6 +131,7 @@ class EstimatesActivity : AppCompatActivity() {
         filter = savedInstanceState?.getString("archive_filter")?.takeIf { it == "Tutti" || it in EstimateStatuses.ALL } ?: "Tutti"
         setContentView(buildScreen())
         search.setText(savedInstanceState?.getString("archive_query").orEmpty())
+        if (savedInstanceState?.getBoolean("command_preview_open") == true) toast("Anteprima chiusa. Riapri Jarvis per preparare una nuova bozza.")
         if (savedInstanceState == null) {
             val existingId = intent.getStringExtra(EXTRA_ESTIMATE_ID)?.takeIf { it.isNotBlank() }
             if (existingId != null) {
@@ -136,6 +140,18 @@ class EstimatesActivity : AppCompatActivity() {
                         toast("Preventivo non collegato a questo cantiere")
                     } else if (store.isProtected(current)) actions(current) else editItems(current)
                 }
+            } else if (intent.getBooleanExtra(EXTRA_LUMP_DRAFT, false)) {
+                val draft = EstimateRecord(ge360Id = UUID.randomUUID().toString())
+                val item = EstimateItem(ge360Id = UUID.randomUUID().toString(), name = "", priceMode = "body")
+                val cents = intent.getLongExtra(EXTRA_LUMP_CENTS, -1L)
+                val price = cents.takeIf { it >= 0 }?.let {
+                    runCatching { EconomicEngine.euroDouble(it) }.getOrNull()
+                }
+                if (price != null) item.unitPrice = price
+                editQuickItem(item, draft, mutableMapOf(), isNew = true, priceMissing = price == null, commandPrice = price) {
+                    draft.items.add(item)
+                    editHeader(draft)
+                }
             } else if (intent.getBooleanExtra(EXTRA_CREATE_NEW, false)) {
                 newEstimateFromContext()
             }
@@ -143,6 +159,7 @@ class EstimatesActivity : AppCompatActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("command_preview_open", commandPreview?.isShowing == true)
         outState.putString("archive_filter", filter)
         outState.putString("archive_query", if (::search.isInitialized) search.text.toString() else "")
         outState.putString("pending_evidence_estimate", pendingEvidenceEstimate)
@@ -1098,13 +1115,24 @@ class EstimatesActivity : AppCompatActivity() {
                 if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
             addView(total, if (wide) LinearLayout.LayoutParams(-2, -2) else LinearLayout.LayoutParams(-1, -2))
         })
-        controls.addView(quickButton("+ Aggiungi lavorazione") {
-            pickQuickWork(r, metricConfirmations, roomSession) {
-                roomFilter = null
-                changed()
-            }
-        },
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        controls.addView(LinearLayout(this).apply {
+            val wide = resources.configuration.screenWidthDp >= 360 &&
+                resources.configuration.fontScale <= 1.25f
+            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            addView(quickButton("+ Da listino") {
+                pickQuickWork(r, metricConfirmations, roomSession) {
+                    roomFilter = null
+                    changed()
+                }
+            }, if (wide) LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) }
+                else LinearLayout.LayoutParams(-1, -2))
+            addView(quickButton("+ Voce libera", secondary = true) {
+                val item = EstimateItem(ge360Id = UUID.randomUUID().toString(), name = "", priceMode = "body")
+                editQuickItem(item, r, metricConfirmations, isNew = true, priceMissing = true, roomSession = roomSession) {
+                    r.items += item; roomFilter = null; changed()
+                }
+            }, if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         // Keep only the primary action and two compact controls fixed.
         // Voice, packages and measurements remain one tap away in the tools menu.
         val extra = quickButton("Strumenti", secondary = true) {
@@ -2145,7 +2173,7 @@ class EstimatesActivity : AppCompatActivity() {
     private fun editQuickItem(
         item: EstimateItem, record: EstimateRecord, confirmations: MutableMap<String, String>,
         isNew: Boolean = false, priceMissing: Boolean = false, openDetails: Boolean = false,
-        historical: SavedWorkPrice? = null, roomSession: QuickRoomSession? = null, done: () -> Unit
+        historical: SavedWorkPrice? = null, roomSession: QuickRoomSession? = null, commandPrice: Double? = null, done: () -> Unit
     ) {
         if (isMeasuredItem(item)) {
             editItem(item, confirmations, done = done)
@@ -2189,21 +2217,39 @@ class EstimatesActivity : AppCompatActivity() {
         } else root.addView(TextView(this).apply { text = item.name; setTypeface(typeface, Typeface.BOLD) })
         val quantity = amountField(item.quantity, "Quantità")
         val price = amountField(if (priceMissing) null else item.unitPrice, "Prezzo €")
+        if (commandPrice != null) {
+            price.keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789,.")
+            price.setText(EconomicEngine.decimal(commandPrice).toPlainString().replace('.', ','))
+        }
         if (isNew && item.priceListCode.isNotBlank()) root.addView(geSignatureText(
             if (priceMissing) "Prezzo non impostato: inseriscilo tu." else "Prezzo iniziale · modificabile per questo preventivo.",
             GeType.BODY_SM))
-        val units = (EstimateStore.UNITS + item.unit).distinct()
+        // Source-owned quantities remain on their dedicated, protected workflow.
+        val canChangeMode = EstimateCart.canOrganize(item, store.priceList().map { it.code }.toSet(), false) ||
+            EstimateCart.isStandaloneTechnical(item)
+        val mode = SmartEstimateMode(item, if (priceMissing) "" else price.text.toString())
+        val units = (EstimateStore.UNITS + item.unit).distinct().filterNot { it in listOf("corpo", "forfait") }
         val unit = Spinner(this).apply {
             adapter = ArrayAdapter(this@EstimatesActivity, android.R.layout.simple_spinner_dropdown_item, units)
-            setSelection(units.indexOf(item.unit).coerceAtLeast(0))
-            isEnabled = item.priceListCode.isBlank()
+            setSelection(units.indexOf(item.unit).takeIf { it >= 0 } ?: units.indexOf("m²").coerceAtLeast(0))
+            isEnabled = canChangeMode
         }
+        fun selectedUnit() = if (mode.body) {
+            if (SmartPricing.body(item)) item.unit else "corpo"
+        } else units.getOrElse(unit.selectedItemPosition) { "m²" }
+        val bodyButton = quickButton("A corpo", secondary = true) {}
+        val measureButton = quickButton("A misura", secondary = true) {}
+        if (canChangeMode) root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(bodyButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
+            addView(measureButton, LinearLayout.LayoutParams(0, -2, 1f))
+        }) else root.addView(quickText(if (mode.body) "A corpo · voce collegata" else "A misura · voce collegata", 13))
         var appliedHistoryText: String? = null
         val historyButton = historical?.let { sample ->
             quickButton("Usa storico: ${euro(sample.item.unitPrice)}", secondary = true) {
-                val selected = units.getOrElse(unit.selectedItemPosition) { item.unit }
+                val selected = selectedUnit()
                 val current = item.copy(name = name.text.toString().trim(), unit = selected,
-                    priceMode = if (selected == item.unit) item.priceMode else if (selected in listOf("corpo", "forfait")) "body" else "unit")
+                    priceMode = if (mode.body) "body" else "unit")
                 if (SmartPricing.key(current) != SmartPricing.key(sample.item)) {
                     toast("Nome, unità o ambito cambiati: verifica il prezzo manualmente")
                 } else {
@@ -2220,7 +2266,7 @@ class EstimatesActivity : AppCompatActivity() {
         val preview = TextView(this).apply { textSize = 17f; setPadding(0, dp(8), 0, dp(8)) }
         val quantityLabel = TextView(this).apply { text = "Quantità" }
         val priceLabel = TextView(this)
-        if (item.priceListCode.isBlank()) root.addView(unit, lp52())
+        if (canChangeMode) root.addView(unit, lp52())
         quantity.textSize = 22f; price.textSize = 22f
         quantity.setSelectAllOnFocus(true); price.setSelectAllOnFocus(true)
         val quantityBox = LinearLayout(this).apply {
@@ -2238,11 +2284,11 @@ class EstimatesActivity : AppCompatActivity() {
         }
         var pendingRoom = item.room
         var appliedRoomUnit: String? = null
+        var lastMeasuredUnit = units.getOrElse(unit.selectedItemPosition) { "m²" }
         val roomLabel = quickText("", 13)
         val roomMeasureButton = quickButton("Da misure ambiente", secondary = true) {
-            val selected = units.getOrElse(unit.selectedItemPosition) { item.unit }
-            val bases = QuickRoomMeasures.bases(selected, selected in listOf("corpo", "forfait") ||
-                (selected == item.unit && SmartPricing.body(item)))
+            val selected = selectedUnit()
+            val bases = QuickRoomMeasures.bases(selected, mode.body)
             if (usableRoomSession != null && bases.isNotEmpty()) showQuickRooms(record, usableRoomSession, bases) { room, value ->
                 pendingRoom = room.name
                 appliedRoomUnit = selected
@@ -2272,32 +2318,40 @@ class EstimatesActivity : AppCompatActivity() {
             text = "Voce fuori totale · modifica nelle opzioni dettagliate"
         })
         fun candidate(): EstimateItem? {
-            val selected = units.getOrElse(unit.selectedItemPosition) { item.unit }
-            val body = selected in listOf("corpo", "forfait") ||
-                (selected == item.unit && item.priceMode == "body")
-            val q = if (body) {
-                if (isNew || selected != item.unit) 1.0 else item.quantity
-            } else QuickEstimateInput.number(quantity.text.toString()) ?: return null
             val value = QuickEstimateInput.number(price.text.toString()) ?: return null
-            if (!EstimateUxAudit.validInput(q, value, body)) return null
-            return item.copy(name = name.text.toString().trim(), unit = selected, quantity = q, unitPrice = value, room = pendingRoom,
-                priceMode = if (selected == item.unit) item.priceMode else if (body) "body" else "unit")
+            val q = if (mode.body) {
+                if (!isNew && SmartPricing.body(item)) item.quantity else 1.0
+            } else QuickEstimateInput.number(quantity.text.toString()) ?: return null
+            if (!EstimateUxAudit.validInput(q, value, mode.body)) return null
+            return item.copy(name = name.text.toString().trim(), unit = selectedUnit(),
+                quantity = q, unitPrice = value, room = pendingRoom,
+                priceMode = if (!canChangeMode) item.priceMode else if (mode.body) "body" else "unit")
         }
         fun redraw() {
-            val selected = units.getOrElse(unit.selectedItemPosition) { item.unit }
-            val body = selected in listOf("corpo", "forfait") || (selected == item.unit && item.priceMode == "body")
+            val selected = selectedUnit()
+            val body = mode.body
+            bodyButton.text = if (body) "✓ A corpo" else "A corpo"
+            measureButton.text = if (!body) "✓ A misura" else "A misura"
+            bodyButton.isSelected = body
+            measureButton.isSelected = !body
+            unit.visibility = if (body) View.GONE else View.VISIBLE
             quantityBox.visibility = if (body) View.GONE else View.VISIBLE
             roomMeasureButton.visibility = if (usableRoomSession != null && QuickRoomMeasures.bases(selected, body).isNotEmpty()) View.VISIBLE else View.GONE
             roomLabel.text = pendingRoom.takeIf { it.isNotBlank() }?.let { "Ambiente: $it" } ?: ""
             roomLabel.visibility = if (usableRoomSession != null && pendingRoom.isNotBlank()) View.VISIBLE else View.GONE
-            if (appliedRoomUnit != null && appliedRoomUnit != selected) {
-                appliedRoomUnit = null
-                quantity.setText("")
-                return
+            if (!body && lastMeasuredUnit != selected) {
+                lastMeasuredUnit = selected
+                appliedHistoryText = null
+                if (appliedRoomUnit != null && appliedRoomUnit != selected) {
+                    appliedRoomUnit = null
+                    quantity.setText("")
+                }
+                // A price per m² must not silently become a price per hour.
+                if (price.text.isNotEmpty()) price.setText("")
             }
             if (historical != null) {
                 val current = item.copy(name = name.text.toString().trim(), unit = selected,
-                    priceMode = if (selected == item.unit) item.priceMode else if (body) "body" else "unit")
+                    priceMode = if (body) "body" else "unit")
                 val sameScope = SmartPricing.key(current) == SmartPricing.key(historical.item)
                 historyButton?.isEnabled = sameScope
                 if (!sameScope && appliedHistoryText != null) {
@@ -2312,8 +2366,18 @@ class EstimatesActivity : AppCompatActivity() {
             quantityLabel.text = "Quantità ($selected)"
             priceLabel.text = if (body) "Importo a corpo (€)" else "Prezzo per $selected (€)"
             val line = candidate()?.let { runCatching { calculateItemTotal(it, record.calculationVersion) }.getOrNull() }
-            preview.text = if (line == null) "Inserisci quantità e prezzo validi" else "Totale voce: ${euro(line)}"
+            preview.text = if (line == null) { if (body) "Inserisci un importo valido" else "Inserisci quantità e prezzo validi" } else "Totale voce: ${euro(line)}"
         }
+        fun switchMode(body: Boolean) {
+            if (!canChangeMode || mode.body == body) return
+            val restored = mode.switchTo(body, price.text.toString())
+            // Prices are never reinterpreted from unit to lump sum, or vice versa.
+            appliedHistoryText = null
+            price.setText(restored)
+            redraw()
+        }
+        bodyButton.setOnClickListener { switchMode(true) }
+        measureButton.setOnClickListener { switchMode(false) }
         val watcher = object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = redraw()
@@ -2342,7 +2406,7 @@ class EstimatesActivity : AppCompatActivity() {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val value = candidate()
                 if (value == null || value.name.isBlank()) {
-                    toast("Inserisci nome, quantità e prezzo validi (anche zero esplicito)"); return@setOnClickListener
+                    toast(if (mode.body) "Inserisci nome e importo validi (anche zero esplicito)" else "Inserisci nome, quantità e prezzo validi (anche zero esplicito)"); return@setOnClickListener
                 }
                 if (!validTrial(value)) {
                     toast("Importi non validi: controlla quantità e prezzo"); return@setOnClickListener
@@ -2352,14 +2416,22 @@ class EstimatesActivity : AppCompatActivity() {
                 done()
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                val draft = candidate() ?: item.copy()
+                val valid = candidate()
+                val draft = valid ?: item.copy(name = name.text.toString().trim(), unit = selectedUnit(),
+                    priceMode = if (!canChangeMode) item.priceMode else if (mode.body) "body" else "unit",
+                    quantity = if (mode.body) 1.0 else QuickEstimateInput.number(quantity.text.toString()) ?: 0.0,
+                    unitPrice = QuickEstimateInput.number(price.text.toString()) ?: 0.0, room = pendingRoom)
                 // Detailed editor works on a copy: cancel never changes the estimate.
-                editItem(draft, confirmations, priceMissing = priceMissing && QuickEstimateInput.number(price.text.toString()) == null) {
+                editItem(draft, confirmations, priceMissing = QuickEstimateInput.number(price.text.toString()) == null) {
                     if (applyDetails(draft)) { dialog.dismiss(); done() }
                 }
             }
         }
         redraw()
+        if (commandPrice != null) {
+            commandPreview = dialog
+            dialog.setOnDismissListener { commandPreview = null }
+        }
         dialog.show()
     }
 
@@ -2434,10 +2506,49 @@ class EstimatesActivity : AppCompatActivity() {
         val room = f(item.room, "Ambiente / stanza")
         val quantity = amountField(item.quantity, "Quantità")
         val price = amountField(if (priceMissing) null else item.unitPrice, "Prezzo")
+        val canChangeMode = !isMeasured && (EstimateCart.canOrganize(item, store.priceList().map { it.code }.toSet(), false) ||
+            EstimateCart.isStandaloneTechnical(item))
+        val mode = SmartEstimateMode(item, if (priceMissing) "" else price.text.toString())
+        val units = (EstimateStore.UNITS + item.unit).distinct().filterNot { it in listOf("corpo", "forfait") }
         val unit = Spinner(this).apply {
-            adapter = ArrayAdapter(this@EstimatesActivity, android.R.layout.simple_spinner_dropdown_item, EstimateStore.UNITS)
-            setSelection(EstimateStore.UNITS.indexOf(item.unit).coerceAtLeast(0))
+            adapter = ArrayAdapter(this@EstimatesActivity, android.R.layout.simple_spinner_dropdown_item, units)
+            setSelection(units.indexOf(item.unit).takeIf { it >= 0 } ?: units.indexOf("m²").coerceAtLeast(0))
+            isEnabled = canChangeMode
         }
+        fun selectedUnit() = if (!canChangeMode) item.unit else if (mode.body) {
+            if (SmartPricing.body(item)) item.unit else "corpo"
+        } else units.getOrElse(unit.selectedItemPosition) { "m²" }
+        val bodyButton = quickButton("A corpo", secondary = true) {}
+        val measureButton = quickButton("A misura", secondary = true) {}
+        val quantityLabel = label("Quantità")
+        val unitLabel = label("Unità")
+        val priceLabel = label("Prezzo")
+        var lastMeasuredUnit = units.getOrElse(unit.selectedItemPosition) { "m²" }
+        fun redrawMode() {
+            val body = mode.body
+            bodyButton.text = if (body) "✓ A corpo" else "A corpo"
+            measureButton.text = if (!body) "✓ A misura" else "A misura"
+            bodyButton.isSelected = body
+            measureButton.isSelected = !body
+            quantityLabel.visibility = if (body) View.GONE else View.VISIBLE
+            quantity.visibility = quantityLabel.visibility
+            unitLabel.visibility = if (!body && canChangeMode) View.VISIBLE else View.GONE
+            unit.visibility = unitLabel.visibility
+            priceLabel.text = if (body) "Importo a corpo (€)" else "Prezzo per ${selectedUnit()} (€)"
+            if (!body && canChangeMode && lastMeasuredUnit != selectedUnit()) {
+                lastMeasuredUnit = selectedUnit()
+                quantity.setText("")
+                price.setText("")
+            }
+        }
+        fun switchMode(nextBody: Boolean) {
+            if (!canChangeMode || mode.body == nextBody) return
+            price.setText(mode.switchTo(nextBody, price.text.toString()))
+            redrawMode()
+        }
+        bodyButton.setOnClickListener { switchMode(true) }
+        measureButton.setOnClickListener { switchMode(false) }
+        unit.onItemSelectedListener = Selected { redrawMode() }
         val section = Spinner(this).apply {
             adapter = ArrayAdapter(this@EstimatesActivity, android.R.layout.simple_spinner_dropdown_item, SECTION_VALUES_UI)
             setSelection(SECTION_VALUES_UI.indexOf(item.section).let { if (it >= 0) it else 0 })
@@ -2483,12 +2594,18 @@ class EstimatesActivity : AppCompatActivity() {
         listOf(
             "Lavorazione" to name,
             "Categoria" to category,
-            "Ambiente" to room,
-            "Quantità" to quantity,
-            "Unità" to unit,
-            "Prezzo" to price,
-            "Sezione documento" to section
+            "Ambiente" to room
         ).forEach { (l, v) -> root.addView(label(l)); root.addView(v, lp52()) }
+        if (canChangeMode) root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(bodyButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
+            addView(measureButton, LinearLayout.LayoutParams(0, -2, 1f))
+        }) else root.addView(quickText(if (mode.body) "A corpo · voce collegata" else "A misura · ${item.unit} · voce collegata", 13))
+        root.addView(quantityLabel); root.addView(quantity, lp52())
+        root.addView(unitLabel); root.addView(unit, lp52())
+        root.addView(priceLabel); root.addView(price, lp52())
+        root.addView(label("Sezione documento")); root.addView(section, lp52())
+        redrawMode()
         root.addView(label("Descrizione tecnica / capitolato"))
         root.addView(description, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(128)))
         root.addView(label("Nota interna"))
@@ -2521,9 +2638,11 @@ class EstimatesActivity : AppCompatActivity() {
                 if (name.text.toString().isBlank()) { name.error = "Nome obbligatorio"; return@setOnClickListener }
                 val newPrice = QuickEstimateInput.number(price.text.toString())
                 if (newPrice == null) { price.error = "Inserisci un prezzo valido"; return@setOnClickListener }
-                val newQuantity = if (isMeasured) item.quantity else QuickEstimateInput.number(quantity.text.toString())
+                val newUnit = selectedUnit()
+                val body = mode.body
+                val newQuantity = if (isMeasured || (body && SmartPricing.body(item))) item.quantity else if (body) 1.0 else QuickEstimateInput.number(quantity.text.toString())
                 if (newQuantity == null || (!isMeasured && !EstimateUxAudit.validInput(newQuantity, newPrice,
-                        unit.selectedItem.toString() in listOf("corpo", "forfait")))) {
+                        body))) {
                     quantity.error = "Inserisci una quantità positiva"; return@setOnClickListener
                 }
                 val financialChanged = isMeasured && (
@@ -2549,9 +2668,9 @@ class EstimatesActivity : AppCompatActivity() {
                 item.room = room.text.toString().trim()
                 if (!isMeasured)
                     item.quantity = newQuantity
-                if (!isMeasured) item.unit = unit.selectedItem.toString()
+                if (canChangeMode) item.unit = newUnit
                 item.unitPrice = newPrice
-                item.priceMode = if (item.unit in listOf("corpo", "forfait")) "body" else "unit"
+                if (canChangeMode) item.priceMode = if (body) "body" else "unit"
                 item.section = section.selectedItem.toString()
                 item.description = description.text.toString().trim()
                 if (!isMeasured)
@@ -3093,6 +3212,11 @@ class EstimatesActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_ESTIMATE_ID = "ge360_estimate_id"
+        private const val EXTRA_LUMP_CENTS = "ge360_lump_cents"
+        fun lumpDraftIntent(context: android.content.Context, command: JarvisOperationalCommand.Estimate) =
+            Intent(context, EstimatesActivity::class.java).putExtra(EXTRA_LUMP_DRAFT, true)
+                .putExtra(EXTRA_LUMP_CENTS, command.cents)
+        const val EXTRA_LUMP_DRAFT = "ge360_lump_draft"
         const val EXTRA_CREATE_NEW = "ge360_new_estimate"
         private const val REQ_EXPORT = 601
         private const val REQ_IMPORT = 602

@@ -30,14 +30,34 @@ internal object OperationsRestorePolicy {
         val newTasks=keyed(rows(next,"tasks")){it.getString("ge360Id")}
         if(next!=null && replace) oldTasks.forEach{(id,row)->
             val candidate=newTasks[id] ?: return@forEach
-            listOf("operationsDate","operationsOriginalDate").forEach{field->
-                require(!row.has(field) || candidate.has(field)){"Backup precedente senza date operative: sostituzione rifiutata"}
+            listOf("operationsDate","operationsOriginalDate","operationsEndDate","operationsDetails").forEach{field->
+                require(!row.has(field) || row.isNull(field) || (candidate.has(field) && !candidate.isNull(field))){"Backup precedente senza dati operativi: sostituzione rifiutata"}
+            }
+            val raw=row.optString("operationsDetails","")
+            if(raw.isNotBlank() && it.edilmilan.ge360.centrocantiere.QuickTaskDetails.decode(raw).series!=null) {
+                val replacement=candidate.optString("operationsDetails","")
+                require(replacement.isNotBlank() && it.edilmilan.ge360.centrocantiere.QuickTaskDetails.decode(replacement).series==it.edilmilan.ge360.centrocantiere.QuickTaskDetails.decode(raw).series) { "Backup precedente senza identità serie" }
+            }
+            if(raw.isNotBlank() && it.edilmilan.ge360.centrocantiere.QuickTaskDetails.decode(raw).materialAmounts.isNotEmpty()) {
+                val replacement=candidate.optString("operationsDetails","")
+                require(replacement.isNotBlank() && JSONObject(replacement).has("materialAmounts")) { "Backup precedente senza quantità materiali: sostituzione rifiutata" }
             }
         }
         tasks.values.forEach{row->
             require(row.getString("jobsiteId").isNotBlank())
-            listOf("operationsDate","operationsOriginalDate").forEach{field->
+            listOf("operationsDate","operationsOriginalDate","operationsEndDate").forEach{field->
                 if(row.has(field) && !row.isNull(field))row.getString(field).takeIf{it.isNotEmpty()}?.let{LocalDate.parse(it)}
+            }
+        }
+        tasks.values.forEach { row ->
+            if(row.has("operationsDetails") && !row.isNull("operationsDetails")) {
+                val date=row.optString("operationsDate","").takeIf { it.isNotBlank() }?.let(LocalDate::parse)
+                it.edilmilan.ge360.centrocantiere.QuickTaskDetails.decode(row.getString("operationsDetails")).validate(date)
+            }
+            val end=row.optString("operationsEndDate","").takeIf { it.isNotBlank() }?.let(LocalDate::parse)
+            if(end!=null) {
+                val start=LocalDate.parse(row.getString("operationsDate"))
+                require(end>=start && java.time.temporal.ChronoUnit.DAYS.between(start,end)<=365) {"Intervallo operativo non valido"}
             }
         }
         val plans=effective(old,next,"taskPlans",replace){it.getString("taskGe360Id")}

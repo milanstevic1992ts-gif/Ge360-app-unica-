@@ -34,6 +34,7 @@ import it.edilmilan.ge360.core.common.ui.geResponsiveTiles
 import it.edilmilan.ge360.core.common.ui.geCompactHeader
 import it.edilmilan.ge360.core.common.ui.GeRadius
 import it.edilmilan.ge360.core.common.ui.GeSpace
+import it.edilmilan.ge360.core.common.ui.geLabeledField
 import it.edilmilan.ge360.core.common.ui.GeTouch
 import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.applyGe360Card
@@ -48,6 +49,8 @@ import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
 import it.edilmilan.ge360.centrocantiere.OperationsExecutionState
 import it.edilmilan.ge360.centrocantiere.OperationsPlanningState
 import it.edilmilan.ge360.centrocantiere.OperationsWorkflowItem
+import it.edilmilan.ge360.centrocantiere.SmartSchedulingPolicy
+import it.edilmilan.ge360.centrocantiere.OperationsSchedulePolicy
 import it.edilmilan.ge360.centrocantiere.QuickCapturePolicy
 import it.edilmilan.ge360.core.common.ui.gePrimaryButton
 import it.edilmilan.ge360.core.common.ui.geSecondaryButton
@@ -95,9 +98,13 @@ class TodayFragment : Fragment() {
     private var operationsRead: OperationsBoardRead? = null
     private var operationsBusy = false
     private var quickCaptureDialog: androidx.appcompat.app.AlertDialog? = null
-    private var completedExpanded = false
-    private val expandedOperationsSites = mutableSetOf<String>()
-    private var lastCompleted: OperationsWorkflowItem? = null
+    private var boardFilter=BoardFilter.FOCUS
+    private var boardSite:String?=null
+    private var boardPerson:String?=null
+    private var groupPage=0
+    private val taskPages=mutableMapOf<String,Int>()
+    private var captureChanged=false
+    private var lastCompleted: Pair<OperationsWorkflowItem,OperationsWorkflowItem>? = null
     private lateinit var dayTitle: TextView
     private lateinit var dayBody: LinearLayout
     private lateinit var dayWarning: TextView
@@ -181,7 +188,7 @@ class TodayFragment : Fragment() {
             dashboardDate = LocalDate.now()
             dayHeader.text = formattedDate(dashboardDate)
         }
-        loadDay()
+        if(!operationsBusy && quickCaptureDialog?.isShowing!=true)loadDay()
     }
 
     override fun onStop() {
@@ -190,6 +197,7 @@ class TodayFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        quickCaptureDialog?.setOnDismissListener(null)
         quickCaptureDialog?.dismiss()
         quickCaptureDialog = null
         loader.cancel()
@@ -308,96 +316,118 @@ class TodayFragment : Fragment() {
         }
 
     private fun buildOperationsCard(context: Context): View = card(context) {
-        addView(context.ge360Eyebrow("OPERATIONS · OGGI"))
-        addView(context.geSignatureText("Lavagna di cantiere", GeType.H2, true))
-        addView(context.geSecondaryButton("Jarvis · briefing operativo") {
-            startActivity(Intent(context, JarvisOperationsActivity::class.java))
-        })
-        addView(context.geSecondaryButton("Rapportino giornaliero") {
-            startActivity(Intent(context, DailyReportEngineActivity::class.java))
-        })
-        addView(context.geSecondaryButton("Logistica · materiali e furgone") {
-            startActivity(Intent(context, LogisticsActivity::class.java))
-        })
-        addView(context.geSecondaryButton("Calendario operativo") {
-            startActivity(Intent(context, OperationsPlanningActivity::class.java))
-        })
+        addView(context.ge360Eyebrow("La tua giornata"))
+        addView(context.geSignatureText("Cosa facciamo oggi?", GeType.H2, true))
         operationsBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         operationsBody.addView(context.geSignatureText("Lettura lavorazioni…", GeType.BODY_SM))
         addView(operationsBody)
+        addView(context.geActionBar(
+            context.geSecondaryButton("Calendario operativo") { startActivity(Intent(context,OperationsPlanningActivity::class.java)) },
+            context.geSecondaryButton("Altri strumenti") {
+                val options=listOf("Jarvis · briefing operativo","Rapportino giornaliero","Logistica · materiali e furgone")
+                context.geSearchChoice("Strumenti operativi",options) { i ->
+                    val screens=listOf(JarvisOperationsActivity::class.java,DailyReportEngineActivity::class.java,LogisticsActivity::class.java)
+                    startActivity(Intent(context,screens[i]))
+                }
+            }))
+    }
+
+    private fun selectBoard(filter:BoardFilter) {
+        boardFilter=filter;groupPage=0;taskPages.clear();renderOperations()
+    }
+
+    private fun boardFilters(read:OperationsBoardRead) {
+        val context=requireContext()
+        val sites=listOf<Pair<String?,String>>(null to "Tutti i cantieri")+
+            read.jobs.map { it.ge360Id to it.displayTitle() }+
+            listOf(QuickCapturePolicy.GENERAL_SCOPE to "Attività aziendali")
+        val people=listOf<Pair<String?,String>>(null to "Tutti i dipendenti")+read.personnelNames.toList().sortedBy { it.second }
+        val form=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL;setPadding(context.dp(16),context.dp(8),context.dp(16),context.dp(12)) }
+        fun choice(options:List<Pair<String?,String>>,value:String?)=android.widget.Spinner(context).apply {
+            adapter=android.widget.ArrayAdapter(context,android.R.layout.simple_spinner_dropdown_item,options.map { it.second })
+            setSelection(options.indexOfFirst { it.first==value }.coerceAtLeast(0))
+        }
+        val site=choice(sites,boardSite);val person=choice(people,boardPerson)
+        form.geLabeledField("Cantiere", site)
+        form.geLabeledField("Dipendente", person)
+        MaterialAlertDialogBuilder(context).setTitle("Filtra lavorazioni")
+            .setView(ScrollView(context).apply { addView(form) })
+            .setNegativeButton("Annulla",null).setNeutralButton("Azzera"){_,_->boardSite=null;boardPerson=null;selectBoard(boardFilter)}
+            .setPositiveButton("Applica"){_,_->
+                boardSite=sites[site.selectedItemPosition].first;boardPerson=people[person.selectedItemPosition].first;selectBoard(boardFilter)
+            }.show()
     }
 
     private fun renderOperations() {
-        val context = requireContext()
+        val context=requireContext()
         operationsBody.removeAllViews()
-        val read = operationsRead
-        if (read == null) {
-            operationsBody.addView(context.geSignatureText("Lavorazioni non verificate. Nessun dato cancellato.", GeType.BODY_SM))
+        val read=operationsRead
+        if(read==null) {
+            operationsBody.addView(context.geSignatureText("Lavorazioni non verificate. Nessun dato cancellato.",GeType.BODY_SM))
             operationsBody.addView(context.geSecondaryButton("Riprova") { loadDay() })
             return
         }
-        val board = read.snapshot
-        operationsBody.addView(context.gePrimaryButton("+ Nuova attività") {
-            openQuickCapture(read)
-        }.apply { isEnabled = !operationsBusy })
-        if (board.warnings.isNotEmpty()) operationsBody.addView(context.geSignatureText(
-            "Dati parziali · " + board.warnings.joinToString(" · "), GeType.BODY_SM).apply {
-            setTextColor(Ge360Brand.Warning)
-        })
-        operationsBody.addView(context.geSignatureText(
-            "${board.todayCount} oggi · ${board.overdueCount} in arretrato · ${board.unplannedCount} senza data",
-            GeType.BODY_SM))
-        if (board.plannedTodayTotal > 0) operationsBody.addView(context.geSignatureText(
-            "Piano di oggi: ${board.plannedTodayDone}/${board.plannedTodayTotal} completate", GeType.BODY_SM))
-        if (board.groups.isEmpty()) operationsBody.addView(context.geSignatureText(
-            if (board.warnings.isEmpty()) "Nessuna lavorazione aperta per oggi o senza data."
-            else "Non tutte le lavorazioni sono state verificate.", GeType.BODY_SM))
-
-        board.groups.forEach { group ->
-            operationsBody.addView(card(context) {
-                addView(context.geSignatureText(group.site.label + " · " + group.rows.size, GeType.H3, true))
-                addView(context.geSecondaryButton("+ Attività") { openQuickCapture(read, group.site.id) }
-                    .apply { isEnabled = !operationsBusy })
-                val expanded = group.site.id in expandedOperationsSites
-                val shown = if (expanded) group.rows else group.rows.take(6)
-                shown.forEach { addView(operationsRow(it, false)) }
-                if (group.rows.size > 6) addView(context.geSecondaryButton(
-                    if (expanded) "Mostra meno" else "Mostra altre ${group.rows.size - 6} attività") {
-                    if (expanded) expandedOperationsSites.remove(group.site.id)
-                    else expandedOperationsSites.add(group.site.id)
-                    renderOperations()
-                })
-                read.jobs.firstOrNull { it.ge360Id == group.site.id }?.let { job ->
-                    addView(context.geSecondaryButton("Apri cantiere") { openJobsite(job) })
-                }
+        val board=read.snapshot
+        val index=read.index
+        if(board.warnings.isNotEmpty()) operationsBody.addView(context.geSignatureText("Dati parziali · "+board.warnings.joinToString(" · "),GeType.BODY_SM).apply { setTextColor(Ge360Brand.Warning) })
+        // Global overview: opening a category clears any previous site/person filter.
+        listOf(
+            BoardFilter.TODAY to "Da fare oggi",
+            BoardFilter.ISSUES to "In ritardo o bloccate",
+            BoardFilter.IN_PROGRESS to "Lavori in corso"
+        ).forEach { (filter, label) ->
+            val count = index.count(filter)
+            val total = if (board.warnings.isEmpty()) "$count" else "$count verificate · dati parziali"
+            operationsBody.addView(context.geSecondaryButton("$label · $total") {
+                boardSite = null
+                boardPerson = null
+                selectBoard(filter)
+            }.apply {
+                contentDescription = "$label, $total" + if (boardFilter == filter && boardSite == null && boardPerson == null) ", selezionato" else ""
             })
         }
-        if (board.futureCount > 0) operationsBody.addView(context.geSignatureText(
-            "${board.futureCount} lavorazioni con data futura · consulta il cantiere o l'Agenda", GeType.BODY_SM))
-        val last = lastCompleted
-        if (last != null && board.completedToday.any { it.task == last }) {
-            operationsBody.addView(context.geSecondaryButton("Annulla ultima spunta") {
-                changeOperations(last, false)
-            }.apply { isEnabled = !operationsBusy })
-        }
-        operationsBody.addView(context.geSecondaryButton(
-            (if (completedExpanded) "Nascondi" else "Mostra") + " completate oggi (${board.completedToday.size})") {
-            completedExpanded = !completedExpanded
-            renderOperations()
+        operationsBody.addView(context.geSignatureText("Una lavorazione può comparire in più categorie.", GeType.BODY_SM))
+        operationsBody.addView(context.gePrimaryButton("+ Registra") { openRegister(read,boardSite) }.apply { isEnabled=!operationsBusy })
+        operationsBody.addView(context.geSignatureText("Piano di oggi: ${board.plannedTodayDone}/${board.plannedTodayTotal} completate"+if(board.warnings.isNotEmpty()) " · conteggio parziale" else "",GeType.BODY_SM))
+        if(board.plannedTodayTotal>0) operationsBody.addView(android.widget.ProgressBar(context,null,android.R.attr.progressBarStyleHorizontal).apply {
+            max=board.plannedTodayTotal;progress=board.plannedTodayDone;contentDescription="Completate ${board.plannedTodayDone} di ${board.plannedTodayTotal}"
         })
-        if (completedExpanded) {
-            if (board.completedToday.isEmpty()) operationsBody.addView(context.geSignatureText(
-                "Nessun completamento registrato oggi.", GeType.BODY_SM))
-            board.completedToday.forEach { addCompletedRow(it) }
+        operationsBody.addView(context.geActionBar(
+            context.geSecondaryButton(boardFilter.label+" ▾") {
+                val options=BoardFilter.values()
+                context.geSearchChoice("Mostra",options.map { it.label+" ("+index.count(it)+")" }) { selectBoard(options[it]) }
+            },
+            context.geSecondaryButton(if(boardSite!=null || boardPerson!=null) "Filtri •" else "Filtri") { boardFilters(read) }))
+        val filtered=index.rows(boardFilter,boardSite,boardPerson)
+        if(boardSite!=null || boardPerson!=null) operationsBody.addView(context.geSignatureText(listOfNotNull(
+            boardSite?.let { id -> read.jobs.firstOrNull { it.ge360Id==id }?.displayTitle() ?: if(id==QuickCapturePolicy.GENERAL_SCOPE) "Attività aziendali" else "Cantiere non verificato" },
+            boardPerson?.let { read.personnelNames[it] ?: "Dipendente non verificato" }).joinToString(" · "),GeType.BODY_SM))
+        operationsBody.addView(context.geSignatureText(boardFilter.label+" · "+filtered.size,GeType.H3,true))
+        val last=lastCompleted
+        if(last!=null && board.completedToday.any { it.task==last.first }) operationsBody.addView(context.geSecondaryButton("Annulla ultima spunta") { undoCompletion(last) }.apply { isEnabled=!operationsBusy })
+        val groups=DashboardOperationsPolicy.groups(filtered)
+        if(groups.isEmpty()) operationsBody.addView(context.geSignatureText(if(board.warnings.isEmpty()) "Nessuna attività in questa vista." else "Nessuna attività verificata in questa vista.",GeType.BODY_SM))
+        val groupSlice=DashboardOperationsPolicy.page(groups,groupPage,DashboardOperationsPolicy.SITE_PAGE)
+        groupPage=groupSlice.index
+        groupSlice.items.forEach { group ->
+            operationsBody.addView(card(context) {
+                addView(context.geSignatureText(group.site.label+" · "+group.rows.size,GeType.H3,true))
+                val slice=DashboardOperationsPolicy.page(group.rows,taskPages[group.site.id] ?: 0,DashboardOperationsPolicy.TASK_PAGE)
+                taskPages[group.site.id]=slice.index
+                slice.items.forEach { addView(operationsRow(it,it.task.state==OperationsExecutionState.COMPLETED)) }
+                if(slice.pages>1) addView(context.geActionBar(
+                    context.geSecondaryButton("‹"){taskPages[group.site.id]=slice.index-1;renderOperations()}.apply { isEnabled=slice.index>0;contentDescription="Attività precedenti" },
+                    context.geSecondaryButton("Pagina "+(slice.index+1)+"/"+slice.pages+" ›"){taskPages[group.site.id]=slice.index+1;renderOperations()}.apply { isEnabled=slice.index+1<slice.pages;contentDescription="Altre attività" }))
+                val job=read.jobs.firstOrNull { it.ge360Id==group.site.id }
+                if(job!=null) addView(context.geActionBar(context.geSecondaryButton("+ Registra"){openRegister(read,group.site.id)}.apply { isEnabled=!operationsBusy },
+                    context.geSecondaryButton("Apri cantiere"){openJobsite(job)}))
+                else addView(context.geSecondaryButton("+ Registra"){openRegister(read,group.site.id)}.apply { isEnabled=!operationsBusy })
+            })
         }
-        if (board.warnings.isNotEmpty()) operationsBody.addView(context.geSecondaryButton("Riprova lettura") { loadDay() })
-        operationsBody.addView(context.geSecondaryButton("Agenda · aggiungi o pianifica") {
-            startActivity(Intent(context, AgendaActivity::class.java))
-        })
-    }
-
-    private fun addCompletedRow(row: OperationsBoardRow) {
-        operationsBody.addView(operationsRow(row, true))
+        if(groupSlice.pages>1) operationsBody.addView(context.geActionBar(
+            context.geSecondaryButton("‹ Cantieri"){groupPage=groupSlice.index-1;renderOperations()}.apply { isEnabled=groupSlice.index>0 },
+            context.geSecondaryButton("Cantieri "+(groupSlice.index+1)+"/"+groupSlice.pages+" ›"){groupPage=groupSlice.index+1;renderOperations()}.apply { isEnabled=groupSlice.index+1<groupSlice.pages }))
+        if(board.warnings.isNotEmpty()) operationsBody.addView(context.geSecondaryButton("Riprova lettura"){loadDay()})
     }
 
     private fun operationsRow(row: OperationsBoardRow, done: Boolean): View {
@@ -408,7 +438,7 @@ class TodayFragment : Fragment() {
             OperationsPlanningState.OVERDUE -> "In arretrato"
             OperationsPlanningState.TODAY -> "Oggi"
             OperationsPlanningState.UNPLANNED -> "Senza data"
-            OperationsPlanningState.FUTURE -> "Data futura"
+            OperationsPlanningState.FUTURE -> task.plannedDate?.let { formattedDate(it) } ?: "Data futura"
         }
         val status = when (task.state) {
             OperationsExecutionState.BLOCKED -> "Bloccata · apri la checklist"
@@ -436,16 +466,58 @@ class TodayFragment : Fragment() {
             addView(choice, LinearLayout.LayoutParams(context.dp(48), context.dp(48)))
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
+                val job = operationsRead?.jobs?.firstOrNull { it.ge360Id == row.site.id }
+                if (job != null) {
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = task.title + ", apri cantiere " + row.site.label
+                    setOnClickListener { openJobsite(job) }
+                }
                 addView(context.geSignatureText(task.title, GeType.H3, true))
                 addView(context.geSignatureText(listOfNotNull(
                     if (done) row.site.label else timing,
-                    status, task.categoryLabel, task.ownerLabel.takeIf { it.isNotBlank() },
+                    status, task.details.timeLabel(),task.details.priority.takeIf { it in setOf("HIGH","URGENT") }?.let { if(it=="URGENT") "Urgente" else "Alta priorità" },
+                    task.categoryLabel, task.ownerLabel.takeIf { it.isNotBlank() },
+                    DashboardOperationsPolicy.labels(row,operationsRead?.personnelNames.orEmpty()).take(3).joinToString(", ").takeIf { it.isNotBlank() },
+                    task.details.materialIds.size.takeIf { it>0 }?.let { "$it materiali" },
                     row.impediment.takeIf { !done }, if(row.technicalCheck && !done) "Verifica reale richiesta" else null
                 ).joinToString(" · "), GeType.BODY_SM).apply {
                     if (task.state == OperationsExecutionState.BLOCKED ||
                         (!done && task.planning(day) == OperationsPlanningState.OVERDUE)) setTextColor(Ge360Brand.Danger)
                 })
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if(!done && DashboardOperationsPolicy.canPostponeTomorrow(row,day)) addView(context.geSecondaryButton("Domani") { postponeTomorrow(row) }.apply { isEnabled=!operationsBusy })
+        }
+    }
+
+    private fun openRegister(read: OperationsBoardRead, scope: String? = null) {
+        if (operationsBusy) return
+        val context = requireContext()
+        fun chooseAction(job: JobsiteRecord?) {
+            val labels = listOf("Attività", "Nota", "Foto · apri galleria", "Scansiona documento", "Spesa")
+            context.geSearchChoice("Registra · " + (job?.displayTitle() ?: "Attività aziendali"), labels) { index ->
+                if (index == 0) {
+                    openQuickCapture(read, job?.ge360Id ?: QuickCapturePolicy.GENERAL_SCOPE)
+                } else {
+                    val route = listOf(SmartNavigation.Route.NOTE, SmartNavigation.Route.GALLERY,
+                        SmartNavigation.Route.SCAN, SmartNavigation.Route.NEW_EXPENSE)[index - 1]
+                    val target = if (job == null) SmartNavigation.intent(context, route)
+                        else SmartNavigation.jobsiteIntent(context, route, job.ge360Id)
+                    startActivity(target)
+                }
+            }
+        }
+        if (scope != null && scope != QuickCapturePolicy.GENERAL_SCOPE) {
+            val job = read.jobs.firstOrNull { it.ge360Id == scope }
+            if (job == null) Toast.makeText(context, "Cantiere non disponibile: aggiorna la giornata", Toast.LENGTH_LONG).show()
+            else chooseAction(job)
+            return
+        }
+        if (scope == QuickCapturePolicy.GENERAL_SCOPE) { chooseAction(null); return }
+        val jobs = read.jobs.filter { it.ge360Id.isNotBlank() }
+        context.geSearchChoice("Dove vuoi registrare?", listOf("Attività aziendali · senza cantiere") +
+            jobs.map { it.displayTitle() + " · " + it.code }) { index ->
+            chooseAction(if (index == 0) null else jobs[index - 1])
         }
     }
 
@@ -455,6 +527,7 @@ class TodayFragment : Fragment() {
         val app = host.applicationContext
         val prefs = app.getSharedPreferences("ge360-operations-capture", Context.MODE_PRIVATE)
         val preferred = scope ?: prefs.getString("last-site", null)
+        captureChanged=false
         quickCaptureDialog = QuickCaptureDialog(requireContext(), read, preferred) { request, finished ->
             if (operationsBusy) {
                 finished(Result.failure(IllegalStateException("Operazione in corso")))
@@ -465,7 +538,7 @@ class TodayFragment : Fragment() {
                     val workType = if (request.siteUuid == QuickCapturePolicy.GENERAL_SCOPE) "Generale"
                     else JobsiteStore(app).use { jobs ->
                         val job = jobs.getByGe360Id(request.siteUuid) ?: error("Cantiere non presente")
-                        require(job.status != JobsiteStore.STATUS_ARCHIVED) { "Cantiere archiviato" }
+                        require(job.status != JobsiteStore.STATUS_ARCHIVED && job.status != JobsiteStore.STATUS_COMPLETED) { "Cantiere non operativo" }
                         job.workType
                     }
                     JobsiteWorkflowStore(app).use {
@@ -475,16 +548,81 @@ class TodayFragment : Fragment() {
                 }) { result ->
                     operationsBusy = false
                     result.onSuccess {
+                        captureChanged=true
                         prefs.edit().putString("last-site", request.siteUuid).apply()
                     }
                     finished(result)
-                    if (isAdded && view != null && isResumed) {
-                        if (result.isSuccess) Toast.makeText(requireContext(), "Attività salvata", Toast.LENGTH_SHORT).show()
-                        loadDay()
-                    }
+                    if (isAdded && view != null && isResumed && result.isSuccess)
+                        Toast.makeText(requireContext(), "Attività salvata", Toast.LENGTH_SHORT).show()
                 }
             }
         }.show()
+        quickCaptureDialog?.setOnDismissListener {
+            quickCaptureDialog=null
+            if(captureChanged && isAdded && view!=null && isResumed) loadDay()
+            captureChanged=false
+        }
+    }
+
+    private fun verifyOperationalSite(app:Context,item:OperationsWorkflowItem) {
+        if(item.jobsiteUuid==QuickCapturePolicy.GENERAL_SCOPE)return
+        JobsiteStore(app).use { jobs ->
+            val job=jobs.getByGe360Id(item.jobsiteUuid) ?: error("Cantiere non presente")
+            require(job.status!=JobsiteStore.STATUS_ARCHIVED && job.status!=JobsiteStore.STATUS_COMPLETED)
+        }
+    }
+
+    private fun postponeTomorrow(row:OperationsBoardRow) {
+        if(operationsBusy || !DashboardOperationsPolicy.canPostponeTomorrow(row,LocalDate.now())) return
+        val host=activity ?: return
+        val app=host.applicationContext
+        val item=row.task
+        val target=LocalDate.now().plusDays(1)
+        operationsBusy=true
+        host.geLoad(work={
+            verifyOperationalSite(app,item)
+            val proposed=SmartSchedulingPolicy.proposed(item,target)
+            JobsiteWorkflowStore(app).use { SmartSchedulingPolicy.conflicts(proposed,it.schedulingItems()) }
+        }) { result ->
+            operationsBusy=false
+            if(!isAdded || view==null)return@geLoad
+            result.onSuccess { conflicts ->
+                fun persist() {
+                    if(operationsBusy)return
+                    operationsBusy=true
+                    host.geLoad(work={
+                        verifyOperationalSite(app,item)
+                        JobsiteWorkflowStore(app).use { it.rescheduleOperations(item,target,"Rinvio da Oggi",
+                            allowedConflicts=conflicts.map { c -> c.confirmationKey }.toSet()) }
+                    }) { saved ->
+                        operationsBusy=false
+                        if(isAdded && view!=null) {
+                            Toast.makeText(requireContext(),if(saved.isSuccess) "Spostata a domani" else "Modifica non confermata: verifica il calendario",Toast.LENGTH_LONG).show()
+                            if(isResumed)loadDay()
+                        }
+                    }
+                }
+                val msg="Sposta l'intera lavorazione a domani, mantenendo durata e assegnazioni."+if(conflicts.isEmpty()) "" else
+                    "\nPossibili sovrapposizioni: "+conflicts.take(8).joinToString(", "){it.title}
+                if(conflicts.isEmpty() && (item.plannedEndDate==null || item.plannedEndDate==item.plannedDate) && item.details.series==null) persist()
+                else MaterialAlertDialogBuilder(requireContext()).setTitle(item.title).setMessage(msg)
+                    .setNegativeButton("Annulla",null).setPositiveButton("Sposta"){_,_->persist()}.show()
+            }.onFailure { Toast.makeText(requireContext(),"Pianificazione non verificabile",Toast.LENGTH_LONG).show();if(isResumed)loadDay() }
+        }
+    }
+
+    private fun undoCompletion(pair:Pair<OperationsWorkflowItem,OperationsWorkflowItem>) {
+        if(operationsBusy)return
+        val host=activity ?: return
+        val app=host.applicationContext
+        operationsBusy=true;renderOperations()
+        host.geLoad(work={verifyOperationalSite(app,pair.first);JobsiteWorkflowStore(app).use { it.undoOperationsCompletion(pair.first,pair.second) }}) { result ->
+            operationsBusy=false
+            if(!isAdded || view==null)return@geLoad
+            if(result.isSuccess) lastCompleted=null
+            Toast.makeText(requireContext(),if(result.isSuccess) "Completamento annullato" else "Attività cambiata: annullamento non eseguito",Toast.LENGTH_LONG).show()
+            if(isResumed)loadDay()
+        }
     }
 
     private fun changeOperations(expected: OperationsWorkflowItem, done: Boolean) {
@@ -494,12 +632,13 @@ class TodayFragment : Fragment() {
         operationsBusy = true
         renderOperations()
         host.geLoad(work = {
+            verifyOperationalSite(app,expected)
             JobsiteWorkflowStore(app).use { it.setOperationsCompletion(expected, done) }
         }) { result ->
             operationsBusy = false
             if (!isAdded || view == null) return@geLoad
             result.onSuccess { updated ->
-                lastCompleted = if (done) updated else null
+                lastCompleted = if (done) updated to expected else null
                 Toast.makeText(requireContext(), if (done) "Lavorazione completata" else "Lavorazione riaperta", Toast.LENGTH_SHORT).show()
             }.onFailure {
                 Toast.makeText(requireContext(), "Modifica non confermata: verifica e riprova", Toast.LENGTH_LONG).show()
@@ -581,6 +720,7 @@ class TodayFragment : Fragment() {
     private fun loadDay() {
         val app = activity?.applicationContext ?: return
         val day = LocalDate.now()
+        if(dashboardDate!=day) { dashboardDate=day;dayHeader.text=formattedDate(day) }
         val loadTeam = dashboard.showTeam
         operationsRead = null
         operationsBody.removeAllViews()
@@ -606,7 +746,7 @@ class TodayFragment : Fragment() {
             warnings += external?.warnings.orEmpty()
             val operations = runCatching { OperationsTodayReader.read(app, day) }
                 .onFailure { warnings += "Lavagna lavorazioni non disponibile" }.getOrNull()
-            val visibleKeys = operations?.snapshot?.visibleKeys.orEmpty()
+            val visibleKeys = operations?.snapshot?.let { board -> board.visibleKeys+board.futureRows.map { "job-task:"+it.task.taskUuid } }.orEmpty()
             val plan = AgendaDayPlan.build(entries, external?.deadlines.orEmpty().filterNot { it.key in visibleKeys })
             val jobs = runCatching {
                 val store = JobsiteStore(app)

@@ -34,7 +34,9 @@ data class WorkflowTask(
     var createdAt: Long = System.currentTimeMillis(),
     var updatedAt: Long = System.currentTimeMillis(),
     var operationsDate: String? = null,
-    var operationsOriginalDate: String? = null
+    var operationsOriginalDate: String? = null,
+    var operationsEndDate: String? = null,
+    var operationsDetails: String? = null
 )
 
 data class JobsiteNote(
@@ -106,6 +108,8 @@ object LearningStatuses {
 
 class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
 
+    private val appContext = context.applicationContext
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE workflow_tasks(
@@ -127,6 +131,8 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                 document_required INTEGER NOT NULL DEFAULT 0,
                 operations_date TEXT,
                 operations_original_date TEXT,
+                operations_end_date TEXT,
+                operations_details TEXT,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL
             )""".trimIndent()
@@ -184,6 +190,8 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
             db.execSQL("ALTER TABLE workflow_tasks ADD COLUMN operations_original_date TEXT")
         }
         if (oldVersion < 4) createOperationalTemplateTable(db)
+        if (oldVersion < 5) db.execSQL("ALTER TABLE workflow_tasks ADD COLUMN operations_end_date TEXT")
+        if (oldVersion < 6) db.execSQL("ALTER TABLE workflow_tasks ADD COLUMN operations_details TEXT")
     }
 
     private fun createTaskPlanTable(db: SQLiteDatabase) {
@@ -403,6 +411,8 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
             if (recordChange) {
                 values.remove("operations_date")
                 values.remove("operations_original_date")
+                values.remove("operations_end_date")
+                values.remove("operations_details")
             }
             check(writableDatabase.update(TASKS, values, "id=? AND ge360_id=? AND jobsite_id=?",
                 arrayOf(task.id.toString(),task.ge360Id,task.jobsiteId))==1)
@@ -424,14 +434,15 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                 require(QuickCapturePolicy.sameRequest(previous, candidate)) { "Richiesta già utilizzata con altri dati" }
                 OperationsWorkflowPolicy.project(previous)
             } else {
+                QuickTaskReferences.verify(appContext,verifiedSiteUuid,request.details)
                 candidate.sortOrder = maxOrder(candidate.jobsiteId).coerceIn(0, Int.MAX_VALUE - 10) + 10
                 saveTask(candidate)
                 recordEvent(candidate.jobsiteId, "OPERATIONS_CAPTURE", candidate.title,
-                    "Data iniziale: " + (request.date?.toString() ?: "senza data") +
+                    "Data iniziale: " + (request.date?.toString() ?: "senza data") + (request.endDate?.let { " fino al $it" } ?: "") +
                         " · Categoria: " + request.category.label, candidate.ge360Id)
                 OperationsWorkflowPolicy.project(candidate)
             }
-        }
+        }.also { signalReminderChange() }
 
     /** Same request ID is a no-op, never an update of an existing task.
      * The task and its history event share one transaction. */
@@ -464,28 +475,110 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
     }
 
     /** Atomic scheduling command, preserving the original template, state and date history. */
-    fun rescheduleOperations(expected: OperationsWorkflowItem, date: LocalDate?, reason: String = ""): OperationsWorkflowItem =
+    fun rescheduleOperations(expected: OperationsWorkflowItem, date: LocalDate?, reason: String = "",
+                             end: LocalDate? = OperationsSchedulePolicy.shiftedEnd(expected, date), startMinute:Int?=expected.details.startMinute,allowedConflicts:Set<String>?=null): OperationsWorkflowItem =
         writableDatabase.atomicWrite {
             require(reason.length <= 500)
             val current = findTaskByGe360(expected.taskUuid) ?: error("Attività non più presente")
-            val next = OperationsSchedulePolicy.rescheduled(current, expected, date)
+            val next = OperationsSchedulePolicy.rescheduled(current, expected, date, end,startMinute)
+            if(allowedConflicts!=null) require(SmartSchedulingPolicy.conflicts(OperationsWorkflowPolicy.project(next),schedulingItems()).all { it.confirmationKey in allowedConflicts }) { "Nuovi conflitti: verifica prima di spostare" }
             if (next === current) OperationsWorkflowPolicy.project(current)
             else {
                 val revision = maxOf(System.currentTimeMillis(), current.updatedAt + 1L)
                 val count = writableDatabase.update(TASKS, ContentValues().apply {
                     put("operations_date", next.operationsDate)
                     put("operations_original_date", next.operationsOriginalDate)
+                    put("operations_end_date", next.operationsEndDate)
+                    put("operations_details", next.operationsDetails)
                     put("updated_at", revision)
                 }, "id=? AND ge360_id=? AND jobsite_id=? AND updated_at=? AND status=?",
                     arrayOf(current.id.toString(), current.ge360Id, current.jobsiteId,
                         current.updatedAt.toString(), current.status))
                 check(count == 1) { "Attività cambiata: aggiorna la schermata" }
                 val detail = (expected.plannedDate?.toString() ?: "senza data") + " → " +
-                    (date?.toString() ?: "senza data") + reason.trim().let { if (it.isBlank()) "" else " · " + it }
+                    (date?.toString() ?: "senza data") + (end?.let { " fino al $it" } ?: "") + (QuickTaskDetails.decode(next.operationsDetails).timeLabel()?.let { " · "+it } ?: "") + reason.trim().let { if (it.isBlank()) "" else " · " + it }
                 recordEvent(current.jobsiteId, "OPERATIONS_RESCHEDULE", current.title, detail, current.ge360Id)
                 OperationsWorkflowPolicy.project(next.copy(updatedAt = revision))
             }
+        }.also { signalReminderChange() }
+
+    fun schedulingItems():List<OperationsWorkflowItem> = allTasks().map(OperationsWorkflowPolicy::project)
+
+    /** Confirm precisely the previewed revisions; never move newly arrived siblings silently. */
+    fun rescheduleSeries(selected:OperationsWorkflowItem,target:LocalDate,today:LocalDate,
+                         expected:List<SmartSchedulingPolicy.Move>,allowedConflicts:Set<String>):List<OperationsWorkflowItem> =
+        writableDatabase.atomicWrite {
+            val all=schedulingItems()
+            val actual=SmartSchedulingPolicy.seriesMoves(selected,all,target,today)
+            check(actual==expected) { "Serie modificata: aggiorna l'anteprima" }
+            val conflicts=SmartSchedulingPolicy.batchConflicts(actual.map { it.after },all)
+            require(conflicts.all { it.confirmationKey in allowedConflicts }) { "Nuovi conflitti: verifica la pianificazione" }
+            actual.map { move -> rescheduleOperations(move.before,move.after.plannedDate,"Spostamento serie",
+                move.after.plannedEndDate,move.after.details.startMinute) }
+        }.also { signalReminderChange() }
+
+    fun previewDuplicate(expected:OperationsWorkflowItem,commandUuid:String,first:LocalDate,count:Int,intervalDays:Int):List<OperationsWorkflowItem> {
+        val source=findTaskByGe360(expected.taskUuid) ?: error("Attività non più presente")
+        return SmartSchedulingPolicy.copies(source,expected,commandUuid,first,count,intervalDays).map {
+            OperationsWorkflowPolicy.project(QuickCapturePolicy.candidate(it,source.jobsiteId,source.workType))
         }
+    }
+
+    fun reassignOperations(expected:OperationsWorkflowItem,people:List<String>,allowedConflicts:Set<String>?=null):OperationsWorkflowItem =
+        writableDatabase.atomicWrite {
+            val current=findTaskByGe360(expected.taskUuid) ?: error("Attività non più presente")
+            check(OperationsWorkflowPolicy.project(current)==expected) { "Attività cambiata: aggiorna la schermata" }
+            val proposed=SmartSchedulingPolicy.reassigned(expected,people)
+            if(allowedConflicts!=null) require(SmartSchedulingPolicy.conflicts(proposed,schedulingItems()).all { it.confirmationKey in allowedConflicts }) { "Nuovi conflitti: verifica le assegnazioni" }
+            QuickTaskReferences.verify(appContext,current.jobsiteId,QuickTaskDetails(personnelIds=proposed.details.personnelIds))
+            if(proposed.details==expected.details) expected else {
+                val revision=maxOf(System.currentTimeMillis(),current.updatedAt+1L)
+                check(writableDatabase.update(TASKS,ContentValues().apply {
+                    put("operations_details",proposed.details.encode());put("updated_at",revision)
+                },"id=? AND ge360_id=? AND jobsite_id=? AND updated_at=? AND status=?",
+                    arrayOf(current.id.toString(),current.ge360Id,current.jobsiteId,current.updatedAt.toString(),current.status))==1)
+                recordEvent(current.jobsiteId,"OPERATIONS_RESCHEDULE",current.title,"Assegnazioni aggiornate",current.ge360Id)
+                proposed.copy(revision=revision)
+            }
+        }.also { signalReminderChange() }
+
+    fun duplicateOperations(expected:OperationsWorkflowItem,commandUuid:String,first:LocalDate,
+                            count:Int=1,intervalDays:Int=7,allowedConflicts:Set<String>?=null):List<OperationsWorkflowItem> =
+        writableDatabase.atomicWrite {
+            val source=findTaskByGe360(expected.taskUuid) ?: error("Attività non più presente")
+            val requests=SmartSchedulingPolicy.copies(source,expected,commandUuid,first,count,intervalDays)
+            if(allowedConflicts!=null) {
+                val proposed=requests.map { OperationsWorkflowPolicy.project(QuickCapturePolicy.candidate(it,source.jobsiteId,source.workType)) }
+                require(SmartSchedulingPolicy.batchConflicts(proposed,schedulingItems()).all { it.confirmationKey in allowedConflicts }) { "Nuovi conflitti: verifica prima di creare" }
+            }
+            requests.map { request ->
+                val candidate=QuickCapturePolicy.candidate(request,source.jobsiteId,source.workType)
+                val previous=findTaskByGe360(candidate.ge360Id)
+                if(previous!=null) {
+                    require(QuickCapturePolicy.sameRequest(previous,candidate)) { "Ripetizione già utilizzata con altri dati" }
+                    OperationsWorkflowPolicy.project(previous)
+                } else {
+                    QuickTaskReferences.verify(appContext,source.jobsiteId,request.details)
+                    candidate.sortOrder=maxOrder(source.jobsiteId).coerceIn(0,Int.MAX_VALUE-10)+10
+                    saveTask(candidate)
+                    recordEvent(candidate.jobsiteId,"OPERATIONS_CAPTURE",candidate.title,"Duplicata da "+source.ge360Id,candidate.ge360Id)
+                    OperationsWorkflowPolicy.project(candidate)
+                }
+            }
+        }.also { signalReminderChange() }
+
+    fun undoOperationsCompletion(completed:OperationsWorkflowItem,previous:OperationsWorkflowItem):OperationsWorkflowItem =
+        writableDatabase.atomicWrite {
+            val current=findTaskByGe360(completed.taskUuid) ?: error("Attività non più presente")
+            val target=SmartSchedulingPolicy.undoTarget(current,completed,previous)
+            if(OperationalTemplatePolicy.managed(current)) OperationalTemplatePolicy.requireTransition(current,target,tasks(current.jobsiteId),taskPlans(current.jobsiteId))
+            val revision=maxOf(System.currentTimeMillis(),current.updatedAt+1L)
+            check(writableDatabase.update(TASKS,ContentValues().apply { put("status",target);put("updated_at",revision) },
+                "id=? AND ge360_id=? AND jobsite_id=? AND updated_at=? AND status=?",
+                arrayOf(current.id.toString(),current.ge360Id,current.jobsiteId,current.updatedAt.toString(),current.status))==1)
+            recordEvent(current.jobsiteId,"TASK_STATUS",current.title,target,current.ge360Id)
+            OperationsWorkflowPolicy.project(current.copy(status=target,updatedAt=revision))
+        }.also { signalReminderChange() }
 
     fun operationsPlanningHistory(siteUuid: String, taskUuid: String): List<WorkflowEvent> {
         require(siteUuid.isNotBlank() && taskUuid.isNotBlank())
@@ -523,7 +616,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                 recordEvent(current.jobsiteId, "TASK_STATUS", current.title, target, current.ge360Id)
                 OperationsWorkflowPolicy.project(current.copy(status = target, updatedAt = revision))
             }
-        }
+        }.also { signalReminderChange() }
 
     fun updateStatus(task: WorkflowTask, status: String) {
         writableDatabase.atomicWrite {
@@ -540,6 +633,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                 task.status=status; task.updatedAt=revision
             }
         }
+        signalReminderChange()
     }
 
     fun cycleStatus(task: WorkflowTask) {
@@ -563,7 +657,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         writableDatabase.delete(PLANS,"task_ge360_id=?",arrayOf(current.ge360Id))
         check(writableDatabase.delete(TASKS,"id=? AND ge360_id=?",arrayOf(current.id.toString(),current.ge360Id))==1)
         recordEvent(current.jobsiteId,"TASK_DELETE","Attività rimossa",current.title,current.ge360Id)
-    }
+    }.also { signalReminderChange() }
 
     fun notes(jobsiteId: String): List<JobsiteNote> {
         if (jobsiteId.isBlank()) return emptyList()
@@ -846,16 +940,23 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                     count++
                 }
             }
+            OperationsIntegrityPolicy.validateSeriesMembership(allTasks())
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
+        signalReminderChange()
         return count
     }
 
     private fun maxOrder(jobsiteId: String): Int = readableDatabase.rawQuery(
         "SELECT COALESCE(MAX(sort_order),0) FROM $TASKS WHERE jobsite_id=?", arrayOf(jobsiteId)
     ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+    fun reminderItems(): List<OperationsWorkflowItem> = allTasks().asSequence().filter { it.operationsDetails!=null && it.status!=WorkflowStatuses.DONE && it.status!=WorkflowStatuses.NOT_NEEDED }
+        .mapNotNull { runCatching { OperationsWorkflowPolicy.project(it) }.getOrNull() }.filter { it.details.reminderLead!=null }.toList()
+
+    private fun signalReminderChange() { runCatching { if(!writableDatabase.inTransaction()) appContext.sendBroadcast(android.content.Intent("it.edilmilan.ge360.agenda.WORKFLOW_CHANGED").setPackage(appContext.packageName)) } }
 
     private fun allTasks(): List<WorkflowTask> {
         val out = mutableListOf<WorkflowTask>()
@@ -899,7 +1000,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         put("phase", t.phase); put("sort_order", t.sortOrder); put("title", t.title.trim()); put("normalized_title", t.normalizedTitle)
         put("detail", t.detail.trim()); put("status", t.status); put("owner", t.owner.trim()); put("source", t.source); put("work_pack_id", t.workPackId)
         put("photo_required", if (t.photoRequired) 1 else 0); put("document_required", if (t.documentRequired) 1 else 0)
-        put("operations_date", t.operationsDate); put("operations_original_date", t.operationsOriginalDate)
+        put("operations_date", t.operationsDate); put("operations_original_date", t.operationsOriginalDate); put("operations_end_date", t.operationsEndDate); put("operations_details", t.operationsDetails)
         put("created_at", t.createdAt); put("updated_at", t.updatedAt)
     }
 
@@ -925,7 +1026,9 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         source = c.string("source"), workPackId = c.string("work_pack_id"), photoRequired = c.int("photo_required") == 1,
         documentRequired = c.int("document_required") == 1, createdAt = c.long("created_at"), updatedAt = c.long("updated_at"),
         operationsDate = c.getString(c.getColumnIndexOrThrow("operations_date")),
-        operationsOriginalDate = c.getString(c.getColumnIndexOrThrow("operations_original_date"))
+        operationsOriginalDate = c.getString(c.getColumnIndexOrThrow("operations_original_date")),
+        operationsEndDate = c.getString(c.getColumnIndexOrThrow("operations_end_date")),
+        operationsDetails = c.getString(c.getColumnIndexOrThrow("operations_details"))
     )
 
     private fun noteFromCursor(c: Cursor) = JobsiteNote(
@@ -950,6 +1053,8 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         put("createdAt", t.createdAt); put("updatedAt", t.updatedAt)
         t.operationsDate?.let { put("operationsDate", it) }
         t.operationsOriginalDate?.let { put("operationsOriginalDate", it) }
+        t.operationsEndDate?.let { put("operationsEndDate", it) }
+        t.operationsDetails?.let { put("operationsDetails", it) }
     }
 
     private fun noteToJson(n: JobsiteNote) = JSONObject().apply {
@@ -973,7 +1078,9 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         photoRequired = o.optBoolean("photoRequired"), documentRequired = o.optBoolean("documentRequired"),
         createdAt = o.optLong("createdAt", System.currentTimeMillis()), updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
         operationsDate = if (o.has("operationsDate") && !o.isNull("operationsDate")) o.getString("operationsDate") else null,
-        operationsOriginalDate = if (o.has("operationsOriginalDate") && !o.isNull("operationsOriginalDate")) o.getString("operationsOriginalDate") else null
+        operationsOriginalDate = if (o.has("operationsOriginalDate") && !o.isNull("operationsOriginalDate")) o.getString("operationsOriginalDate") else null,
+        operationsEndDate = if (o.has("operationsEndDate") && !o.isNull("operationsEndDate")) o.getString("operationsEndDate") else null,
+        operationsDetails = if (o.has("operationsDetails") && !o.isNull("operationsDetails")) o.getString("operationsDetails") else null
     )
 
     private fun noteFromJson(o: JSONObject) = JobsiteNote(
@@ -1005,7 +1112,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
 
     companion object {
         private const val DB_NAME = "ge360_centro_cantiere.db"
-        private const val DB_VERSION = 4
+        private const val DB_VERSION = 6
         private const val TASKS = "workflow_tasks"
         private const val NOTES = "jobsite_notes"
         private const val EVENTS = "workflow_events"

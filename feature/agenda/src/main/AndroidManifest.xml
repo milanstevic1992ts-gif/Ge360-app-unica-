@@ -11,6 +11,7 @@
         <receiver android:name=".AgendaReminderReceiver" android:exported="false" android:enabled="true">
             <intent-filter>
                 <action android:name="it.edilmilan.ge360.agenda.REMINDER_DUE" />
+                <action android:name="it.edilmilan.ge360.agenda.WORKFLOW_CHANGED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />

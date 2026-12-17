@@ -42,4 +42,15 @@ class OperationsRestorePolicyTest {
         assertTrue(runCatching{OperationsRestorePolicy.check(old,next,null,null,true)}.isFailure)
         OperationsRestorePolicy.check(old,next,null,null,false)
     }
+    @Test fun legacyReplaceCannotDiscardMaterialAmounts() {
+        val id="c3029691-961e-4e8e-9ac9-f027201c7e15"
+        val details=it.edilmilan.ge360.centrocantiere.QuickTaskDetails(materialIds=listOf(id),
+            materialAmounts=mapOf(id to it.edilmilan.ge360.centrocantiere.PlannedMaterialAmount("2.50","kg")))
+        val old=workflow(listOf(task("a").put("operationsDetails",details.encode())),emptyList())
+        val legacy=JSONObject(details.encode()).apply { remove("materialAmounts") }
+        val next=workflow(listOf(task("a").put("operationsDetails",legacy.toString())),emptyList())
+        assertTrue(runCatching { OperationsRestorePolicy.check(old,next,null,null,true) }.isFailure)
+        OperationsRestorePolicy.check(old,next,null,null,false)
+        OperationsRestorePolicy.check(old,old,null,null,true)
+    }
 }

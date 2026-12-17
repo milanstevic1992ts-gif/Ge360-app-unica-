@@ -20,7 +20,8 @@ internal data class OperationsBoardSnapshot(
     val futureCount: Int,
     val plannedTodayDone: Int,
     val plannedTodayTotal: Int,
-    val warnings: List<String>
+    val warnings: List<String>,
+    val futureRows:List<OperationsBoardRow> = emptyList()
 ) {
     val visibleKeys: Set<String> get() = groups.flatMap { it.rows }
         .map { "job-task:" + it.task.taskUuid }.toSet()
@@ -40,13 +41,13 @@ internal object OperationsTodayPolicy {
                 OperationsPlanningState.UNPLANNED -> 2
                 OperationsPlanningState.FUTURE -> 3
             }
-        }.thenBy { it.impediment != null }.thenByDescending { it.task.state == OperationsExecutionState.BLOCKED }
-            .thenBy { it.task.plannedDate }.thenBy { it.task.taskUuid }
+        }.thenByDescending { listOf("LOW","NORMAL","HIGH","URGENT").indexOf(it.task.details.priority) }.thenBy { it.impediment != null }.thenByDescending { it.task.state == OperationsExecutionState.BLOCKED }
+            .thenBy { it.task.plannedDate }.thenBy { it.task.details.startMinute ?: Int.MAX_VALUE }.thenBy { it.task.taskUuid }
         val groups = visible.groupBy { it.site }.map { (site, items) ->
             OperationsBoardGroup(site, items.sortedWith(rank))
         }.sortedWith(compareBy<OperationsBoardGroup> { rankKey(it.rows.first().task, day) }
             .thenBy { it.site.label }.thenBy { it.site.id })
-        val planned = rows.filter { it.task.plannedDate == day &&
+        val planned = rows.filter { it.task.occursOn(day) &&
             it.task.state != OperationsExecutionState.NOT_NEEDED }
         return OperationsBoardSnapshot(day, groups,
             rows.filter { it.task.state == OperationsExecutionState.COMPLETED &&
@@ -56,7 +57,7 @@ internal object OperationsTodayPolicy {
             open.count { it.task.planning(day) == OperationsPlanningState.UNPLANNED },
             open.count { it.task.planning(day) == OperationsPlanningState.FUTURE },
             planned.count { it.task.state == OperationsExecutionState.COMPLETED },
-            planned.size, warnings)
+            planned.size, warnings,open.filter { it.task.planning(day)==OperationsPlanningState.FUTURE }.sortedWith(rank))
     }
 
     private fun rankKey(task: OperationsWorkflowItem, day: LocalDate) = when (task.planning(day)) {

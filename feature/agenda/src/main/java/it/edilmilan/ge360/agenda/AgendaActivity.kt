@@ -42,6 +42,8 @@ import it.edilmilan.ge360.core.common.ui.gePrimaryButton
 import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.core.common.ui.geSearchInput
 import it.edilmilan.ge360.core.common.ui.geSignatureText
+import it.edilmilan.ge360.core.common.ui.geLabeledField
+import it.edilmilan.ge360.core.common.ui.GeSpace
 import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.applyGe360Card
 import it.edilmilan.ge360.core.common.ui.geActionBar
@@ -57,6 +59,7 @@ import java.util.Locale
  * Nessuna notifica o integrazione calendario esterno e' ancora attivata.
  */
 class AgendaActivity : AppCompatActivity() {
+    private val calendarLink = CalendarLink(this)
     private val store by lazy { AgendaStore(applicationContext) }
     private lateinit var list: LinearLayout
     private lateinit var search: EditText
@@ -172,6 +175,7 @@ class AgendaActivity : AppCompatActivity() {
             })
         }
         root.addView(search)
+        root.addView(geSecondaryButton("Google Calendar") { calendarLink.settings() })
         viewButton = geChoiceButton("Vista: ${modeLabel(filter)} ▾", "Scegli vista",
             options = { modes.map(::modeLabel) }, selectedIndex = { modes.indexOf(filter) }) { index ->
             selectMode(modes[index])
@@ -195,13 +199,7 @@ class AgendaActivity : AppCompatActivity() {
                     edit(newEntry(if (index == 0) AgendaEntry.TASK else AgendaEntry.EVENT))
                 }.setNegativeButton("Annulla", null).show()
         }
-        root.addView(LinearLayout(this).apply {
-            orientation = if (resources.configuration.screenWidthDp >= 360 && resources.configuration.fontScale <= 1.25f)
-                LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            val wide = orientation == LinearLayout.HORIZONTAL
-            addView(create, if (wide) LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd = dp(4) } else LinearLayout.LayoutParams(-1,-2))
-            addView(other, if (wide) LinearLayout.LayoutParams(0,-2,1f) else LinearLayout.LayoutParams(-1,-2))
-        })
+        root.addView(geActionBar(create, other))
         root.requestFocus()
         return root
     }
@@ -259,7 +257,7 @@ class AgendaActivity : AppCompatActivity() {
         }
         list.addView(TextView(this).apply {
             text = header + " · " + filtered.size
-            textSize = 11f
+            textSize = GeType.EYEBROW
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Ge360Brand.PrimaryDark)
             setPadding(0, dp(10), 0, dp(8))
@@ -268,7 +266,7 @@ class AgendaActivity : AppCompatActivity() {
             text = if (filter == "Oggi") "Nessun impegno da ricordare oggi."
                 else if (filter == "Note") "Nessuna nota. Tocca + Nuova nota per iniziare."
                 else "Nessun elemento per questa selezione."
-            textSize = 14f
+            textSize = GeType.BODY
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(dp(13), dp(18), dp(13), dp(18))
         })
@@ -283,12 +281,12 @@ class AgendaActivity : AppCompatActivity() {
     private fun renderSources(query: String, now: Long) {
         if (sourceLoading) list.addView(TextView(this).apply {
             text = "Aggiornamento scadenze da Clienti e Cantieri…"
-            textSize = 12f
+            textSize = GeType.BODY_SM
         })
         sourceSnapshot.warnings.forEach { warning ->
             list.addView(TextView(this).apply {
                 text = warning + " · i dati locali non sono stati modificati"
-                textSize = 12f
+                textSize = GeType.BODY_SM
                 setTextColor(Ge360Brand.PrimaryDark)
             })
         }
@@ -310,7 +308,7 @@ class AgendaActivity : AppCompatActivity() {
         if (sources.isEmpty()) return
         list.addView(TextView(this).apply {
             text = "SCADENZE GIÀ REGISTRATE · " + sources.size
-            textSize = 11f
+            textSize = GeType.EYEBROW
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Ge360Brand.PrimaryDark)
             setPadding(0, dp(16), 0, dp(7))
@@ -333,7 +331,7 @@ class AgendaActivity : AppCompatActivity() {
                     addView(TextView(this@AgendaActivity).apply {
                         text = (if (source.dateAt > 0L) SimpleDateFormat("dd/MM/yyyy", Locale.ITALY).format(Date(source.dateAt)) else "Senza data") +
                             " · " + source.subtitle + "\nApri scheda originale ›"
-                        textSize = 12f
+                        textSize = GeType.BODY_SM
                         setTextColor(Ge360Brand.TextSecondary)
                     })
                 })
@@ -397,7 +395,7 @@ class AgendaActivity : AppCompatActivity() {
         if (entry.jobsiteGe360Id.isNotEmpty()) meta.add("Cantiere collegato")
         inner.addView(TextView(this@AgendaActivity).apply {
             text = meta.joinToString("  ·  ")
-            textSize = 11f
+            textSize = GeType.EYEBROW
             setTextColor(Ge360Brand.PrimaryDark)
         })
         inner.addView(geSecondaryButton("⋯ Opzioni") { actions(entry) })
@@ -437,13 +435,14 @@ class AgendaActivity : AppCompatActivity() {
 
     private fun edit(entry: AgendaEntry) {
         var dueAt = entry.dueAt
+        var durationMinutes = entry.durationMinutes
         var clientId = entry.clientGe360Id
         var jobsiteId = entry.jobsiteGe360Id
         var repeatRule = entry.repeat
         var leadMinutes = entry.reminderLeadMinutes
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(17), dp(8), dp(17), dp(10))
+            setPadding(dp(GeSpace.LG), dp(GeSpace.SM), dp(GeSpace.LG), dp(GeSpace.MD))
         }
         val title = EditText(this).apply {
             applyGe360Input()
@@ -451,18 +450,17 @@ class AgendaActivity : AppCompatActivity() {
             isSingleLine = true
             setText(entry.title)
         }
-        form.addView(title)
+        form.geLabeledField("Titolo", title)
         val advanced = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val body = EditText(this).apply {
             applyGe360Input()
-            hint = "Dettagli (facoltativi)"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             minLines = 2
             maxLines = 6
             gravity = Gravity.TOP
             setText(entry.body)
         }
-        form.addView(body)
+        form.geLabeledField("Dettagli (facoltativi)", body)
         val dateButton = MaterialButton(this).apply {
             text = if (dueAt == 0L) "＋ Imposta data e ora" else formatter.format(Date(dueAt))
             isAllCaps = false
@@ -501,10 +499,20 @@ class AgendaActivity : AppCompatActivity() {
                     updateDateControls()
                 }.setNegativeButton("Annulla", null).show()
         }
+        val durationButton = geSecondaryButton("Durata: " + (if(durationMinutes==0) "non impostata" else "$durationMinutes min")) {}
+        durationButton.setOnClickListener {
+            val choices = listOf(0,15,30,45,60,90,120,180,240,480,1440,2880,4320,10080)
+            MaterialAlertDialogBuilder(this).setTitle("Durata impegno")
+                .setItems(choices.map { if(it==0) "Non impostata" else if(it>=1440) "${it/1440} giorni" else "$it min" }.toTypedArray()) { _,i ->
+                    durationMinutes=choices[i]
+                    durationButton.text="Durata: "+(if(durationMinutes==0) "non impostata" else "$durationMinutes min")
+                }.setNegativeButton("Annulla",null).show()
+        }
         val dateGroup = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(dateButton)
             addView(quickDates)
+            if (entry.kind != AgendaEntry.NOTE) addView(durationButton)
             if (entry.kind != AgendaEntry.EVENT) addView(removeDate)
         }
         if (entry.kind == AgendaEntry.NOTE && dueAt == 0L) advanced.addView(dateGroup) else form.addView(dateGroup)
@@ -625,7 +633,7 @@ class AgendaActivity : AppCompatActivity() {
                 runCatching {
                     store.save(entry.copy(
                         title = textTitle, body = body.text.toString().trim(),
-                        dueAt = dueAt, priority = if (high.isChecked) AgendaEntry.HIGH else AgendaEntry.NORMAL,
+                        dueAt = dueAt, durationMinutes = if(dueAt>0 && entry.kind!=AgendaEntry.NOTE) durationMinutes else 0, priority = if (high.isChecked) AgendaEntry.HIGH else AgendaEntry.NORMAL,
                         scope = if (privateScope.isChecked) AgendaEntry.PRIVATE else AgendaEntry.WORK,
                         clientGe360Id = clientId, jobsiteGe360Id = jobsiteId,
                         repeat = repeatRule, repeatAnchorDay = day,

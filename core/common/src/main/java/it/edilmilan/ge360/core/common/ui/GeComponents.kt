@@ -249,6 +249,14 @@ fun Context.geFieldLabel(text: String): TextView = TextView(this).apply {
     setPadding(dp(GeSpace.XS), dp(GeSpace.MD), dp(GeSpace.XS), dp(GeSpace.XS))
 }
 
+/** Keeps the field name visible after entry and associates it with its control. */
+fun LinearLayout.geLabeledField(label: String, field: View) {
+    if (field.id == View.NO_ID) field.id = View.generateViewId()
+    field.minimumHeight = maxOf(field.minimumHeight, context.dp(GeTouch.MINIMUM))
+    addView(context.geFieldLabel(label).apply { labelFor = field.id })
+    addView(field)
+}
+
 /**
  * Campo di testo con il bordo del design system.
  *
