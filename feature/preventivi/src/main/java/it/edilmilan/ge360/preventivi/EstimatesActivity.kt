@@ -300,6 +300,7 @@ class EstimatesActivity : AppCompatActivity() {
             action("Apri / modifica") { editHeader(r) },
             action("Anteprima / PDF") { openSavedPdf(r.id) },
             action("Lavorazioni rapide") { editItems(r) },
+            action("Checklist lavori in cantiere") { WorkChecklistActivity.open(this, r.ge360Id) },
             action("Avanza stato (accettato, lavoro iniziato, completato)") { advanceProtectedStatus(r) },
             action("Varianti e versioni collegate") { showIntegrity(r) },
             action("Altro…") { moreActions(r) }
