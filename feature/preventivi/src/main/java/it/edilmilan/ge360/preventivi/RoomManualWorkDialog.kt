@@ -119,7 +119,7 @@ object RoomManualWorkDialog {
             } else {
                 "Puoi usare corpo, m², ml, cad. o qualsiasi unità disponibile. Quantità e prezzo restano completamente modificabili."
             }
-            textSize = 11f
+            textSize = 12f
             setPadding(0, dp(3), 0, dp(6))
         })
         root.addView(label("Nome lavorazione")); root.addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)))
@@ -131,7 +131,7 @@ object RoomManualWorkDialog {
         root.addView(label("Riferimenti normativi e tecnici"))
         root.addView(TextView(context).apply {
             text = "L'app propone i riferimenti in base alla lavorazione. Sono richiami 'ove applicabili', non dichiarazioni automatiche di conformità. Puoi aggiungere, togliere o correggere qualsiasi riferimento."
-            textSize = 11f
+            textSize = 12f
         })
         root.addView(Button(context).apply {
             text = "Suggerisci riferimenti"

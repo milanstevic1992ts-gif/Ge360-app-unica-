@@ -94,7 +94,7 @@ class TrainerPairingDialog(
 
         root.addView(TextView(activity).apply {
             text = "La credenziale Trainer e' separata dal token normale di Jarvis, non viene mostrata dopo il salvataggio e non entra nei backup Android."
-            textSize = 11f
+            textSize = 12f
             setPadding(0, dp(6), 0, 0)
         })
 

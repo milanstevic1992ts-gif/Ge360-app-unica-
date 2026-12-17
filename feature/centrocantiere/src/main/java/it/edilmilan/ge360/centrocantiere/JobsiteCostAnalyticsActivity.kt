@@ -462,7 +462,7 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
             })
             addView(TextView(this@JobsiteCostAnalyticsActivity).apply {
                 text = "Aggiornato in tempo reale dai dati già registrati in GE360. Nessun bilancio parallelo."
-                textSize = 11f
+                textSize = 12f
                 setTextColor(Ge360Brand.TextSecondary)
                 setPadding(0, dp(5), 0, 0)
             })
@@ -492,7 +492,7 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
         })
         addView(TextView(this@JobsiteCostAnalyticsActivity).apply {
             text = kpi.label
-            textSize = 9f
+            textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Ge360Brand.TextSecondary)
             gravity = Gravity.CENTER
@@ -547,14 +547,14 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
             })
             if (slice.detail.isNotBlank()) addView(TextView(this@JobsiteCostAnalyticsActivity).apply {
                 text = slice.detail
-                textSize = 9.5f
+                textSize = 12f
                 setTextColor(Ge360Brand.TextSecondary)
             })
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addView(TextView(this@JobsiteCostAnalyticsActivity).apply {
             val pct = if (total > 0.0001) slice.value / total * 100.0 else 0.0
             text = "${money(slice.value)}  ·  ${percent(pct)}"
-            textSize = 11.5f
+            textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Ge360Brand.TextSecondary)
             gravity = Gravity.END
@@ -612,14 +612,14 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
 
     private fun methodText(value: String) = TextView(this).apply {
         text = value
-        textSize = 11.2f
+        textSize = 12f
         setTextColor(Ge360Brand.TextSecondary)
         setPadding(0, dp(5), 0, dp(5))
     }
 
     private fun methodHighlight(value: String) = TextView(this).apply {
         text = value
-        textSize = 10.8f
+        textSize = 12f
         setTypeface(typeface, Typeface.BOLD)
         setTextColor(Ge360Brand.PrimaryDark)
         setPadding(dp(10), dp(7), dp(10), dp(7))
@@ -631,14 +631,14 @@ class JobsiteCostAnalyticsActivity : AppCompatActivity() {
         setPadding(dp(3), dp(18), dp(3), dp(8))
         addView(TextView(this@JobsiteCostAnalyticsActivity).apply {
             text = title
-            textSize = 11f
+            textSize = 12f
             letterSpacing = 0.07f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Ge360Brand.PrimaryDark)
         })
         addView(TextView(this@JobsiteCostAnalyticsActivity).apply {
             text = subtitle
-            textSize = 11f
+            textSize = 12f
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(0, dp(2), 0, 0)
         })

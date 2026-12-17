@@ -170,7 +170,7 @@ class JobsiteLaborActivity : AppCompatActivity() {
 
         body.addView(TextView(this).apply {
             text = "Il costo è proporzionale a una giornata standard di 8 ore. Slobodan parte da 92 €/giorno: 8h = 92 €, 4h = 46 €. La tariffa resta congelata nello storico."
-            textSize = 11f
+            textSize = 12f
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(dp(4), dp(3), dp(4), dp(8))
         })
@@ -266,7 +266,7 @@ class JobsiteLaborActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 addView(TextView(this@JobsiteLaborActivity).apply {
                     text = "MANODOPERA CANTIERE"
-                    textSize = 10.5f
+                    textSize = 12f
                     letterSpacing = 0.06f
                     setTypeface(typeface, Typeface.BOLD)
                     setTextColor(Ge360Brand.PrimaryDark)
@@ -278,7 +278,7 @@ class JobsiteLaborActivity : AppCompatActivity() {
                 ))
                 if (rows.isNotEmpty()) addView(TextView(this@JobsiteLaborActivity).apply {
                     text = "Da calendario: ${decimal(calendarHours)} h · ${money(calendarCost)}"
-                    textSize = 11f
+                    textSize = 12f
                     setTextColor(Ge360Brand.TextSecondary)
                     setPadding(0, dp(7), 0, 0)
                 })
@@ -335,7 +335,7 @@ class JobsiteLaborActivity : AppCompatActivity() {
                     row.laborDayUserNote().takeIf { it.isNotBlank() }?.let { cleanNote ->
                         addView(TextView(this@JobsiteLaborActivity).apply {
                             text = cleanNote
-                            textSize = 11f
+                            textSize = 12f
                             setTextColor(Ge360Brand.TextSecondary)
                             setPadding(0, dp(3), 0, 0)
                         })
@@ -386,7 +386,7 @@ class JobsiteLaborActivity : AppCompatActivity() {
             })
             addView(TextView(this@JobsiteLaborActivity).apply {
                 this.text = text
-                textSize = 11.5f
+                textSize = 12f
                 setTextColor(Ge360Brand.TextSecondary)
                 setPadding(0, dp(3), 0, 0)
             })
@@ -398,14 +398,14 @@ class JobsiteLaborActivity : AppCompatActivity() {
         setPadding(dp(3), dp(18), dp(3), dp(8))
         addView(TextView(this@JobsiteLaborActivity).apply {
             text = title
-            textSize = 11f
+            textSize = 12f
             letterSpacing = 0.06f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Ge360Brand.PrimaryDark)
         })
         addView(TextView(this@JobsiteLaborActivity).apply {
             text = subtitle
-            textSize = 11f
+            textSize = 12f
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(0, dp(2), 0, 0)
         })
@@ -422,7 +422,7 @@ class JobsiteLaborActivity : AppCompatActivity() {
         orientation = LinearLayout.VERTICAL
         addView(TextView(this@JobsiteLaborActivity).apply {
             text = label
-            textSize = 10.5f
+            textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(dp(3), dp(5), dp(3), dp(2))
@@ -442,7 +442,7 @@ class JobsiteLaborActivity : AppCompatActivity() {
         orientation = LinearLayout.VERTICAL
         addView(TextView(this@JobsiteLaborActivity).apply {
             text = label
-            textSize = 8.5f
+            textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Ge360Brand.TextSecondary)
         })

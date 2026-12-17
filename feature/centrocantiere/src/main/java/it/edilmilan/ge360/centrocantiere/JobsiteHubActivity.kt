@@ -282,7 +282,7 @@ class JobsiteHubActivity : AppCompatActivity() {
                                 JobsiteControlV12.Level.ATTENZIONE -> "VERIFICARE"
                                 JobsiteControlV12.Level.CRITICO -> "BLOCCATO"
                             }
-                            textSize = 10f
+                            textSize = 12f
                             setTypeface(typeface, Typeface.BOLD)
                             setTextColor(Ge360Brand.Accent)
                         })
@@ -296,7 +296,7 @@ class JobsiteHubActivity : AppCompatActivity() {
                     })
                     addView(TextView(this@JobsiteHubActivity).apply {
                         text = signal.detail
-                        textSize = 11.5f
+                        textSize = 12f
                         setTextColor(Ge360Brand.TextSecondary)
                         setPadding(0, dp(5), 0, 0)
                     })
@@ -321,7 +321,7 @@ class JobsiteHubActivity : AppCompatActivity() {
         if (showAllSignals) controlContainer.addView(TextView(this).apply {
             text = "Materiali: carichi di magazzino ≠ acquisti fatturati. " +
                 "Costi ore e compensi non vengono sommati automaticamente alle Spese."
-            textSize = 10.5f
+            textSize = 12f
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(dp(5), dp(6), dp(5), dp(6))
         })
@@ -350,7 +350,7 @@ class JobsiteHubActivity : AppCompatActivity() {
             })
             addView(TextView(this@JobsiteHubActivity).apply {
                 text = detail
-                textSize = 11f
+                textSize = 12f
                 setTextColor(Ge360Brand.TextSecondary)
                 setPadding(0, dp(5), 0, 0)
             })
@@ -482,7 +482,7 @@ class JobsiteHubActivity : AppCompatActivity() {
 
                 addView(TextView(this@JobsiteHubActivity).apply {
                     text = "ECONOMIA CANTIERE"
-                    textSize = 10.5f
+                    textSize = 12f
                     letterSpacing = 0.07f
                     setTypeface(typeface, Typeface.BOLD)
                     setTextColor(Ge360Brand.Accent)
@@ -496,26 +496,26 @@ class JobsiteHubActivity : AppCompatActivity() {
                         if (laborDayCost > 0.0) append(" · da calendario ").append(money(laborDayCost))
                         append(" · separata dai movimenti Spese")
                     }
-                    textSize = 10.5f
+                    textSize = 12f
                     setTypeface(typeface, Typeface.BOLD)
                     setTextColor(Ge360Brand.ForestDark)
                     setPadding(0, dp(8), 0, 0)
                 })
                 if (movements > 0) addView(TextView(this@JobsiteHubActivity).apply {
                     text = "$movements movimenti economici collegati a questo cantiere"
-                    textSize = 10.5f
+                    textSize = 12f
                     setTextColor(Ge360Brand.TextSecondary)
                     setPadding(0, dp(8), 0, 0)
                 })
                 if (documents > 0) addView(TextView(this@JobsiteHubActivity).apply {
                     text = documentDetail
-                    textSize = 10f
+                    textSize = 12f
                     setTextColor(Ge360Brand.TextSecondary)
                     setPadding(0, dp(9), 0, 0)
                 })
                 if (firOpen > 0) addView(TextView(this@JobsiteHubActivity).apply {
                     text = "♻ $firOpen FIR ancora aperti"
-                    textSize = 11f
+                    textSize = 12f
                     setTypeface(typeface, Typeface.BOLD)
                     setTextColor(Ge360Brand.Accent)
                     setPadding(dp(10), dp(8), dp(10), dp(8))
@@ -568,14 +568,14 @@ class JobsiteHubActivity : AppCompatActivity() {
         setPadding(dp(3), dp(19), dp(3), dp(9))
         addView(TextView(this@JobsiteHubActivity).apply {
             text = title
-            textSize = 11f
+            textSize = 12f
             letterSpacing = 0.07f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Ge360Brand.Accent)
         })
         addView(TextView(this@JobsiteHubActivity).apply {
             text = subtitle
-            textSize = 11f
+            textSize = 12f
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(0, dp(3), 0, 0)
         })

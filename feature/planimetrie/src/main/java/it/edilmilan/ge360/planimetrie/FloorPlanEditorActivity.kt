@@ -281,7 +281,7 @@ class FloorPlanEditorActivity : AppCompatActivity() {
         }
         val height = number("Altezza ambiente m", room.height)
         val helper = TextView(this).apply {
-            textSize = 11f
+            textSize = 12f
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(0, dp(5), 0, dp(8))
         }

@@ -43,7 +43,7 @@
                     android:letterSpacing="0.08"
                     android:text="EDIL MILAN STEVIC"
                     android:textColor="@color/ge360_accent"
-                    android:textSize="11sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -123,7 +123,7 @@
             android:letterSpacing="0.08"
             android:text="PANORAMICA"
             android:textColor="@color/ge360_accent"
-            android:textSize="11sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <HorizontalScrollView

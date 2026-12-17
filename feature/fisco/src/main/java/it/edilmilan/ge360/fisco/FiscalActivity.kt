@@ -131,12 +131,12 @@ class FiscalActivity : AppCompatActivity() {
 
         root.addView(TextView(this).apply {
             text = "Strumento gestionale di simulazione. Non compila dichiarazioni, non sostituisce il commercialista e non può ricostruire IVA/deducibilità che non sono state registrate nei movimenti Spese."
-            textSize = 11f
+            textSize = 12f
             setPadding(dp(2), dp(14), dp(2), 0)
         })
         root.addView(TextView(this).apply {
             text = "Fonti 2026 verificate: IRPEF, INPS artigiani e addizionale FVG. Per Trieste la simulazione usa 0,8% con esenzione 12.500 €, ultimo dato pubblicato 2025; al controllo del 30/08/2026 il portale MEF non espone ancora una voce comunale 2026. Ricontrollare prima di usare il dato per adempimenti reali."
-            textSize = 11f
+            textSize = 12f
             setPadding(dp(2), dp(8), dp(2), 0)
         })
         return outer

@@ -106,7 +106,7 @@ object AgendaCalendar {
             labels.addView(TextView(context).apply {
                 text = name
                 gravity = Gravity.CENTER
-                textSize = 11f
+                textSize = 12f
                 setTextColor(Ge360Brand.TextSecondary)
             }, LinearLayout.LayoutParams(0, dp(22), 1f))
         }

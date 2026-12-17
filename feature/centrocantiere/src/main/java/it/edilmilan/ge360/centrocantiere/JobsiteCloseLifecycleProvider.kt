@@ -83,7 +83,7 @@ class JobsiteCloseLifecycleProvider : ContentProvider(), Application.ActivityLif
 
                 addView(TextView(activity).apply {
                     text = if (archived) "CANTIERE ARCHIVIATO" else "CHIUSURA CANTIERE"
-                    textSize = 11f
+                    textSize = 12f
                     letterSpacing = 0.07f
                     setTypeface(typeface, android.graphics.Typeface.BOLD)
                     setTextColor(accent)
@@ -101,7 +101,7 @@ class JobsiteCloseLifecycleProvider : ContentProvider(), Application.ActivityLif
                     } else {
                         "Archivia il cantiere e rimuovilo dalle viste operative. Foto, documenti/FIR, cronologia, note, checklist, preventivi, ore, spese e planimetrie non vengono cancellati."
                     }
-                    textSize = 11.5f
+                    textSize = 12f
                     setTextColor(Ge360Brand.TextSecondary)
                     setPadding(0, dp(activity, 5), 0, dp(activity, 11))
                 })

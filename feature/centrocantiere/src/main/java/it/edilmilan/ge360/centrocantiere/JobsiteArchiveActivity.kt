@@ -198,7 +198,7 @@ class JobsiteArchiveActivity : AppCompatActivity() {
                     })
                     addView(TextView(this@JobsiteArchiveActivity).apply {
                         text = "${file.source} · ${formatDate(file.updatedAt)}${if (file.note.isBlank()) "" else " · ${file.note}"}"
-                        textSize = 11f
+                        textSize = 12f
                         setTextColor(Ge360Brand.TextSecondary)
                         setPadding(0, dp(4), 0, 0)
                     })
@@ -242,7 +242,7 @@ class JobsiteArchiveActivity : AppCompatActivity() {
                     })
                     addView(TextView(this@JobsiteArchiveActivity).apply {
                         text = listOf(memo.priority, memo.author, formatDate(memo.updatedAt)).filter { it.isNotBlank() }.joinToString(" · ")
-                        textSize = 10f
+                        textSize = 12f
                         setTextColor(Ge360Brand.TextSecondary)
                         setPadding(0, dp(5), 0, 0)
                     })
@@ -362,7 +362,7 @@ class JobsiteArchiveActivity : AppCompatActivity() {
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(6), dp(20), 0) }
         if (internal) body.addView(TextView(this).apply {
             text = "🔒 APPUNTO INTERNO · non viene trattato come nota cliente e non deve essere condiviso automaticamente."
-            textSize = 11f
+            textSize = 12f
             setTextColor(Ge360Brand.Danger)
             setTypeface(typeface, Typeface.BOLD)
             setPadding(0, 0, 0, dp(6))
@@ -451,7 +451,7 @@ class JobsiteArchiveActivity : AppCompatActivity() {
         })
         addView(TextView(this@JobsiteArchiveActivity).apply {
             text = subtitle
-            textSize = 11f
+            textSize = 12f
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(0, dp(2), 0, 0)
         })

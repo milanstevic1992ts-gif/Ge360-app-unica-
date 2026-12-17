@@ -103,7 +103,7 @@ class HomeJarvisChatView @JvmOverloads constructor(
                     }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                     addView(MaterialButton(context).apply {
                         text = "APRI"
-                        textSize = 9.5f
+                        textSize = 12f
                         setOnClickListener {
                             context.startActivity(Intent(context, JarvisActivity::class.java))
                         }
@@ -111,7 +111,7 @@ class HomeJarvisChatView @JvmOverloads constructor(
                 })
 
                 status = TextView(context).apply {
-                    textSize = 10.5f
+                    textSize = 12f
                     setTextColor(Ge360Brand.TextSecondary)
                     setPadding(0, dp(6), 0, dp(4))
                 }
@@ -154,7 +154,7 @@ class HomeJarvisChatView @JvmOverloads constructor(
 
                     send = MaterialButton(context).apply {
                         text = "INVIA"
-                        textSize = 10.5f
+                        textSize = 12f
                         minWidth = dp(72)
                         setOnClickListener { sendMessage() }
                     }

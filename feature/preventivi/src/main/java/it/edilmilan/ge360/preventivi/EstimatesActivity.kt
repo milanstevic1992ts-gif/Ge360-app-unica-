@@ -294,25 +294,41 @@ class EstimatesActivity : AppCompatActivity() {
     }
 
     private fun actions(r: EstimateRecord) {
+        // Sul telefono un elenco di 12 voci non sta in uno schermo: in cima solo
+        // le azioni di tutti i giorni, il resto sotto "Altro".
+        val main = listOf(
+            action("Apri / modifica") { editHeader(r) },
+            action("Anteprima / PDF") { openSavedPdf(r.id) },
+            action("Lavorazioni rapide") { editItems(r) },
+            action("Avanza stato (accettato, lavoro iniziato, completato)") { advanceProtectedStatus(r) },
+            action("Varianti e versioni collegate") { showIntegrity(r) },
+            action("Altro…") { moreActions(r) }
+        )
         AlertDialog.Builder(this)
             .setTitle("${r.number} · ${r.clientName.ifBlank { "Senza cliente" }}")
-            .setItems(arrayOf("Apri / modifica", "Lavorazioni rapide", "Economia cantiere", "Anteprima / PDF", "Prompt IA", "Duplica", "Varianti di metratura", "Calcola acconto e saldo", "Versioni e documenti collegati", "Avanza stato protetto", "Elimina preventivo", "Chiedi a Jarvis")) { _, i ->
-                when (i) {
-                    0 -> editHeader(r)
-                    1 -> editItems(r)
-                    2 -> economics(r)
-                    3 -> openSavedPdf(r.id)
-                    4 -> textDialog("Prompt preventivo", aiPrompt(r))
-                    5 -> { store.duplicate(r); refresh(); toast("Preventivo duplicato") }
-                    6 -> showMetricVariants(r.ge360Id)
-                    7 -> estimateSettlement(r)
-                    8 -> showIntegrity(r)
-                    9 -> advanceProtectedStatus(r)
-                    10 -> deleteConfirm(r)
-                    11 -> JarvisContextLink.open(this, JarvisContextLink.Kind.ESTIMATE, r.ge360Id)
-                }
-            }.show()
+            .setItems(main.map { it.first }.toTypedArray()) { _, i -> main[i].second() }
+            .setNegativeButton("Chiudi", null)
+            .show()
     }
+
+    private fun moreActions(r: EstimateRecord) {
+        val more = listOf(
+            action("Economia cantiere") { economics(r) },
+            action("Calcola acconto e saldo") { estimateSettlement(r) },
+            action("Varianti di metratura") { showMetricVariants(r.ge360Id) },
+            action("Duplica") { store.duplicate(r); refresh(); toast("Preventivo duplicato") },
+            action("Prompt IA") { textDialog("Prompt preventivo", aiPrompt(r)) },
+            action("Chiedi a Jarvis") { JarvisContextLink.open(this, JarvisContextLink.Kind.ESTIMATE, r.ge360Id) },
+            action("Elimina preventivo") { deleteConfirm(r) }
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Altro · ${r.number}")
+            .setItems(more.map { it.first }.toTypedArray()) { _, i -> more[i].second() }
+            .setNegativeButton("Indietro") { _, _ -> actions(r) }
+            .show()
+    }
+
+    private fun action(label: String, run: () -> Unit): Pair<String, () -> Unit> = label to run
 
     /** Read-only economic comparison. Only technical acknowledgment is writable. */
     private fun showMetricVariants(estimateGe360Id: String) {
@@ -590,7 +606,7 @@ class EstimatesActivity : AppCompatActivity() {
         box.addView(TextView(this).apply {
             text = "Le prove sono copie private con SHA-256. Allegarle non equivale " +
                 "alla firma o all'accettazione dell'accordo."
-            textSize = 11f
+            textSize = 12f
         })
     }
 

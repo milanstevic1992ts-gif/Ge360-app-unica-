@@ -180,7 +180,7 @@ class DiagnosticsActivity : AppCompatActivity() {
             )
             body.addView(card(TextView(this).apply {
                 text = errorLog
-                textSize = 10f
+                textSize = 12f
                 setTextColor(Ge360Brand.TextSecondary)
                 setPadding(dp(12), dp(12), dp(12), dp(12))
             }))
@@ -198,7 +198,7 @@ class DiagnosticsActivity : AppCompatActivity() {
             addSection("ULTIMO CRASH", "Estratto del crash recorder locale. Non viene inviato automaticamente.")
             body.addView(card(TextView(this).apply {
                 text = crash.take(4000)
-                textSize = 10f
+                textSize = 12f
                 setTextColor(Ge360Brand.TextSecondary)
                 setPadding(dp(12), dp(12), dp(12), dp(12))
             }))
@@ -250,7 +250,7 @@ class DiagnosticsActivity : AppCompatActivity() {
                     })
                     addView(TextView(this@DiagnosticsActivity).apply {
                         text = label
-                        textSize = 10f
+                        textSize = 12f
                         setTypeface(typeface, Typeface.BOLD)
                         setTextColor(Ge360Brand.TechnicalBlue)
                         gravity = Gravity.CENTER
@@ -291,7 +291,7 @@ class DiagnosticsActivity : AppCompatActivity() {
             })
             if (item.nextStep.isNotBlank()) addView(TextView(this@DiagnosticsActivity).apply {
                 text = "Da fare: ${item.nextStep}"
-                textSize = 11f
+                textSize = 12f
                 setTextColor(Ge360Brand.TechnicalBlue)
                 setPadding(0, dp(6), 0, 0)
             })
@@ -308,7 +308,7 @@ class DiagnosticsActivity : AppCompatActivity() {
         })
         body.addView(TextView(this).apply {
             text = subtitle
-            textSize = 11f
+            textSize = 12f
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(dp(3), 0, dp(3), dp(8))
         })
@@ -326,7 +326,7 @@ class DiagnosticsActivity : AppCompatActivity() {
             })
             addView(TextView(this@DiagnosticsActivity).apply {
                 text = value
-                textSize = 11f
+                textSize = 12f
                 setTextColor(Ge360Brand.TextSecondary)
                 setPadding(0, dp(3), 0, 0)
             })

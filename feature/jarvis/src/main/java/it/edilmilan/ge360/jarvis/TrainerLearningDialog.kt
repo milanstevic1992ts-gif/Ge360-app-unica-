@@ -510,7 +510,7 @@ class TrainerLearningDialog(
 
     private fun explainer(text: String) = TextView(activity).apply {
         this.text = text
-        textSize = 11f
+        textSize = 12f
         setPadding(0, dp(10), 0, dp(4))
     }
 

@@ -478,7 +478,7 @@ class MainSectionFragment : Fragment() {
     private fun sectionTitle(text: String) {
         content.addView(TextView(requireContext()).apply {
             this.text = text.uppercase()
-            textSize = 11f
+            textSize = 12f
             letterSpacing = 0.07f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Ge360Brand.Accent)
@@ -510,7 +510,7 @@ class MainSectionFragment : Fragment() {
                     })
                     if (subtitle.isNotBlank()) addView(TextView(requireContext()).apply {
                         text = subtitle
-                        textSize = 11.5f
+                        textSize = 12f
                         setTextColor(Ge360Brand.TextSecondary)
                         setPadding(0, dp(3), 0, 0)
                         maxLines = 2
@@ -538,7 +538,7 @@ class MainSectionFragment : Fragment() {
                 })
                 addView(TextView(requireContext()).apply {
                     text = subtitle
-                    textSize = 11f
+                    textSize = 12f
                     setTextColor(Ge360Brand.TextSecondary)
                     setPadding(0, dp(3), 0, 0)
                 })
