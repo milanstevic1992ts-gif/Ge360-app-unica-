@@ -129,6 +129,7 @@ class DocumentReconciliationActivity : AppCompatActivity() {
             val missing=refs-selected.map { DocumentReconciliation.number(it.documentNumber) }.toSet()
             if(missing.isNotEmpty()) line("Riferimenti non selezionati: "+missing.sorted().joinToString(", "))
         }
+        allocationSection(doc,all)
         body.addView(gePrimaryButton("Conferma collegamenti") {
             if(selected.isEmpty() || selected.size!=pending.size) { toast("Seleziona DDT validi oppure scollega tutti"); return@gePrimaryButton }
             MaterialAlertDialogBuilder(this).setTitle("Confermi la riconciliazione?")
@@ -145,6 +146,28 @@ class DocumentReconciliationActivity : AppCompatActivity() {
         })
         line("Una fattura può collegare fino a 20 DDT. Un DDT non può essere attribuito a più fatture da questo flusso. Il confronto non modifica magazzino o Spese.")
     }
+    private fun euro(cents: Long) = "€ %,.2f".format(java.util.Locale.ITALY, cents / 100.0)
+
+    /** Fattura di fine mese: anteprima della ripartizione sui cantieri tramite i DDT richiamati. */
+    private fun allocationSection(doc: ScannerDocument, all: List<ScannerDocument>) {
+        val result = runCatching { MonthlyInvoiceAllocation.allocate(doc, all) }.getOrElse {
+            line("Ripartizione non disponibile: archivio collegamenti non leggibile"); return
+        }
+        body.addView(geSignatureText("Ripartizione sui cantieri",GeType.H3,true))
+        if (result.shares.isEmpty()) line("Nessuna ripartizione possibile per ora.")
+        result.shares.forEach { share ->
+            line(share.jobsiteTitle.ifBlank { "Senza cantiere" } + " · " + euro(share.taxableCents) +
+                " imponibile · DDT " + share.ddtNumbers.joinToString(", "))
+        }
+        if (result.estimated) line("Stima per numero di DDT: i prodotti non coincidono riga per riga.")
+        if (result.missingDdtNumbers.isNotEmpty())
+            line("Richiamati in fattura ma non caricati: " + result.missingDdtNumbers.joinToString(", "))
+        if (result.unbilled.isNotEmpty())
+            line("DDT del periodo non fatturati: " + result.unbilled.joinToString(", ") { it.documentNumber + " del " + it.documentDate })
+        result.warnings.forEach(::line)
+        line("Anteprima di calcolo: nessuna spesa viene registrata finché non confermi.")
+    }
+
     private fun clearButton(doc: ScannerDocument) {
         body.addView(geSecondaryButton("Scollega tutti i DDT") {
             MaterialAlertDialogBuilder(this).setTitle("Rimuovere tutti i collegamenti?")
