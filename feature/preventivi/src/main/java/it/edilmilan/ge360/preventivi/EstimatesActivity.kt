@@ -138,7 +138,8 @@ class EstimatesActivity : AppCompatActivity() {
                 store.getByGe360Id(existingId)?.let { current ->
                     if (requestedJobId.isNotBlank() && current.jobsiteId != requestedJobId) {
                         toast("Preventivo non collegato a questo cantiere")
-                    } else if (store.isProtected(current)) actions(current) else editItems(current)
+                    } else if (intent.getBooleanExtra(EXTRA_OPEN_PDF, false)) openSavedPdf(current.id)
+                    else if (store.isProtected(current)) actions(current) else editItems(current)
                 }
             } else if (intent.getBooleanExtra(EXTRA_LUMP_DRAFT, false)) {
                 val draft = EstimateRecord(ge360Id = UUID.randomUUID().toString())
@@ -153,7 +154,9 @@ class EstimatesActivity : AppCompatActivity() {
                     editHeader(draft)
                 }
             } else if (intent.getBooleanExtra(EXTRA_CREATE_NEW, false)) {
+                // I nuovi preventivi passano dal flusso semplice; l'archivio non resta sotto.
                 newEstimateFromContext()
+                finish()
             }
         }
     }
@@ -843,19 +846,9 @@ class EstimatesActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    /** Nuovo preventivo: cliente, lavori e riepilogo nel flusso semplice, anche da un cantiere. */
     private fun newEstimateFromContext() {
-        if (requestedJobId.isBlank()) { editHeader(EstimateRecord()); return }
-        val job = jobsites.getByGe360Id(requestedJobId) ?: run {
-            toast("Cantiere non disponibile"); return
-        }
-        // Match client via UUID, not a possibly reused local ID.
-        val client = clients.search().firstOrNull {
-            job.clientGe360Id.isNotBlank() && it.ge360Id == job.clientGe360Id
-        }
-        editHeader(EstimateRecord(clientId = client?.id ?: 0L,
-            clientGe360Id = client?.ge360Id.orEmpty(), clientName = job.clientName,
-            jobsiteId = job.ge360Id, jobsiteCode = job.code, jobsiteTitle = job.displayTitle(),
-            workType = job.workType))
+        startActivity(SimpleEstimateActivity.newIntent(this, jobsiteId = requestedJobId))
     }
 
     private fun editHeader(source: EstimateRecord) {
@@ -3212,6 +3205,8 @@ class EstimatesActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_ESTIMATE_ID = "ge360_estimate_id"
+        /** Con [EXTRA_ESTIMATE_ID]: apre subito l'anteprima PDF del preventivo salvato. */
+        const val EXTRA_OPEN_PDF = "ge360_open_pdf"
         private const val EXTRA_LUMP_CENTS = "ge360_lump_cents"
         fun lumpDraftIntent(context: android.content.Context, command: JarvisOperationalCommand.Estimate) =
             Intent(context, EstimatesActivity::class.java).putExtra(EXTRA_LUMP_DRAFT, true)

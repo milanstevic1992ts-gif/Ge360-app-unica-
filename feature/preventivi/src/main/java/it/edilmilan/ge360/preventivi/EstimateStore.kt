@@ -308,6 +308,28 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             }
     }
 
+    /** Le voci legate a rilievi o ad accordi metrici si modificano solo nell'editor completo. */
+    internal fun hasMeasuredLinks(record: EstimateRecord): Boolean = record.id > 0 &&
+        (metricSourcesForEstimateId(record.id).isNotEmpty() || metricVariantEconomics(record.ge360Id).isNotEmpty())
+
+    /** Righe leggere per la dashboard Preventivi: nessuna voce caricata, solo quante hanno il prezzo da definire. */
+    fun dashboardRows(): List<EstimateDashboardRow> {
+        val out = mutableListOf<EstimateDashboardRow>()
+        readableDatabase.rawQuery("""
+            SELECT e.ge360_id, e.number, e.client_name, e.title, e.work_type, e.status, e.final_total, e.updated_at,
+              (SELECT COUNT(*) FROM estimate_items i WHERE i.estimate_id=e.id AND i.included=1
+                 AND i.optional=0 AND NOT (i.unit_price > 0) AND i.price_mode<>'body'
+                 AND i.unit NOT IN ('corpo','forfait') AND instr(i.internal_note, ?) > 0) AS pending
+            FROM estimates e ORDER BY e.updated_at DESC, e.id DESC
+        """.trimIndent(), arrayOf(SimpleEstimatePricing.TO_DEFINE_MARKER)).use { c ->
+            while (c.moveToNext()) out += EstimateDashboardRow(
+                ge360Id = c.str("ge360_id"), number = c.str("number"), clientName = c.str("client_name"),
+                title = c.str("title"), workType = c.str("work_type"), status = c.str("status"),
+                finalTotal = c.dbl("final_total"), updatedAt = c.long("updated_at"), pendingPrices = c.int("pending"))
+        }
+        return out
+    }
+
     private fun metricSourcesForEstimateId(id: Long): List<MetricProvenanceV2> {
         val out = mutableListOf<MetricProvenanceV2>()
         readableDatabase.query("estimate_metric_sources",
@@ -1116,6 +1138,10 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         val now = maxOf(System.currentTimeMillis(), editorRevision + 1)
         if (record.ge360Id.isBlank()) record.ge360Id = UUID.randomUUID().toString()
         if (record.createdAt <= 0) record.createdAt = now
+        // Un prezzo "da definire" va messo prima di dichiarare il preventivo pronto o inviato.
+        if (!importing) require(SimpleEstimatePricing.mayUseStatus(record, record.status)) {
+            "Ci sono prezzi da definire: completali prima di segnare il preventivo come «${record.status}»"
+        }
         val db = writableDatabase
         db.beginTransaction()
         try {

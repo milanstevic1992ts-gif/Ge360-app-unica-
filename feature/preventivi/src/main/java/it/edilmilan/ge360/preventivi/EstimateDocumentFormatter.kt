@@ -43,7 +43,9 @@ internal object EstimateDocumentFormatter {
     }
 
     fun customerItem(item: EstimateItem): String {
-        val pricing = if (item.priceMode == "body" || item.unit in listOf("corpo", "forfait")) {
+        val pricing = if (SimpleEstimatePricing.isToDefine(item)) {
+            "${qty(item.quantity)} ${item.unit} — prezzo da definire"
+        } else if (item.priceMode == "body" || item.unit in listOf("corpo", "forfait")) {
             euro(item.unitPrice)
         } else {
             "${qty(item.quantity)} ${item.unit} × ${euro(item.unitPrice)} = ${euro(item.total)}"

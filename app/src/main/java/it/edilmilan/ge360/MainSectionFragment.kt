@@ -46,9 +46,11 @@ import it.edilmilan.ge360.messaggi.MessagesActivity
 import it.edilmilan.ge360.planimetrie.FloorPlanEditorActivity
 import it.edilmilan.ge360.planimetrie.FloorPlanStore
 import it.edilmilan.ge360.planimetrie.FloorPlansActivity
-import it.edilmilan.ge360.preventivi.EstimateStatuses
+import it.edilmilan.ge360.preventivi.EstimateDashboard
 import it.edilmilan.ge360.preventivi.EstimateStore
 import it.edilmilan.ge360.preventivi.EstimatesActivity
+import it.edilmilan.ge360.preventivi.SimpleEstimateActivity
+import it.edilmilan.ge360.preventivi.SimpleEstimatePricing
 import it.edilmilan.ge360.scanner.ScannerActivity
 import it.edilmilan.ge360.spese.ExpensesActivity
 import it.edilmilan.ge360.sync.DataHubSyncCoordinator
@@ -131,42 +133,97 @@ class MainSectionFragment : Fragment() {
     }
 
     private fun renderEstimates() {
-        title("Preventivi", "Bozze, inviati, accettati, revisioni ed extra in un'unica area commerciale.")
-        primaryButton("Apri tutti i preventivi") { open(EstimatesActivity::class.java) }
+        title("Preventivi", "Cosa c'è da fare oggi")
+        primaryButton("+ Nuovo preventivo") { startActivity(SimpleEstimateActivity.newIntent(requireContext())) }
 
-        val store = EstimateStore(requireContext().applicationContext)
-        val rows = try { store.list() } finally { store.close() }
-        val drafts = rows.count { it.status == EstimateStatuses.DRAFT || it.status == EstimateStatuses.REVIEW || it.status == EstimateStatuses.READY }
-        val sent = rows.count { it.status == EstimateStatuses.SENT }
-        val accepted = rows.count { it.status == EstimateStatuses.ACCEPTED || it.status == EstimateStatuses.IN_PROGRESS }
+        val rows = runCatching {
+            EstimateStore(requireContext().applicationContext).use { it.dashboardRows() }
+        }.getOrElse {
+            emptyState("Preventivi non disponibili", "Riapri la schermata; se il problema resta, controlla il Centro diagnostico.")
+            secondaryButton("Tutti i preventivi") { open(EstimatesActivity::class.java) }
+            return
+        }
+        val summary = EstimateDashboard.summarize(rows, System.currentTimeMillis())
 
-        metricRow(
-            Triple("DA PREPARARE", drafts.toString(), Ge360Brand.SurfaceWarm),
-            Triple("INVIATI", sent.toString(), BLUE_SOFT),
-            Triple("ACCETTATI", accepted.toString(), Ge360Brand.SuccessSoft)
+        tileRow(
+            estimateTile("Da finire", summary.toFinish.toString(),
+                if (summary.toFinishWithPrices > 0) "${summary.toFinishWithPrices} con prezzi da definire" else "bozze da completare",
+                Ge360Brand.Surface, Ge360Brand.TextSecondary),
+            estimateTile("In attesa", summary.waiting.toString(), "valgono ${SimpleEstimatePricing.money(summary.waitingValue)}",
+                Ge360Brand.Surface, Ge360Brand.TextSecondary)
+        )
+        tileRow(
+            estimateTile("Accettati", summary.accepted.toString(), SimpleEstimatePricing.money(summary.acceptedValue),
+                Ge360Brand.SuccessSoft, Ge360Brand.Success),
+            estimateTile("Da richiamare", summary.toCall.toString(),
+                "inviati da più di ${EstimateDashboard.CALL_AFTER_DAYS} giorni",
+                if (summary.toCall > 0) Ge360Brand.WarningSoft else Ge360Brand.Surface,
+                if (summary.toCall > 0) Ge360Brand.Warning else Ge360Brand.TextSecondary)
         )
 
-        val variants = rows.count {
-            it.documentType.contains("variante", true) || it.documentType.contains("extra", true)
-        }
-        infoStrip("Varianti / Extra", "$variants documenti collegati o commerciali") { open(EstimatesActivity::class.java) }
-
-        sectionTitle("Recenti")
-        if (rows.isEmpty()) {
-            emptyState("Nessun preventivo", "Crea il primo preventivo dal modulo Preventivi o direttamente da un rilievo.")
+        sectionTitle("Da seguire")
+        if (summary.followUps.isEmpty()) {
+            if (rows.isEmpty()) emptyState("Nessun preventivo", "Tocca «Nuovo preventivo» per prepararne uno.")
+            else emptyState("Niente da seguire", "Bozze e preventivi in attesa di risposta compariranno qui.")
         } else {
-            rows.take(6).forEach { estimate ->
-                listCard(
-                    title = estimate.title.ifBlank { estimate.number.ifBlank { "Preventivo" } },
-                    subtitle = listOf(estimate.number, estimate.clientName, estimate.workType).filter { it.isNotBlank() }.joinToString(" · "),
-                    badge = estimate.status
-                ) {
-                    startActivity(Intent(requireContext(), EstimatesActivity::class.java)
-                        .putExtra(EstimatesActivity.EXTRA_ESTIMATE_ID, estimate.ge360Id))
+            val now = System.currentTimeMillis()
+            summary.followUps.forEach { follow ->
+                val row = follow.row
+                val detail = buildList {
+                    add(row.displayWork())
+                    add(SimpleEstimatePricing.money(row.finalTotal))
+                    if (follow.badge == EstimateDashboard.Badge.CALL) add("da ${EstimateDashboard.daysSince(row.updatedAt, now)} giorni")
+                }.joinToString(" · ")
+                val (fill, ink) = when (follow.badge) {
+                    EstimateDashboard.Badge.CALL, EstimateDashboard.Badge.PRICES -> Ge360Brand.WarningSoft to Ge360Brand.Warning
+                    EstimateDashboard.Badge.READY -> Ge360Brand.SuccessSoft to Ge360Brand.Success
+                    EstimateDashboard.Badge.SENT -> BLUE_SOFT to Ge360Brand.TechnicalBlue
+                    EstimateDashboard.Badge.DRAFT -> Ge360Brand.SurfaceWarm to Ge360Brand.TextSecondary
+                }
+                listCard(row.displayClient(), detail, follow.badge.label, fill, ink) {
+                    startActivity(SimpleEstimateActivity.newIntent(requireContext(), estimateId = row.ge360Id))
                 }
             }
         }
+        secondaryButton("Tutti i preventivi") { open(EstimatesActivity::class.java) }
     }
+
+    private fun tileRow(left: View, right: View) {
+        val row = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) })
+        row.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(5) })
+        content.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { bottomMargin = dp(10) })
+    }
+
+    private fun estimateTile(label: String, value: String, detail: String, fill: Int, ink: Int): View =
+        MaterialCardView(requireContext()).apply {
+            applyGe360Card(fill = fill, stroke = if (fill == Ge360Brand.Surface) Ge360Brand.Border else fill, radiusDp = 16)
+            contentDescription = "$label: $value, $detail"
+            addView(LinearLayout(requireContext()).apply {
+                orientation = LinearLayout.VERTICAL
+                minimumHeight = dp(96)
+                setPadding(dp(14), dp(12), dp(12), dp(12))
+                addView(TextView(requireContext()).apply {
+                    text = label
+                    textSize = GeType.BODY_SM
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(ink)
+                })
+                addView(TextView(requireContext()).apply {
+                    text = value
+                    textSize = 28f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(Ge360Brand.ForestDark)
+                })
+                addView(TextView(requireContext()).apply {
+                    text = detail
+                    textSize = GeType.BODY_SM
+                    setTextColor(ink)
+                    maxLines = 2
+                })
+            })
+        }
 
     private fun renderFloorPlans() {
         title("Rilievi", "Misura prima, decidi dopo: un rilievo può restare indipendente oppure diventare preventivo e cantiere.")
@@ -429,7 +486,9 @@ class MainSectionFragment : Fragment() {
         })
     }
 
-    private fun listCard(title: String, subtitle: String, badge: String, action: () -> Unit) {
+    private fun listCard(title: String, subtitle: String, badge: String,
+                         badgeFill: Int = Ge360Brand.PrimarySoft, badgeInk: Int = Ge360Brand.Accent,
+                         action: () -> Unit) {
         content.addView(MaterialCardView(requireContext()).apply {
             applyGe360Card(fill = Ge360Brand.Surface, stroke = Ge360Brand.Border, radiusDp = 17)
             isClickable = true
@@ -457,7 +516,7 @@ class MainSectionFragment : Fragment() {
                         maxLines = 2
                     })
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(requireContext().ge360Badge(badge))
+                addView(requireContext().ge360Badge(badge, badgeFill, badgeInk))
             })
         })
     }
