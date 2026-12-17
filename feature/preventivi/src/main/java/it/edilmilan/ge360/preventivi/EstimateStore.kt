@@ -195,8 +195,13 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         require(type in EstimateRelationTypes.ALL)
         val parent = getByGe360Id(source.ge360Id) ?: error("Preventivo originale non disponibile")
         require(parent.updatedAt == source.updatedAt) { "Preventivo cambiato: riaprilo" }
-        val child = if (type == EstimateRelationTypes.REVISION) duplicate(parent) else {
-            parent.copy(id=0, ge360Id="", legacyId="", number="", status=EstimateStatuses.DRAFT,
+        val child = when (type) {
+            // La revisione e la variante partono dalle lavorazioni dell'originale, copiate
+            // come bozza: qui si puo' aggiungere o togliere lavorazioni anche in corso d'opera.
+            EstimateRelationTypes.REVISION -> duplicate(parent)
+            EstimateRelationTypes.VARIANT -> duplicate(parent).copy(documentType = type, title = "$type · ${parent.title}")
+                .also { save(it) }
+            else -> parent.copy(id=0, ge360Id="", legacyId="", number="", status=EstimateStatuses.DRAFT,
                 documentType=type, title="$type · ${parent.title}", calculationVersion=2,
                 discountType="none", discountValue=0.0, surchargeType="none", surchargeValue=0.0,
                 rounding=0.0, subtotal=0.0, finalTotal=0.0, createdAt=System.currentTimeMillis(),
