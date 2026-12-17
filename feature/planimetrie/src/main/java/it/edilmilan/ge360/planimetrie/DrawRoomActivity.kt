@@ -41,7 +41,7 @@ class DrawRoomActivity : AppCompatActivity() {
             textSize = GeType.H3
             setTextColor(Ge360Brand.Text)
             gravity = Gravity.CENTER
-            text = "Trascina da un angolo all'altro della stanza"
+            text = "Trascina da un angolo all'altro. La griglia è larga 8 m, a quadri da 50 cm."
         }
         use = gePrimaryButton("Usa queste misure") {
             setResult(RESULT_OK, Intent()
@@ -66,11 +66,15 @@ class DrawRoomActivity : AppCompatActivity() {
         setContentView(root)
     }
 
+    private companion object {
+        const val VISIBLE_M = 8f
+    }
+
     private fun fmt(v: Double): String = String.format("%.2f", v).replace('.', ',')
 
-    /** Griglia da 0,5 m; 1 m = 80 dp. Il rettangolo si legge dai due angoli. */
+    /** Griglia da 0,5 m; la larghezza dello schermo vale [VISIBLE_M] metri. */
     private class DrawPad(context: android.content.Context, private val onChange: (Double, Double) -> Unit) : View(context) {
-        private val metre = context.resources.displayMetrics.density * 80f
+        private var metre = context.resources.displayMetrics.density * 40f
         private var ax = 0f; private var ay = 0f; private var bx = 0f; private var by = 0f
         private var drawing = false
         private val grid = Paint().apply { color = 0x22000000; strokeWidth = 1f }
@@ -90,6 +94,11 @@ class DrawRoomActivity : AppCompatActivity() {
             onChange(l, w)
             invalidate()
             return true
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w > 0) metre = w / VISIBLE_M
         }
 
         private fun q(m: Float): Double = Math.round(m / snap.toFloat() * 1.0) * snap

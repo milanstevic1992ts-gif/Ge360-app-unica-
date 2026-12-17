@@ -228,7 +228,7 @@ class FloorPlanEditorActivity : AppCompatActivity() {
         val room = existing?.copy() ?: FloorPlanRoom(
             floorPlanId = plan.ge360Id,
             sortOrder = store.rooms(plan.ge360Id).size
-        ).also { autoPosition(it) }
+        )
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -389,6 +389,7 @@ class FloorPlanEditorActivity : AppCompatActivity() {
                     room.drawWidth = room.length.takeIf { it > 0.0 } ?: room.footprintWidth()
                     room.drawHeight = room.width.takeIf { it > 0.0 } ?: room.footprintHeight()
                 }
+                if (existing == null) autoPosition(room)
                 store.saveRoom(room)
                 if (room.mode == FloorPlanRoomModes.WALLS && store.walls(room.ge360Id).isNotEmpty()) store.syncRoomFromWalls(room)
                 plan.updatedAt = System.currentTimeMillis()
@@ -482,7 +483,6 @@ class FloorPlanEditorActivity : AppCompatActivity() {
                 width = w,
                 height = h
             )
-            autoPosition(room)
             room.drawWidth = l
             room.drawHeight = w
             SmartSurveyMetrics.validate(room)
@@ -520,6 +520,7 @@ class FloorPlanEditorActivity : AppCompatActivity() {
                 Toast.makeText(this, it.message ?: "Controlla le misure", Toast.LENGTH_LONG).show()
                 return
             }
+            autoPosition(room)
             store.saveRoom(room)
             plan.updatedAt = System.currentTimeMillis()
             store.save(plan)
@@ -534,16 +535,12 @@ class FloorPlanEditorActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    /** Affianca il nuovo ambiente agli altri secondo le sue misure vere, senza sovrapporlo. */
     private fun autoPosition(room: FloorPlanRoom) {
-        val existing = store.rooms(plan.ge360Id)
-        if (existing.isEmpty()) {
-            room.drawX = 0.0
-            room.drawY = 0.0
-            return
-        }
-        val index = existing.size
-        room.drawX = (index % 2) * 5.0
-        room.drawY = (index / 2) * 4.0
+        val others = store.rooms(plan.ge360Id).filterNot { it.ge360Id == room.ge360Id }
+        val (x, y) = RoomAutoPlacement.place(others, room.footprintWidth(), room.footprintHeight())
+        room.drawX = x
+        room.drawY = y
     }
 
     private fun planMenu() {
