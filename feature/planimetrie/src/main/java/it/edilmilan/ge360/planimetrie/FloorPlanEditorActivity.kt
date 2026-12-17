@@ -117,7 +117,7 @@ class FloorPlanEditorActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams(dp(54), dp(48)))
         })
 
-        root.addView(gePrimaryButton("+ Aggiungi ambiente") { roomDialog(null) },
+        root.addView(gePrimaryButton("+ Aggiungi ambiente") { quickRoomDialog() },
             LinearLayout.LayoutParams(-1, dp(GeTouch.COMFORTABLE)).apply { topMargin = dp(GeSpace.MD) })
         totalView = geSignatureText("Superfici rilevate", GeType.H2, true).apply {
             setPadding(0, dp(GeSpace.MD), 0, dp(GeSpace.SM))
@@ -397,6 +397,122 @@ class FloorPlanEditorActivity : AppCompatActivity() {
                 refresh()
                 if (selectedMode == FloorPlanRoomModes.WALLS) openWallEditor(room)
             }
+        }
+        dialog.show()
+    }
+
+    /**
+     * Inserimento veloce da cantiere: nome, lunghezza, larghezza, altezza.
+     * L'altezza riprende dall'ultima stanza. «Salva e nuova» tiene aperto il modulo
+     * per la stanza successiva. Forme diverse si fanno con il modulo completo.
+     */
+    private fun quickRoomDialog(height: Double? = null) {
+        val count = store.rooms(plan.ge360Id).size
+        val quickTypes = listOf("Cucina", "Bagno", "Camera", "Corridoio")
+        var dialogRef: AlertDialog? = null
+        val startHeight = height ?: store.rooms(plan.ge360Id).lastOrNull()?.height ?: 0.0
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(4), dp(18), dp(4))
+        }
+        val name = EditText(this).apply {
+            hint = "Nome ambiente"
+            isSingleLine = true
+            setText("Stanza ${count + 1}")
+            setSelectAllOnFocus(true)
+        }
+        root.addView(name, lp(50))
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            quickTypes.forEach { label ->
+                addView(MaterialButton(this@FloorPlanEditorActivity).apply {
+                    text = label
+                    textSize = 12f
+                    setOnClickListener { name.setText(label) }
+                }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(4) })
+            }
+        }, lp(48))
+        fun field(hint: String, value: Double) = geInput(
+            hint = hint,
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL,
+            initial = if (value == 0.0) "" else value.toString().replace('.', ',')
+        ).apply { setSelectAllOnFocus(true) }
+        val length = field("Lunghezza m", 0.0)
+        val width = field("Larghezza m", 0.0)
+        val heightField = field("Altezza m", startHeight)
+        root.addView(length, lp(54))
+        root.addView(width, lp(54))
+        root.addView(heightField, lp(54))
+        val preview = TextView(this).apply {
+            textSize = 15f
+            setTextColor(Ge360Brand.Text)
+            setPadding(0, dp(10), 0, dp(6))
+        }
+        root.addView(preview)
+        root.addView(geSecondaryButton("Forma diversa (L, pareti, manuale)") { dialogRef?.dismiss(); roomDialog(null) }, lp(48))
+
+        fun draft(): FloorPlanRoom {
+            val l = SmartSurveyMetrics.number(length.text.toString()) ?: error("Inserisci la lunghezza")
+            val w = SmartSurveyMetrics.number(width.text.toString()) ?: error("Inserisci la larghezza")
+            val h = SmartSurveyMetrics.number(heightField.text.toString()) ?: error("Inserisci l'altezza")
+            val room = FloorPlanRoom(
+                floorPlanId = plan.ge360Id,
+                sortOrder = count,
+                name = name.text.toString().trim(),
+                roomType = name.text.toString().trim().takeIf { it in quickTypes } ?: "Stanza",
+                mode = FloorPlanRoomModes.RECTANGULAR,
+                length = l,
+                width = w,
+                height = h
+            )
+            autoPosition(room)
+            room.drawWidth = l
+            room.drawHeight = w
+            SmartSurveyMetrics.validate(room)
+            return room
+        }
+        fun redraw() {
+            preview.text = runCatching {
+                "Anteprima · " + SmartSurveyMetrics.room(draft(), emptyList())
+            }.getOrElse { it.message ?: "Inserisci le misure" }
+        }
+        listOf(name, length, width, heightField).forEach { field ->
+            field.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = redraw()
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
+        }
+        redraw()
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Nuovo ambiente")
+            .setView(ScrollView(this).apply { addView(root) })
+            .setPositiveButton("Salva", null)
+            .setNeutralButton("Salva e nuova", null)
+            .setNegativeButton("Chiudi", null)
+            .create()
+        dialogRef = dialog
+
+        fun save(thenNew: Boolean) {
+            if (name.text.toString().isBlank()) {
+                name.error = "Inserisci il nome"
+                return
+            }
+            val room = runCatching { draft() }.getOrElse {
+                Toast.makeText(this, it.message ?: "Controlla le misure", Toast.LENGTH_LONG).show()
+                return
+            }
+            store.saveRoom(room)
+            plan.updatedAt = System.currentTimeMillis()
+            store.save(plan)
+            dialog.dismiss()
+            refresh()
+            if (thenNew) quickRoomDialog(room.height)
+        }
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { save(false) }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { save(true) }
         }
         dialog.show()
     }
