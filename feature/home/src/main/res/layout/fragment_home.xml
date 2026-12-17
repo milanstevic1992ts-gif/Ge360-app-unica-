@@ -109,6 +109,20 @@
             android:textSize="14sp"
             android:textStyle="bold" />
 
+        <TextView
+            android:id="@+id/openTomorrow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@color/ge360_action_blue_soft"
+            android:gravity="center"
+            android:minHeight="48dp"
+            android:padding="12dp"
+            android:text="Domani · cosa porto e cosa compro  ›"
+            android:textColor="@color/ge360_action_blue_text"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
         <it.edilmilan.ge360.home.HomeJarvisChatView
             android:id="@+id/homeJarvisChat"
             android:layout_width="match_parent"

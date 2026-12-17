@@ -25,6 +25,7 @@ import it.edilmilan.ge360.agenda.AgendaEntry
 import it.edilmilan.ge360.agenda.AgendaStore
 import it.edilmilan.ge360.agenda.OperationalDayActivity
 import it.edilmilan.ge360.agenda.WeeklySitePlannerActivity
+import it.edilmilan.ge360.attrezzi.TomorrowActivity
 import it.edilmilan.ge360.attrezzi.ToolsHubActivity
 import it.edilmilan.ge360.backup.BackupActivity
 import it.edilmilan.ge360.cantieri.JobsiteRecord
@@ -128,6 +129,9 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         view.findViewById<TextView>(R.id.openJobsites).setOnClickListener { openModule("cantieri") }
         view.findViewById<TextView>(R.id.openExpenses).setOnClickListener { openModule("spese") }
         view.findViewById<TextView>(R.id.openOperationalDay).setOnClickListener { openModule("piano-giornata") }
+        view.findViewById<TextView>(R.id.openTomorrow).setOnClickListener {
+            startActivity(Intent(requireContext(), TomorrowActivity::class.java))
+        }
         // Ogni giorno servono le cose di oggi; conti e andamento restano a un tocco.
         val weekly = view.findViewById<View>(R.id.weeklySection)
         view.findViewById<TextView>(R.id.toggleWeekly).setOnClickListener { toggle ->

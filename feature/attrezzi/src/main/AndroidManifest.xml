@@ -4,6 +4,7 @@
         <activity android:name=".ToolsHubActivity" android:exported="false" />
         <activity android:name=".WorkPreparationActivity" android:exported="false" />
         <activity android:name=".VanModeActivity" android:exported="false" />
+        <activity android:name=".TomorrowActivity" android:exported="false" />
         <activity android:name=".ToolsActivity" android:exported="false" />
         <activity android:name=".MaterialCalculatorActivity" android:exported="false" />
         <activity android:name=".MaterialsActivity" android:exported="false" />
