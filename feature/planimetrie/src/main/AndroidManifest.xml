@@ -5,5 +5,6 @@
         <activity android:name="it.edilmilan.ge360.planimetrie.FloorPlanEditorActivity" android:exported="false" />
         <activity android:name="it.edilmilan.ge360.planimetrie.FloorPlansActivity" android:exported="false" />
         <activity android:name="it.edilmilan.ge360.planimetrie.SurveySurfacePickerActivity" android:exported="false" />
+        <activity android:name="it.edilmilan.ge360.planimetrie.DrawRoomActivity" android:exported="false" />
     </application>
 </manifest>

@@ -406,7 +406,17 @@ class FloorPlanEditorActivity : AppCompatActivity() {
      * L'altezza riprende dall'ultima stanza. «Salva e nuova» tiene aperto il modulo
      * per la stanza successiva. Forme diverse si fanno con il modulo completo.
      */
-    private fun quickRoomDialog(height: Double? = null) {
+    private var drawBack: (Double?, Double?) -> Unit = { _, _ -> }
+    private val drawLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == RESULT_OK && data != null) {
+            drawBack(data.getDoubleExtra("length", 0.0).takeIf { it > 0.0 }, data.getDoubleExtra("width", 0.0).takeIf { it > 0.0 })
+        } else drawBack(null, null)
+    }
+
+    private fun quickRoomDialog(height: Double? = null, presetName: String? = null, presetLength: Double? = null, presetWidth: Double? = null) {
         val count = store.rooms(plan.ge360Id).size
         val quickTypes = listOf("Cucina", "Bagno", "Camera", "Corridoio")
         var dialogRef: AlertDialog? = null
@@ -418,7 +428,7 @@ class FloorPlanEditorActivity : AppCompatActivity() {
         val name = EditText(this).apply {
             hint = "Nome ambiente"
             isSingleLine = true
-            setText("Stanza ${count + 1}")
+            setText(presetName ?: "Stanza ${count + 1}")
             setSelectAllOnFocus(true)
         }
         root.addView(name, lp(50))
@@ -437,8 +447,8 @@ class FloorPlanEditorActivity : AppCompatActivity() {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL,
             initial = if (value == 0.0) "" else value.toString().replace('.', ',')
         ).apply { setSelectAllOnFocus(true) }
-        val length = field("Lunghezza m", 0.0)
-        val width = field("Larghezza m", 0.0)
+        val length = field("Lunghezza m", presetLength ?: 0.0)
+        val width = field("Larghezza m", presetWidth ?: 0.0)
         val heightField = field("Altezza m", startHeight)
         root.addView(length, lp(54))
         root.addView(width, lp(54))
@@ -449,6 +459,13 @@ class FloorPlanEditorActivity : AppCompatActivity() {
             setPadding(0, dp(10), 0, dp(6))
         }
         root.addView(preview)
+        root.addView(gePrimaryButton("Disegna a mano") {
+            val keptName = name.text.toString()
+            val keptHeight = SmartSurveyMetrics.number(heightField.text.toString())
+            drawBack = { l, w -> quickRoomDialog(keptHeight, keptName, l, w) }
+            dialogRef?.dismiss()
+            drawLauncher.launch(Intent(this, DrawRoomActivity::class.java))
+        }, lp(48))
         root.addView(geSecondaryButton("Forma diversa (L, pareti, manuale)") { dialogRef?.dismiss(); roomDialog(null) }, lp(48))
 
         fun draft(): FloorPlanRoom {
