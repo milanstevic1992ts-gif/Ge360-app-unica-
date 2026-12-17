@@ -41,6 +41,7 @@ import it.edilmilan.ge360.preventivi.EstimateRoom
 import it.edilmilan.ge360.preventivi.EstimateRoomStore
 import it.edilmilan.ge360.preventivi.EstimateStatuses
 import it.edilmilan.ge360.preventivi.EstimateStore
+import it.edilmilan.ge360.preventivi.SurveyEstimateLinks
 import it.edilmilan.ge360.preventivi.EstimatesActivity
 import it.edilmilan.ge360.preventivi.ManualRoomMeasures
 import it.edilmilan.ge360.preventivi.PreventiviCustomizationStore
@@ -147,13 +148,23 @@ class FloorPlanEditorActivity : AppCompatActivity() {
         return ScrollView(this).apply { addView(root) }
     }
 
+    /** Preventivi collegati a questo rilievo: quelli con voci nate dalle sue superfici. */
+    private fun linkedEstimateIds(): List<String> {
+        val estimates = EstimateStore(applicationContext)
+        return try {
+            estimates.list().filter { plan.ge360Id in SurveyEstimateLinks.planIdsOf(it) }.map { it.ge360Id }
+        } finally {
+            estimates.close()
+        }
+    }
+
     private fun refresh() {
         plan = store.get(plan.ge360Id) ?: plan
         val rooms = store.rooms(plan.ge360Id)
         titleView.text = plan.title
         val links = buildList {
             if (plan.jobsiteId.isNotBlank()) add("cantiere")
-            if (plan.estimateId.isNotBlank()) add("preventivo")
+            if (plan.estimateId.isNotBlank() || linkedEstimateIds().isNotEmpty()) add("preventivo")
         }
         statusView.text = if (links.isEmpty()) "Rilievo indipendente · non collegato" else "Collegato a ${links.joinToString(" + ")}"
         statusView.setTextColor(if (links.isEmpty()) Ge360Brand.Accent else Ge360Brand.Success)
@@ -615,7 +626,8 @@ class FloorPlanEditorActivity : AppCompatActivity() {
             options += "Apri cantieri"
             options += "Scollega dal cantiere"
         }
-        options += if (plan.estimateId.isBlank()) "Crea preventivo dagli ambienti" else "Apri preventivi"
+        val linkedIds = linkedEstimateIds().ifEmpty { listOf(plan.estimateId).filter { it.isNotBlank() } }
+        options += if (linkedIds.isEmpty()) "Crea preventivo dagli ambienti" else "Apri preventivi"
 
         AlertDialog.Builder(this)
             .setTitle("Cantiere / Preventivo")
@@ -630,7 +642,7 @@ class FloorPlanEditorActivity : AppCompatActivity() {
                     }
                     "Crea preventivo dagli ambienti" -> createEstimate()
                     "Apri preventivi" -> startActivity(Intent(this, EstimatesActivity::class.java)
-                        .putExtra(EstimatesActivity.EXTRA_ESTIMATE_ID, plan.estimateId))
+                        .putExtra(EstimatesActivity.EXTRA_ESTIMATE_ID, linkedIds.firstOrNull().orEmpty()))
                     "Apri cantieri" -> startActivity(Intent(this, JobsitesActivity::class.java))
                 }
             }

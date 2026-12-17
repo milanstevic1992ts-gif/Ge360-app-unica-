@@ -204,3 +204,23 @@ object SurveyLineBuilder {
         }
     }
 }
+
+/**
+ * Il collegamento fra preventivo e rilievo nasce dalle voci: ogni voce dal rilievo
+ * porta il piano da cui arriva. Niente campi extra, niente obbligo: un preventivo
+ * senza voci dal rilievo non e' collegato a nulla, e un rilievo senza preventivo resta valido.
+ */
+object SurveyEstimateLinks {
+    fun planIdsOfItem(item: EstimateItem): Set<String> = runCatching {
+        val note = item.internalNote
+        if (!note.startsWith(SurveyEstimateContract.SOURCE_MARKER)) return@runCatching emptySet<String>()
+        val array = JSONObject(note.removePrefix(SurveyEstimateContract.SOURCE_MARKER)).getJSONArray("surfaces")
+        (0 until array.length())
+            .map { array.getJSONObject(it).optString("plan") }
+            .filter { it.isNotBlank() }
+            .toSet()
+    }.getOrDefault(emptySet())
+
+    fun planIdsOf(estimate: EstimateRecord): Set<String> =
+        estimate.items.flatMap { planIdsOfItem(it) }.toSet()
+}
