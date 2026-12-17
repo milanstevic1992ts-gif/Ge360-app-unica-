@@ -4,7 +4,6 @@ import androidx.appcompat.app.AlertDialog
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
 import android.graphics.Typeface
 import android.text.Editable
 import android.text.InputType
@@ -18,6 +17,7 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -304,7 +304,12 @@ object RoomWorkCatalog {
     }
 }
 
-class EstimateRoomStore(context: Context) : SQLiteOpenHelper(context, "ge360_preventivi_rooms.db", null, 1) {
+/**
+ * Stanze dei preventivi. Come gli altri database GE360 usa l'helper conservativo:
+ * se il file si corrompe viene conservato per il recupero da backup, invece di
+ * essere cancellato in silenzio dal gestore predefinito di Android.
+ */
+class EstimateRoomStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE rooms(
             ge360_id TEXT PRIMARY KEY,
@@ -322,8 +327,6 @@ class EstimateRoomStore(context: Context) : SQLiteOpenHelper(context, "ge360_pre
         )""")
         db.execSQL("CREATE INDEX idx_room_estimate ON rooms(estimate_ge360_id, sort_order, updated_at)")
     }
-
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
     fun list(estimateGe360Id: String): MutableList<EstimateRoom> {
         if (estimateGe360Id.isBlank()) return mutableListOf()
@@ -472,6 +475,8 @@ class EstimateRoomStore(context: Context) : SQLiteOpenHelper(context, "ge360_pre
 
     companion object {
         const val BACKUP_SCHEMA = "ge360.preventivi.rooms.v1"
+        private const val DB_NAME = "ge360_preventivi_rooms.db"
+        private const val DB_VERSION = 1
     }
 }
 

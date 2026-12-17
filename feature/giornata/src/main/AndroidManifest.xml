@@ -20,10 +20,13 @@
             android:name=".ExternalCollaboratorsActivity"
             android:exported="false" />
 
+        <!-- Non esportato: BOOT_COMPLETED e gli altri eventi di sistema arrivano
+             comunque, come per AgendaReminderReceiver; le altre app invece non
+             possono piu' far partire il promemoria pagamenti. -->
         <receiver
             android:name=".WeeklyPaymentReminderReceiver"
             android:enabled="true"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
