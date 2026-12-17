@@ -247,6 +247,7 @@ class MainSectionFragment : Fragment() {
         toolGrid(
             Tool("Marketing", "Lead, KPI e SEO", MarketingActivity::class.java),
             Tool("Jarvis / IA", "Assistente GE360", JarvisActivity::class.java),
+            Tool("Centro agenti", "Risultati e proposte da valutare", AgentInboxActivity::class.java),
             Tool("Backup", "Backup e ripristino", BackupActivity::class.java),
             Tool("Centro diagnostico", "Integrità dati, documenti e backup", DiagnosticsActivity::class.java)
         )
