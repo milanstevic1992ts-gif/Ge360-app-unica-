@@ -16,6 +16,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -57,6 +58,13 @@ import kotlin.math.round
  * per intero (rilievi, ambienti, configuratori, opzioni) restano all'editor completo.
  */
 class SimpleEstimateActivity : BaseGeActivity() {
+    /** Il rilievo restituisce le superfici scelte: diventano voci normali del preventivo. */
+    private val surveyLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) {
+            addSurveyLines(result.data?.getStringExtra(SurveyEstimateContract.EXTRA_LINES).orEmpty())
+        }
+    }
+
     private data class Choice(val index: Int, val label: String) {
         override fun toString(): String = label
     }
@@ -430,6 +438,12 @@ class SimpleEstimateActivity : BaseGeActivity() {
     private fun renderWorks() {
         header(record.title.ifBlank { "Nuovo preventivo" }, subtitleText())
         stepsBar(STEP_WORKS)
+        body.addView(choiceCard(
+            title = "Prendi le misure dal rilievo",
+            detail = "Scegli pavimenti, soffitti e muri dalla pianta: le m² le calcola il rilievo",
+            filled = false,
+            onClick = ::openSurvey
+        ), lp(top = GeSpace.SM))
         body.addView(geSearchInput("Cerca un lavoro, es. piastrelle").apply {
             setText(query)
             doAfterTextChanged {
@@ -448,6 +462,23 @@ class SimpleEstimateActivity : BaseGeActivity() {
         body.addView(box, lp(top = GeSpace.XS))
         refreshList()
         renderWorksFooter()
+    }
+
+    private fun openSurvey() {
+        hideKeyboard()
+        val intent = Intent().setClassName(this, SurveyEstimateContract.PICKER_CLASS)
+        runCatching { surveyLauncher.launch(intent) }
+            .onFailure { toast("Il rilievo non è disponibile in questa versione dell'app") }
+    }
+
+    private fun addSurveyLines(json: String) {
+        val lines = SurveyEstimateLine.listFromJson(json).filter { it.valid() }
+        if (lines.isEmpty()) return
+        lines.forEach { record.items.add(it.toEstimateItem()) }
+        recalc()
+        toast(if (lines.size == 1) "Aggiunta 1 voce dal rilievo" else "Aggiunte ${lines.size} voci dal rilievo")
+        step = STEP_WORKS
+        render()
     }
 
     private fun refreshList() {
