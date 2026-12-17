@@ -165,7 +165,25 @@ class DocumentReconciliationActivity : AppCompatActivity() {
         if (result.unbilled.isNotEmpty())
             line("DDT del periodo non fatturati: " + result.unbilled.joinToString(", ") { it.documentNumber + " del " + it.documentDate })
         result.warnings.forEach(::line)
-        line("Anteprima di calcolo: nessuna spesa viene registrata finché non confermi.")
+        val saved = runCatching { InvoiceAllocationStore(this).use { it.forInvoice(doc.ge360Id) } }.getOrDefault(emptyList())
+        val stale = saved.isNotEmpty() && saved.first().invoiceFingerprint != DocumentReconciliation.fingerprint(doc)
+        when {
+            saved.isEmpty() -> line("Non ancora confermata.")
+            stale -> line("Confermata, ma la fattura è cambiata dopo: riconferma la ripartizione.")
+            else -> line("Confermata il " + java.text.DateFormat.getDateInstance().format(java.util.Date(saved.first().confirmedAt)) +
+                " · IVA a credito per cantiere: " + saved.joinToString(" · ") { it.jobsiteTitle.ifBlank { "Senza cantiere" } + " " + euro(it.vatCents) })
+        }
+        if (result.shares.isNotEmpty()) body.addView(gePrimaryButton(if (saved.isEmpty()) "Conferma ripartizione sui cantieri" else "Riconferma ripartizione") {
+            MaterialAlertDialogBuilder(this).setTitle("Confermi la ripartizione?")
+                .setMessage(result.shares.joinToString("\n") { (it.jobsiteTitle.ifBlank { "Senza cantiere" }) + ": " + euro(it.taxableCents) } +
+                    "\n\nIl costo va sui cantieri per margine e statistiche. Non crea uscite di cassa: i pagamenti della fattura restano a parte.")
+                .setNegativeButton("Annulla", null)
+                .setPositiveButton("Conferma") { _, _ ->
+                    runCatching { InvoiceAllocationStore(this).use { it.confirm(doc, result) } }
+                        .onSuccess { toast("Ripartizione salvata su ${it.size} cantieri"); render() }
+                        .onFailure { toast(it.message ?: "Ripartizione non salvata") }
+                }.show()
+        })
     }
 
     private fun clearButton(doc: ScannerDocument) {
