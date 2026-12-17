@@ -27,6 +27,7 @@ internal object EstimateDocumentFormatter {
         val notesText = if (r.finalNotes.isBlank()) "" else "\n\nNOTE FINALI\n${r.finalNotes}"
         return "EDIL MILAN STEVIC — Preventivo ${r.number}\n" +
             "Cliente: ${r.clientName.ifBlank { "—" }}\n" +
+            EstimateParty.workPlace(r).let { if (it.isBlank()) "" else "Luogo dei lavori: $it\n" } +
             "Cantiere: ${listOf(r.jobsiteCode, r.jobsiteTitle).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "—" }}\n" +
             "Titolo: ${r.title.ifBlank { r.workType }}\n" +
             "Stato: ${r.status} · Validità: ${r.validityDays} giorni\n" +

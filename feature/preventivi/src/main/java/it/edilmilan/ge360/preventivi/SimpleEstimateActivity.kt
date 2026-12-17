@@ -73,6 +73,8 @@ class SimpleEstimateActivity : BaseGeActivity() {
     private var savedSnapshot = ""
     private var step = STEP_CLIENT
     private var startStep = STEP_CLIENT
+    // Aperto dal riepilogo con "Modifica": "Fatto" e Indietro tornano lì.
+    private var clientFromSummary = false
     private var group = ALL_GROUPS
     private var query = ""
 
@@ -118,6 +120,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
         outState.putString(STATE_SAVED, savedSnapshot)
         outState.putInt(STATE_STEP, step)
         outState.putInt(STATE_START_STEP, startStep)
+        outState.putBoolean(STATE_CLIENT_FROM_SUMMARY, clientFromSummary)
         outState.putString(STATE_GROUP, group)
         outState.putString(STATE_QUERY, query)
         editing?.let {
@@ -138,6 +141,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
         savedSnapshot = state.getString(STATE_SAVED).orEmpty()
         step = state.getInt(STATE_STEP, STEP_CLIENT).coerceIn(STEP_CLIENT, STEP_ITEM)
         startStep = state.getInt(STATE_START_STEP, STEP_CLIENT).coerceIn(STEP_CLIENT, STEP_SUMMARY)
+        clientFromSummary = state.getBoolean(STATE_CLIENT_FROM_SUMMARY)
         group = state.getString(STATE_GROUP) ?: ALL_GROUPS
         query = state.getString(STATE_QUERY).orEmpty()
         state.getString(STATE_EDITING)?.let { json ->
@@ -170,6 +174,11 @@ class SimpleEstimateActivity : BaseGeActivity() {
                 return false
             }
             record = existing
+            val linked = existing.clientGe360Id.takeIf { it.isNotBlank() }
+                ?.let { runCatching { clients.getByGe360Id(it) }.getOrNull() }
+            val (first, last) = EstimateParty.initialNames(existing, linked)
+            record.clientFirstName = first
+            record.clientLastName = last
             step = STEP_SUMMARY
         } else {
             record = EstimateRecord()
@@ -250,6 +259,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
                 record.id == 0L -> { step = STEP_CLIENT; render() }
                 else -> leave()
             }
+            STEP_CLIENT -> if (clientFromSummary) { clientFromSummary = false; step = STEP_SUMMARY; render() } else leave()
             else -> leave()
         }
     }
@@ -270,12 +280,42 @@ class SimpleEstimateActivity : BaseGeActivity() {
     // ---------------------------------------------------------------------
 
     private fun renderClient() {
-        header(if (record.id > 0) "Preventivo ${record.number}" else "Nuovo preventivo", "Per chi è il preventivo")
+        header(if (record.id > 0) "Preventivo ${record.number}" else "Nuovo preventivo", "Per chi è e dove si lavora")
         stepsBar(STEP_CLIENT)
-        body.addView(sectionTitle("Cliente"), lp(top = GeSpace.LG))
-        body.addView(choiceCard(record.clientName.ifBlank { "Scegli il cliente" },
-            if (record.clientName.isBlank()) "Dalla rubrica, oppure scrivi solo il nome" else "Tocca per cambiare",
-            record.clientName.isNotBlank()) { pickClient() }, lp(top = GeSpace.SM))
+        body.addView(label("Tutti i campi sono facoltativi: scrivi quello che sai.", GeType.BODY_SM,
+            color = Ge360Brand.TextSecondary), lp(top = GeSpace.SM))
+
+        val linked = record.clientId > 0 || record.clientGe360Id.isNotBlank()
+        body.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(sectionTitle("Cliente"), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(linkText(if (linked) "Cambia dalla rubrica" else "Dalla rubrica") { pickClient() })
+        }, lp(top = GeSpace.MD))
+        val nameType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PERSON_NAME or
+            InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        body.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(field("Nome", "Es. Mario", record.clientFirstName, nameType) {
+                record.clientFirstName = it
+                EstimateParty.syncClientName(record, clearWhenEmpty = true)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(field("Cognome", "Es. Rossi", record.clientLastName, nameType) {
+                record.clientLastName = it
+                EstimateParty.syncClientName(record, clearWhenEmpty = true)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(GeSpace.SM) })
+        }, lp(top = GeSpace.XS))
+
+        body.addView(sectionTitle("Luogo dei lavori"), lp(top = GeSpace.LG))
+        body.addView(field("Via e numero civico", "Es. Via Roma 12", record.workAddress, InputType.TYPE_CLASS_TEXT or
+            InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS or InputType.TYPE_TEXT_FLAG_CAP_WORDS) {
+            record.workAddress = it
+        }, lp(top = GeSpace.SM))
+        body.addView(field("Piano / interno", "Es. 3° piano, int. 5", record.workFloor,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) {
+            record.workFloor = it
+        }, lp(top = GeSpace.SM))
+
         body.addView(sectionTitle("Cantiere (facoltativo)"), lp(top = GeSpace.LG))
         val job = listOf(record.jobsiteCode, record.jobsiteTitle).filter { it.isNotBlank() }.joinToString(" · ")
         body.addView(choiceCard(job.ifBlank { "Nessun cantiere" }, "Tocca per collegare un cantiere",
@@ -285,36 +325,39 @@ class SimpleEstimateActivity : BaseGeActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             doAfterTextChanged { record.title = it?.toString()?.trim().orEmpty() }
         }, lp(top = GeSpace.SM))
-        val error = label("", GeType.BODY_SM, bold = true, color = Ge360Brand.Danger).apply { visibility = View.GONE }
-        body.addView(error, lp(top = GeSpace.SM))
-        footer.addView(primary("Avanti: scegli i lavori") {
-            if (record.clientName.isBlank()) {
-                error.text = "Scegli il cliente o scrivi il suo nome"
-                error.visibility = View.VISIBLE
-            } else {
-                hideKeyboard()
-                step = STEP_WORKS
-                render()
-            }
+        footer.addView(primary(if (clientFromSummary) "Fatto: torna al riepilogo" else "Avanti: scegli i lavori") {
+            hideKeyboard()
+            step = if (clientFromSummary) STEP_SUMMARY else STEP_WORKS
+            clientFromSummary = false
+            render()
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
     }
 
+    /** Campo di testo con la sua etichetta sopra: il suggerimento non sparisce scrivendo. */
+    private fun field(title: String, hint: String, initial: String, type: Int, onChange: (String) -> Unit): View =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(fieldLabel(title))
+            addView(geInput(hint = hint, inputType = type, initial = initial).apply {
+                doAfterTextChanged { onChange(it?.toString()?.trim().orEmpty()) }
+            }, lp(top = GeSpace.XS))
+        }
+
     private fun pickClient() {
         val rows = runCatching { clients.search() }.getOrElse { emptyList() }
-        val options = listOf(Choice(-1, "✎ Scrivi solo il nome")) + rows.mapIndexed { i, c -> Choice(i, c.fullName()) }
-        pickFromList("Scegli il cliente", options) { choice ->
+        if (rows.isEmpty()) { toast("La rubrica è vuota: scrivi nome e cognome"); return }
+        val linked = record.clientId > 0 || record.clientGe360Id.isNotBlank()
+        val options = (if (linked) listOf(Choice(-1, "Scollega dalla rubrica")) else emptyList()) +
+            rows.mapIndexed { i, c -> Choice(i, c.fullName()) }
+        pickFromList("Scegli dalla rubrica", options) { choice ->
             if (choice.index < 0) {
-                askText("Nome del cliente", record.clientName) { name ->
-                    record.clientName = name
-                    record.clientId = 0
-                    record.clientGe360Id = ""
-                    clearJobsiteOfOtherClient()
-                    render(scrollTop = false)
-                }
+                record.clientId = 0
+                record.clientGe360Id = ""
+                clearJobsiteOfOtherClient()
             } else {
-                applyClient(rows[choice.index])
-                render(scrollTop = false)
+                applyClient(rows[choice.index], overwriteNames = true)
             }
+            render(scrollTop = false)
         }
     }
 
@@ -335,10 +378,16 @@ class SimpleEstimateActivity : BaseGeActivity() {
         (record.clientGe360Id.isNotBlank() && job.clientGe360Id == record.clientGe360Id) ||
             (record.clientId > 0 && job.clientId == record.clientId)
 
-    private fun applyClient(client: ClientRecord) {
+    private fun applyClient(client: ClientRecord, overwriteNames: Boolean) {
         record.clientId = client.id
         record.clientGe360Id = client.ge360Id
         record.clientName = client.fullName()
+        if (overwriteNames || EstimateParty.fullName(record.clientFirstName, record.clientLastName).isEmpty()) {
+            record.clientFirstName = client.firstName.trim()
+            record.clientLastName = client.lastName.trim()
+        }
+        if (record.workAddress.isBlank()) record.workAddress = client.address.trim()
+        EstimateParty.syncClientName(record, clearWhenEmpty = false)
         clearJobsiteOfOtherClient()
     }
 
@@ -358,16 +407,19 @@ class SimpleEstimateActivity : BaseGeActivity() {
         record.jobsiteId = job.ge360Id
         record.jobsiteCode = job.code
         record.jobsiteTitle = job.displayTitle()
+        // L'indirizzo del cantiere è il luogo dei lavori: vince su quello del cliente.
+        if (job.address.isNotBlank()) record.workAddress = job.address.trim()
         if (record.workType.isBlank()) record.workType = job.workType
         if (record.title.isBlank()) record.title = job.workType.ifBlank { job.displayTitle() }
         val client = job.clientGe360Id.takeIf { it.isNotBlank() }
             ?.let { id -> runCatching { clients.getByGe360Id(id) }.getOrNull() }
         if (client != null) {
-            record.clientId = client.id
-            record.clientGe360Id = client.ge360Id
-            record.clientName = client.fullName()
-        } else if (record.clientName.isBlank()) {
-            record.clientName = job.clientName
+            applyClient(client, overwriteNames = false)
+        } else if (record.clientName.isBlank() && job.clientName.isNotBlank()) {
+            record.clientName = job.clientName.trim()
+            if (EstimateParty.fullName(record.clientFirstName, record.clientLastName).isEmpty()) {
+                record.clientFirstName = record.clientName
+            }
         }
     }
 
@@ -764,6 +816,21 @@ class SimpleEstimateActivity : BaseGeActivity() {
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                addView(label("Cliente e luogo", GeType.H3, bold = true, color = Ge360Brand.ForestDark),
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(linkText("Modifica") { clientFromSummary = true; step = STEP_CLIENT; render() })
+            })
+            addView(label(record.clientName.ifBlank { "Cliente non indicato" }, GeType.BODY, bold = record.clientName.isNotBlank(),
+                color = if (record.clientName.isBlank()) Ge360Brand.TextSecondary else Ge360Brand.Text), lp(top = GeSpace.XS))
+            val place = EstimateParty.workPlace(record)
+            addView(label(place.ifBlank { "Via e piano non indicati" }, GeType.BODY_SM,
+                color = Ge360Brand.TextSecondary), lp(top = GeSpace.XS))
+        }, lp(top = GeSpace.MD))
+
+        body.addView(card {
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
                 addView(label("Lavori (${record.items.size})", GeType.H3, bold = true, color = Ge360Brand.ForestDark),
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 addView(linkText("Modifica") { step = STEP_WORKS; render() })
@@ -958,7 +1025,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
 
     private fun save(): Boolean {
         recalc()
-        if (record.clientName.isBlank()) { toast("Manca il cliente"); return false }
+        EstimateParty.syncClientName(record, clearWhenEmpty = true)
         return runCatching { store.save(record) }
             .onSuccess { id ->
                 store.get(id)?.let { record = it }
@@ -1211,24 +1278,6 @@ class SimpleEstimateActivity : BaseGeActivity() {
             .show()
     }
 
-    private fun askText(title: String, initial: String, onDone: (String) -> Unit) {
-        val input = geInput(hint = title, initial = initial).apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
-        }
-        val box = LinearLayout(this).apply {
-            setPadding(dp(GeSpace.XL), dp(GeSpace.SM), dp(GeSpace.XL), 0)
-            addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setView(box)
-            .setNegativeButton("Annulla", null)
-            .setPositiveButton("OK") { _, _ ->
-                input.text.toString().trim().takeIf { it.isNotEmpty() }?.let(onDone)
-            }
-            .show()
-    }
-
     private fun pickFromList(title: String, options: List<Choice>, onPick: (Choice) -> Unit) {
         val listAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, options.toMutableList())
         val box = LinearLayout(this).apply {
@@ -1290,6 +1339,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
         private const val STATE_EDIT_RATE = "simple_estimate_edit_rate"
         private const val STATE_EDIT_LUMP = "simple_estimate_edit_lump"
         private const val STATE_EDIT_NAME = "simple_estimate_edit_name"
+        private const val STATE_CLIENT_FROM_SUMMARY = "simple_estimate_client_from_summary"
 
         /** Nuovo preventivo (facoltativamente da un cantiere) o modifica di uno esistente. */
         fun newIntent(context: Context, estimateId: String = "", jobsiteId: String = ""): Intent =

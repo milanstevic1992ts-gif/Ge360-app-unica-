@@ -894,11 +894,49 @@ class EstimatesActivity : AppCompatActivity() {
             jobSpin.setSelection(if (index >= 0) index + 1 else 0)
         }
         loadJobs()
+        box.addView(jobSpin, lp52())
+
+        // Nome, cognome, via e piano: facoltativi, finiscono nel PDF.
+        val linkedClient = clientRows.firstOrNull {
+            (r.clientGe360Id.isNotBlank() && it.ge360Id == r.clientGe360Id) || (r.clientId > 0 && it.id == r.clientId)
+        }
+        val (initialFirst, initialLast) = EstimateParty.initialNames(r, linkedClient)
+        val firstName = input(initialFirst, "Nome").apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PERSON_NAME or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        val lastName = input(initialLast, "Cognome").apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PERSON_NAME or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        val workAddress = input(r.workAddress.ifBlank {
+            allJobs.firstOrNull { it.ge360Id == r.jobsiteId }?.address?.trim().orEmpty()
+        }, "Via e numero civico").apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        val workFloor = input(r.workFloor, "Piano / interno")
+        box.addView(label("Nome e cognome (facoltativi)"))
+        box.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(firstName, LinearLayout.LayoutParams(0, dp(52), 1f))
+            addView(lastName, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(8) })
+        }, lp52())
+        box.addView(label("Luogo dei lavori (facoltativo)"))
+        box.addView(workAddress, lp52())
+        box.addView(workFloor, lp52())
+
+        var shownClient = clientSpin.selectedItemPosition
         clientSpin.onItemSelectedListener = Selected {
             val keep = visibleJobs.getOrNull(jobSpin.selectedItemPosition - 1)?.ge360Id ?: r.jobsiteId
             loadJobs(keep)
+            // Solo quando si sceglie davvero un altro cliente, non all'apertura.
+            if (clientSpin.selectedItemPosition != shownClient) {
+                shownClient = clientSpin.selectedItemPosition
+                clientRows.getOrNull(shownClient - 1)?.let { c ->
+                    firstName.setText(c.firstName.trim())
+                    lastName.setText(c.lastName.trim())
+                    if (workAddress.text.isBlank()) workAddress.setText(c.address.trim())
+                }
+            }
         }
-        box.addView(jobSpin, lp52())
 
         val title = input(r.title, "Titolo preventivo")
         val workSpin = Spinner(this).apply {
@@ -949,6 +987,11 @@ class EstimatesActivity : AppCompatActivity() {
             r.jobsiteCode = j?.code.orEmpty()
             r.jobsiteTitle = j?.displayTitle().orEmpty()
             if (c == null && j != null) r.clientName = j.clientName
+            r.clientFirstName = firstName.text.toString().trim()
+            r.clientLastName = lastName.text.toString().trim()
+            r.workAddress = workAddress.text.toString().trim()
+            r.workFloor = workFloor.text.toString().trim()
+            EstimateParty.syncClientName(r, clearWhenEmpty = false)
             r.title = title.text.toString().trim()
             if (r.workType in WORK_TYPES_UI || r.id == 0L || workSpin.selectedItemPosition != 0) r.workType = workSpin.selectedItem.toString()
             r.status = statusSpin.selectedItem.toString()
