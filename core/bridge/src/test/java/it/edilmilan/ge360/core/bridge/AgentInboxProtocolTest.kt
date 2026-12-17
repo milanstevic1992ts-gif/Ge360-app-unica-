@@ -20,6 +20,17 @@ class AgentInboxProtocolTest {
             AgentInboxProtocol.parse(row().put("executed",true))
         }
     }
+    @Test fun learningOnlyFromMatchingServerResult() {
+        val rule = JSONObject().put("taskId", id).put("role", "administration")
+            .put("topic", "expense").put("instruction", "Controlla sempre la data")
+            .put("status", "active").put("version", 1)
+        assertFalse(AgentInboxProtocol.parse(row()).learningSupported)
+        val item = row().put("learningLesson", rule)
+        assertEquals("active", AgentInboxProtocol.parse(item).lesson?.status)
+        assertThrows(IllegalArgumentException::class.java) {
+            AgentInboxProtocol.parse(item.put("learningLesson", rule.put("role", "operations")))
+        }
+    }
     @Test fun validatesCursorAndStatus() {
         assertEquals("/api/v1/inbox?status=pending&limit=10&after=123:$id",
             AgentInboxProtocol.path("pending","123:$id"))

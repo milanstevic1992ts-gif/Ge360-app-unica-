@@ -86,6 +86,16 @@ class AgentInboxActivity : AppCompatActivity() {
                 if (row.canApprove) card.addView(button("Approva valutazione") { confirm(row, "approved") })
                 card.addView(button("Respingi valutazione") { confirm(row, "rejected") })
             }
+            if (row.learningSupported && row.reviewStatus != "pending") {
+                val lesson = row.lesson
+                if (lesson == null) {
+                    card.addView(button("Insegna una regola agli agenti") { teach(row) })
+                } else {
+                    card.addView(label("Regola ${if (lesson.status == "active") "attiva" else "revocata"} · ${lesson.topic}", true))
+                    card.addView(label(lesson.instruction))
+                    if (lesson.status == "active") card.addView(button("Revoca regola") { revoke(row) })
+                }
+            }
             body.addView(card)
         }
         if (next != null && !busy) body.addView(button("Altri risultati") { loadMore() })
@@ -127,6 +137,46 @@ class AgentInboxActivity : AppCompatActivity() {
                     rows = rows.map { if (it.taskId == result.taskId) result else it }
                         .filter { status == "all" || it.reviewStatus == status }
                     message = "Valutazione registrata. Nessuna azione aziendale eseguita."
+                }
+            }.show()
+    }
+
+    private fun teach(row: AgentInboxItem) {
+        if (busy) return
+        val input = EditText(this).apply {
+            hint = "Scrivi una regola generale (8–500 caratteri)"
+            filters = arrayOf(android.text.InputFilter.LengthFilter(500))
+            isSaveEnabled = false
+        }
+        AlertDialog.Builder(this).setTitle("Insegna una regola permanente")
+            .setMessage("La regola sarà consultabile dagli agenti del reparto ${row.role}, per incarichi ${row.eventType.substringBefore('.')}. Scrivila tu: non inserire nominativi, password, dati personali o dettagli riservati. Non autorizza azioni aziendali. Potrai revocarla.")
+            .setView(input).setNegativeButton("Annulla", null)
+            .setPositiveButton("Salva regola", null).create().apply {
+                setOnShowListener {
+                    getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val value = input.text.toString().trim()
+                        if (value.length !in 8..500) {
+                            input.error = "Inserisci da 8 a 500 caratteri"
+                        } else {
+                            dismiss()
+                            runIo({ client().publishLesson(row, value) }) { lesson ->
+                                rows = rows.map { if (it.taskId == row.taskId) it.copy(lesson = lesson) else it }
+                                message = "Regola registrata. Disponibile alla prossima consultazione degli agenti autorizzati."
+                            }
+                        }
+                    }
+                }
+            }.show()
+    }
+
+    private fun revoke(row: AgentInboxItem) {
+        if (busy) return
+        AlertDialog.Builder(this).setTitle("Revocare questa regola?")
+            .setMessage("La regola rimarrà nello storico, ma non verrà più restituita nelle nuove consultazioni degli agenti.")
+            .setNegativeButton("Annulla", null).setPositiveButton("Revoca") { _, _ ->
+                runIo({ client().revokeLesson(row) }) { lesson ->
+                    rows = rows.map { if (it.taskId == row.taskId) it.copy(lesson = lesson) else it }
+                    message = "Revoca registrata sul server."
                 }
             }.show()
     }
