@@ -64,7 +64,7 @@ class FloorPlanEditorActivity : AppCompatActivity() {
         store = FloorPlanStore(applicationContext)
         val id = intent.getStringExtra(EXTRA_PLAN_ID).orEmpty()
         plan = store.get(id) ?: run { finish(); return }
-        showCanvas = savedInstanceState?.getBoolean("survey_canvas") ?: false
+        showCanvas = savedInstanceState?.getBoolean("survey_canvas") ?: true
         setContentView(buildUi())
     }
 
@@ -119,15 +119,6 @@ class FloorPlanEditorActivity : AppCompatActivity() {
 
         root.addView(gePrimaryButton("+ Aggiungi ambiente") { quickRoomDialog() },
             LinearLayout.LayoutParams(-1, dp(GeTouch.COMFORTABLE)).apply { topMargin = dp(GeSpace.MD) })
-        totalView = geSignatureText("Superfici rilevate", GeType.H2, true).apply {
-            setPadding(0, dp(GeSpace.MD), 0, dp(GeSpace.SM))
-        }
-        root.addView(totalView)
-        root.addView(geSecondaryButton("Chiedi a Jarvis") {
-            JarvisContextLink.open(this, JarvisContextLink.Kind.SURVEY, plan.ge360Id)
-        })
-        roomRoot = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(roomRoot)
         canvasButton = geSecondaryButton(if (showCanvas) "Nascondi planimetria" else "Mostra planimetria") {
             showCanvas = !showCanvas
             canvas.visibility = if (showCanvas) View.VISIBLE else View.GONE
@@ -137,9 +128,19 @@ class FloorPlanEditorActivity : AppCompatActivity() {
         canvas = FloorPlanCanvasView(this).apply {
             visibility = if (showCanvas) View.VISIBLE else View.GONE
             onRoomMoved = { room -> store.saveRoom(room) }
+            onRoomLongPress = { room -> roomActions(room) }
         }
-        root.addView(canvas, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(380)).apply { topMargin = dp(16) })
-        root.addView(geSignatureText("Trascina gli ambienti nella pianta per posizionarli. Le misure si modificano nelle schede.", GeType.BODY_SM))
+        root.addView(canvas, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(380)).apply { topMargin = dp(8) })
+        root.addView(geSignatureText("Trascina una stanza per spostarla: si aggancia ai muri vicini. Tieni premuto per ruotarla o modificarla. Due dita per ingrandire, doppio tocco per vedere tutto.", GeType.BODY_SM))
+        totalView = geSignatureText("Superfici rilevate", GeType.H2, true).apply {
+            setPadding(0, dp(GeSpace.MD), 0, dp(GeSpace.SM))
+        }
+        root.addView(totalView)
+        root.addView(geSecondaryButton("Chiedi a Jarvis") {
+            JarvisContextLink.open(this, JarvisContextLink.Kind.SURVEY, plan.ge360Id)
+        })
+        roomRoot = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(roomRoot)
         root.addView(geSecondaryButton("Cantiere / preventivo") { linkMenu() })
         root.addView(gePrimaryButton("Seleziona superfici per preventivo") { openSurveyAction(FloorPlansActivity.ACTION_BIND) })
         root.addView(geSecondaryButton("Rivedi quantità selezionate") { openSurveyAction(FloorPlansActivity.ACTION_REVIEW) })
@@ -198,23 +199,41 @@ class FloorPlanEditorActivity : AppCompatActivity() {
 
     private fun roomActions(room: FloorPlanRoom) {
         val wallLabel = if (room.mode == FloorPlanRoomModes.WALLS) "Apri pareti quotate" else "Pareti quotate"
-        val options = arrayOf("Modifica dati ambiente", wallLabel, "Elimina ambiente")
+        val canRotate = (room.mode == FloorPlanRoomModes.RECTANGULAR || room.mode == FloorPlanRoomModes.MANUAL) &&
+            store.walls(room.ge360Id).isEmpty()
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        fun action(label: String, run: () -> Unit) { actions += label to run }
+        action("Modifica dati ambiente") { roomDialog(room) }
+        if (canRotate) action("Ruota di 90°") { rotateRoom(room) }
+        action(wallLabel) { openWallEditor(room) }
+        action("Elimina ambiente") {
+                AlertDialog.Builder(this@FloorPlanEditorActivity)
+                    .setTitle("Eliminare ${room.name}?")
+                    .setMessage("Vengono rimossi ambiente, pareti, porte e finestre. Il resto del rilievo non cambia.")
+                    .setPositiveButton("Elimina") { _, _ -> store.deleteRoom(room.ge360Id); refresh() }
+                    .setNegativeButton("Annulla", null)
+                    .show()
+        }
         AlertDialog.Builder(this)
             .setTitle(room.name)
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> roomDialog(room)
-                    1 -> openWallEditor(room)
-                    2 -> AlertDialog.Builder(this)
-                        .setTitle("Eliminare ${room.name}?")
-                        .setMessage("Vengono rimossi ambiente, pareti, porte e finestre. Il resto del rilievo non cambia.")
-                        .setPositiveButton("Elimina") { _, _ -> store.deleteRoom(room.ge360Id); refresh() }
-                        .setNegativeButton("Annulla", null)
-                        .show()
-                }
-            }
+            .setItems(actions.map { it.first }.toTypedArray()) { _, which -> actions[which].second() }
             .setNegativeButton("Chiudi", null)
             .show()
+    }
+
+    /** Gira l'ambiente nella pianta: lunghezza e larghezza si scambiano, le quantità non cambiano. */
+    private fun rotateRoom(room: FloorPlanRoom) {
+        val current = store.rooms(plan.ge360Id).firstOrNull { it.ge360Id == room.ge360Id } ?: room
+        val rotated = current.copy(
+            length = current.width,
+            width = current.length,
+            drawWidth = current.footprintHeight(),
+            drawHeight = current.footprintWidth()
+        )
+        store.saveRoom(rotated)
+        plan.updatedAt = System.currentTimeMillis()
+        store.save(plan)
+        refresh()
     }
 
     private fun openWallEditor(room: FloorPlanRoom) {
