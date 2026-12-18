@@ -20,6 +20,9 @@ import it.edilmilan.ge360.agenda.WeeklySitePlannerActivity
 import it.edilmilan.ge360.attrezzi.ToolsHubActivity
 import it.edilmilan.ge360.backup.BackupActivity
 import it.edilmilan.ge360.cantieri.JobsiteRecord
+import it.edilmilan.ge360.centrocantiere.JobsiteTodoPolicy
+import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
+import it.edilmilan.ge360.core.common.ui.geFilterRow
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.cantieri.JobsitesActivity
 import it.edilmilan.ge360.clienti.ClientsActivity
@@ -62,6 +65,7 @@ import it.edilmilan.ge360.sync.DataHubSyncCoordinator
  */
 class MainSectionFragment : Fragment() {
     private lateinit var content: LinearLayout
+    private var jobsiteFilter = "In corso"
     private val section: String get() = arguments?.getString(ARG_SECTION).orEmpty()
 
     override fun onCreateView(
@@ -112,23 +116,99 @@ class MainSectionFragment : Fragment() {
             Triple("SOPRALLUOGHI", inspections.toString(), Ge360Brand.ForestSoft)
         )
 
-        sectionTitle("Da continuare")
-        val priority = rows.filter {
-            it.status == JobsiteStore.STATUS_ACTIVE ||
-                it.status == JobsiteStore.STATUS_SCHEDULED ||
-                it.status == JobsiteStore.STATUS_INSPECTION ||
-                it.status == JobsiteStore.STATUS_ESTIMATE
-        }.take(6)
-        if (priority.isEmpty()) {
-            emptyState("Nessun cantiere operativo", "I lavori attivi, programmati e i sopralluoghi compariranno qui.")
-        } else {
-            priority.forEach { job ->
-                listCard(
-                    title = job.displayTitle(),
-                    subtitle = listOf(job.code, job.status, job.address).filter { it.isNotBlank() }.joinToString(" · "),
-                    badge = job.status
-                ) { openJobsite(job) }
+        // Filtri e avvisi: si vede subito dove serve attenzione, senza aprire ogni cantiere.
+        val today = java.time.LocalDate.now()
+        val workflow = JobsiteWorkflowStore(requireContext().applicationContext)
+        val cards = try {
+            rows.filter { it.status in OPERATIVE_STATUSES }.map { job ->
+                val tasks = runCatching { workflow.tasks(job.ge360Id) }.getOrDefault(emptyList())
+                val summary = runCatching { workflow.summary(job.ge360Id) }.getOrNull()
+                val next = tasks.filter { JobsiteTodoPolicy.isOpen(it) && !JobsiteTodoPolicy.isTodo(it) }
+                    .minByOrNull { it.sortOrder }?.title.orEmpty()
+                JobsiteCard(job, summary?.completionPercent ?: 0, next, JobsiteTodoPolicy.badges(tasks, today))
             }
+        } finally {
+            workflow.close()
+        }
+        content.addView(requireContext().geFilterRow(JOB_FILTERS, jobsiteFilter) { jobsiteFilter = it; render() })
+        val shown = cards.filter { card ->
+            when (jobsiteFilter) {
+                "In corso" -> card.job.status == JobsiteStore.STATUS_ACTIVE
+                "Programmati" -> card.job.status == JobsiteStore.STATUS_SCHEDULED || card.job.status == JobsiteStore.STATUS_INSPECTION
+                "Con avvisi" -> card.badges.urgent > 0
+                else -> true
+            }
+        }
+        if (shown.isEmpty()) {
+            emptyState("Nessun cantiere qui", "Cambia filtro in alto per vedere gli altri cantieri.")
+        } else {
+            shown.forEach { content.addView(jobsiteCard(it)) }
+        }
+    }
+
+    private data class JobsiteCard(val job: JobsiteRecord, val percent: Int, val next: String, val badges: JobsiteTodoPolicy.Badges)
+
+    private fun jobsiteCard(card: JobsiteCard): View {
+        val ctx = requireContext()
+        return com.google.android.material.card.MaterialCardView(ctx).apply {
+            radius = dp(14).toFloat()
+            cardElevation = 0f
+            strokeWidth = dp(1)
+            strokeColor = Ge360Brand.Border
+            setCardBackgroundColor(Ge360Brand.Surface)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { openJobsite(card.job) }
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    addView(TextView(ctx).apply {
+                        text = card.job.displayTitle()
+                        textSize = 16f
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        setTextColor(Ge360Brand.Text)
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(TextView(ctx).apply {
+                        text = card.job.status
+                        textSize = 13f
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        setTextColor(if (card.job.status == JobsiteStore.STATUS_ACTIVE) Ge360Brand.Success else Ge360Brand.Warning)
+                    })
+                })
+                addView(android.widget.ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    max = 100
+                    progress = card.percent
+                    progressTintList = android.content.res.ColorStateList.valueOf(Ge360Brand.Success)
+                    layoutParams = LinearLayout.LayoutParams(-1, dp(10)).apply { topMargin = dp(6) }
+                })
+                addView(TextView(ctx).apply {
+                    text = "${card.percent}%" + if (card.next.isNotBlank()) " · Prossimo: ${card.next}" else ""
+                    textSize = 13f
+                    setTextColor(Ge360Brand.TextSecondary)
+                    setPadding(0, dp(4), 0, 0)
+                })
+                val badges = buildList {
+                    if (card.badges.urgent > 0) add(Triple("${card.badges.urgent} in scadenza", Ge360Brand.DangerSoft, Ge360Brand.Danger))
+                    if (card.badges.open > 0) add(Triple("${card.badges.open} da fare", Ge360Brand.SurfaceWarm, Ge360Brand.Text))
+                }
+                if (badges.isNotEmpty()) addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(6), 0, 0)
+                    badges.forEach { (label, fill, ink) ->
+                        addView(TextView(ctx).apply {
+                            text = label
+                            textSize = 12f
+                            setTypeface(typeface, android.graphics.Typeface.BOLD)
+                            setTextColor(ink)
+                            setPadding(dp(8), dp(3), dp(8), dp(3))
+                            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(fill) }
+                        }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+                    }
+                })
+            })
         }
     }
 
@@ -587,6 +667,9 @@ class MainSectionFragment : Fragment() {
 
     companion object {
         const val SECTION_JOBSITES = "cantieri"
+        private val JOB_FILTERS = listOf("In corso", "Programmati", "Con avvisi", "Tutti")
+        private val OPERATIVE_STATUSES = setOf(JobsiteStore.STATUS_ACTIVE, JobsiteStore.STATUS_SCHEDULED,
+            JobsiteStore.STATUS_INSPECTION, JobsiteStore.STATUS_ESTIMATE)
         const val SECTION_ESTIMATES = "preventivi"
         const val SECTION_FLOORPLANS = "rilievi"
         const val SECTION_MORE = "altro"
