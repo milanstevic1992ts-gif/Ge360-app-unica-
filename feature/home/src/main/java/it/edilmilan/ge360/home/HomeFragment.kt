@@ -161,6 +161,10 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         status.text = "Aggiornamento dati…"
         status.setOnClickListener(null)
         renderInsights(root)
+        root.findViewById<LinearLayout>(R.id.dailySitesContainer)?.let { slot ->
+            val sites = (slot.getChildAt(0) as? DailySitesView) ?: DailySitesView(requireContext()).also { slot.addView(it) }
+            sites.refresh()
+        }
         syncLoader.submit(work = { FieldSync.run(context) }) { outcome ->
             if (view === root) outcome.onSuccess { renderInsights(root, it) }
         }
