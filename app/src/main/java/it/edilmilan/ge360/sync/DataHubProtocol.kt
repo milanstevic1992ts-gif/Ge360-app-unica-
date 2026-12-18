@@ -24,6 +24,13 @@ internal object DataHubProtocol {
         require(sha.matches(it) || (rev == 0 && it.isEmpty())) { "Checksum Data Hub non valido" }
     }
 
+    fun pushBatches(names: Collection<String>): List<List<String>> {
+        require(names.distinct().size == names.size)
+        val isolated = setOf("compensi", "agenda")
+        return listOf(names.filterNot { it in isolated }, names.filter { it == "compensi" },
+            names.filter { it == "agenda" }).filter { it.isNotEmpty() }
+    }
+
     fun state(response: JSONObject): Map<String, State> {
         val rows = response.getJSONArray("modules")
         val result = linkedMapOf<String, State>()
