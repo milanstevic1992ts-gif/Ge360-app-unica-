@@ -11,6 +11,9 @@
             android:name=".JobsiteTaskPlanActivity"
             android:exported="false" />
         <activity
+            android:name=".JobsiteTodoActivity"
+            android:exported="false" />
+        <activity
             android:name=".JobsiteCenterActivity"
             android:exported="false" />
         <activity

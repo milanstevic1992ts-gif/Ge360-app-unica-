@@ -1,6 +1,7 @@
 package it.edilmilan.ge360.centrocantiere
 
 import android.content.Intent
+import android.net.Uri
 import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
@@ -19,6 +20,7 @@ import it.edilmilan.ge360.attrezzi.WorkPreparationActivity
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteProgressActivity
 import it.edilmilan.ge360.cantieri.JobsiteStore
+import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.common.Ge360Contracts
 import it.edilmilan.ge360.core.common.JobsiteContextPolicy
 import it.edilmilan.ge360.core.common.JarvisContextLink
@@ -130,6 +132,7 @@ class JobsiteHubActivity : AppCompatActivity() {
 
         body.addView(geSignatureText(listOf(jobsite.clientName, jobsite.address)
             .filter { it.isNotBlank() }.distinct().joinToString(" · "), GeType.BODY_SM))
+        body.addView(contactsRow())
         body.addView(geSectionLabel("Oggi"))
         body.addView(actionRow(
             ActionSpec("", "Ore e squadra", "Calendario e operatori") { openContext(JobsiteLaborActivity::class.java) },
@@ -140,8 +143,8 @@ class JobsiteHubActivity : AppCompatActivity() {
             ActionSpec("", "Materiali e attrezzi", "Preparazione del lavoro") { openContext(WorkPreparationActivity::class.java) }
         ))
         body.addView(geActionBar(
-            gePrimaryButton("+ Nota") { openAgenda("NOTE") },
-            geSecondaryButton("+ Attività") { openAgenda("TASK") }
+            gePrimaryButton("Da fare e appunti") { JobsiteTodoActivity.open(this, jobsite) },
+            geSecondaryButton("+ Attività in agenda") { openAgenda("TASK") }
         ))
 
         body.addView(geSectionLabel("Situazione del cantiere"))
@@ -204,6 +207,23 @@ class JobsiteHubActivity : AppCompatActivity() {
 
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         return root
+    }
+
+    /** Chiamare il cliente e aprire il navigatore senza uscire dalla scheda del cantiere. */
+    private fun contactsRow(): View {
+        val phone = runCatching {
+            ClientStore(applicationContext).use { it.getByGe360Id(jobsite.clientGe360Id)?.phone.orEmpty() }
+        }.getOrDefault("").trim()
+        val call = geSecondaryButton(if (phone.isBlank()) "Cliente senza telefono" else "📞 Chiama cliente") {
+            if (phone.isNotBlank()) runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(phone)))) }
+        }.apply { isEnabled = phone.isNotBlank() }
+        val address = jobsite.address.trim()
+        val navigate = geSecondaryButton(if (address.isBlank()) "Indirizzo mancante" else "🧭 Naviga") {
+            if (address.isNotBlank()) runCatching {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(address))))
+            }.onFailure { Toast.makeText(this, "Nessuna app di navigazione", Toast.LENGTH_SHORT).show() }
+        }.apply { isEnabled = address.isNotBlank() }
+        return geActionBar(call, navigate)
     }
 
     private fun openExpense() {
