@@ -262,7 +262,7 @@ class MaterialCalculatorActivity : AppCompatActivity() {
                     })
                     if (result.note.isNotBlank()) addView(TextView(this@MaterialCalculatorActivity).apply {
                         text = result.note
-                        textSize = 11f
+                        textSize = 12f
                         setTextColor(Ge360Brand.TextSecondary)
                         setPadding(0, dp(3), 0, 0)
                     })

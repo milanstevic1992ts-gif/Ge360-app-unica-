@@ -1,6 +1,7 @@
 package it.edilmilan.ge360.centrocantiere
 
 import android.content.Intent
+import android.net.Uri
 import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
@@ -19,6 +20,7 @@ import it.edilmilan.ge360.attrezzi.WorkPreparationActivity
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteProgressActivity
 import it.edilmilan.ge360.cantieri.JobsiteStore
+import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.common.Ge360Contracts
 import it.edilmilan.ge360.core.common.JobsiteContextPolicy
 import it.edilmilan.ge360.core.common.JarvisContextLink
@@ -130,6 +132,7 @@ class JobsiteHubActivity : AppCompatActivity() {
 
         body.addView(geSignatureText(listOf(jobsite.clientName, jobsite.address)
             .filter { it.isNotBlank() }.distinct().joinToString(" · "), GeType.BODY_SM))
+        body.addView(contactsRow())
         body.addView(geSectionLabel("Oggi"))
         body.addView(actionRow(
             ActionSpec("", "Ore e squadra", "Calendario e operatori") { openContext(JobsiteLaborActivity::class.java) },
@@ -140,8 +143,8 @@ class JobsiteHubActivity : AppCompatActivity() {
             ActionSpec("", "Materiali e attrezzi", "Preparazione del lavoro") { openContext(WorkPreparationActivity::class.java) }
         ))
         body.addView(geActionBar(
-            gePrimaryButton("+ Nota") { openAgenda("NOTE") },
-            geSecondaryButton("+ Attività") { openAgenda("TASK") }
+            gePrimaryButton("Da fare e appunti") { JobsiteTodoActivity.open(this, jobsite) },
+            geSecondaryButton("+ Attività in agenda") { openAgenda("TASK") }
         ))
 
         body.addView(geSectionLabel("Situazione del cantiere"))
@@ -204,6 +207,23 @@ class JobsiteHubActivity : AppCompatActivity() {
 
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         return root
+    }
+
+    /** Chiamare il cliente e aprire il navigatore senza uscire dalla scheda del cantiere. */
+    private fun contactsRow(): View {
+        val phone = runCatching {
+            ClientStore(applicationContext).use { it.getByGe360Id(jobsite.clientGe360Id)?.phone.orEmpty() }
+        }.getOrDefault("").trim()
+        val call = geSecondaryButton(if (phone.isBlank()) "Cliente senza telefono" else "📞 Chiama cliente") {
+            if (phone.isNotBlank()) runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(phone)))) }
+        }.apply { isEnabled = phone.isNotBlank() }
+        val address = jobsite.address.trim()
+        val navigate = geSecondaryButton(if (address.isBlank()) "Indirizzo mancante" else "🧭 Naviga") {
+            if (address.isNotBlank()) runCatching {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(address))))
+            }.onFailure { Toast.makeText(this, "Nessuna app di navigazione", Toast.LENGTH_SHORT).show() }
+        }.apply { isEnabled = address.isNotBlank() }
+        return geActionBar(call, navigate)
     }
 
     private fun openExpense() {
@@ -282,7 +302,7 @@ class JobsiteHubActivity : AppCompatActivity() {
                                 JobsiteControlV12.Level.ATTENZIONE -> "VERIFICARE"
                                 JobsiteControlV12.Level.CRITICO -> "BLOCCATO"
                             }
-                            textSize = 10f
+                            textSize = 12f
                             setTypeface(typeface, Typeface.BOLD)
                             setTextColor(Ge360Brand.Accent)
                         })
@@ -296,7 +316,7 @@ class JobsiteHubActivity : AppCompatActivity() {
                     })
                     addView(TextView(this@JobsiteHubActivity).apply {
                         text = signal.detail
-                        textSize = 11.5f
+                        textSize = 12f
                         setTextColor(Ge360Brand.TextSecondary)
                         setPadding(0, dp(5), 0, 0)
                     })
@@ -321,7 +341,7 @@ class JobsiteHubActivity : AppCompatActivity() {
         if (showAllSignals) controlContainer.addView(TextView(this).apply {
             text = "Materiali: carichi di magazzino ≠ acquisti fatturati. " +
                 "Costi ore e compensi non vengono sommati automaticamente alle Spese."
-            textSize = 10.5f
+            textSize = 12f
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(dp(5), dp(6), dp(5), dp(6))
         })
@@ -350,7 +370,7 @@ class JobsiteHubActivity : AppCompatActivity() {
             })
             addView(TextView(this@JobsiteHubActivity).apply {
                 text = detail
-                textSize = 11f
+                textSize = 12f
                 setTextColor(Ge360Brand.TextSecondary)
                 setPadding(0, dp(5), 0, 0)
             })
@@ -482,7 +502,7 @@ class JobsiteHubActivity : AppCompatActivity() {
 
                 addView(TextView(this@JobsiteHubActivity).apply {
                     text = "ECONOMIA CANTIERE"
-                    textSize = 10.5f
+                    textSize = 12f
                     letterSpacing = 0.07f
                     setTypeface(typeface, Typeface.BOLD)
                     setTextColor(Ge360Brand.Accent)
@@ -496,26 +516,26 @@ class JobsiteHubActivity : AppCompatActivity() {
                         if (laborDayCost > 0.0) append(" · da calendario ").append(money(laborDayCost))
                         append(" · separata dai movimenti Spese")
                     }
-                    textSize = 10.5f
+                    textSize = 12f
                     setTypeface(typeface, Typeface.BOLD)
                     setTextColor(Ge360Brand.ForestDark)
                     setPadding(0, dp(8), 0, 0)
                 })
                 if (movements > 0) addView(TextView(this@JobsiteHubActivity).apply {
                     text = "$movements movimenti economici collegati a questo cantiere"
-                    textSize = 10.5f
+                    textSize = 12f
                     setTextColor(Ge360Brand.TextSecondary)
                     setPadding(0, dp(8), 0, 0)
                 })
                 if (documents > 0) addView(TextView(this@JobsiteHubActivity).apply {
                     text = documentDetail
-                    textSize = 10f
+                    textSize = 12f
                     setTextColor(Ge360Brand.TextSecondary)
                     setPadding(0, dp(9), 0, 0)
                 })
                 if (firOpen > 0) addView(TextView(this@JobsiteHubActivity).apply {
                     text = "♻ $firOpen FIR ancora aperti"
-                    textSize = 11f
+                    textSize = 12f
                     setTypeface(typeface, Typeface.BOLD)
                     setTextColor(Ge360Brand.Accent)
                     setPadding(dp(10), dp(8), dp(10), dp(8))
@@ -568,14 +588,14 @@ class JobsiteHubActivity : AppCompatActivity() {
         setPadding(dp(3), dp(19), dp(3), dp(9))
         addView(TextView(this@JobsiteHubActivity).apply {
             text = title
-            textSize = 11f
+            textSize = 12f
             letterSpacing = 0.07f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Ge360Brand.Accent)
         })
         addView(TextView(this@JobsiteHubActivity).apply {
             text = subtitle
-            textSize = 11f
+            textSize = 12f
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(0, dp(3), 0, 0)
         })

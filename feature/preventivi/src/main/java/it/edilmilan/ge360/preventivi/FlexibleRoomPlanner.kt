@@ -158,7 +158,7 @@ object FlexibleRoomPlanner {
         root.addView(enabled)
         root.addView(TextView(context).apply {
             text = "Per corridoi, stanze a L o forme irregolari inserisci direttamente le quantità reali. Porte e finestre NON vengono sottratte. Un campo lasciato a 0 continua a usare il calcolo L×W×H della stanza."
-            textSize = 11f
+            textSize = 12f
             setPadding(0, dp(4), 0, dp(8))
         })
         listOf(floor, ceiling, walls, perimeter).forEach { root.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50))) }
@@ -316,7 +316,7 @@ object FlexibleRoomPlanner {
             setSelection(RoomPricing.ALL.indexOf(room.pricingMode).coerceAtLeast(0))
         }
         val bodyPrice = decimal(room.bodyPrice, "Prezzo a corpo €")
-        val measures = TextView(context).apply { textSize = 11f; setPadding(0, dp(5), 0, dp(7)) }
+        val measures = TextView(context).apply { textSize = 12f; setPadding(0, dp(5), 0, dp(7)) }
 
         root.addView(label("Nome ambiente")); root.addView(name, lp(dp(50)))
         root.addView(label("Tipo ambiente")); root.addView(type, lp(dp(50)))
@@ -330,12 +330,12 @@ object FlexibleRoomPlanner {
         root.addView(measures)
         root.addView(TextView(context).apply {
             text = "Il calcolo delle pareti è lordo: porte e finestre restano comprese. Per forme irregolari puoi attivare le misure manuali dal menu della stanza."
-            textSize = 11f
+            textSize = 12f
         })
         root.addView(label("Prezzo ambiente")); root.addView(pricing, lp(dp(50)))
         root.addView(TextView(context).apply {
             text = "A corpo = una sola cifra per tutto l'ambiente. A misura = le quantità m²/ml vengono proposte usando le misure. Puoi sempre correggere ogni voce dopo."
-            textSize = 11f
+            textSize = 12f
         })
         root.addView(bodyPrice, lp(dp(50)))
 
@@ -357,7 +357,7 @@ object FlexibleRoomPlanner {
         root.addView(label("Checklist lavorazioni"))
         root.addView(TextView(context).apply {
             text = "Nessuna regola rigida: spunta o togli quello che vuoi. Le voci attive sono solo una base iniziale. Puoi salvare in seguito questa combinazione come tua checklist predefinita."
-            textSize = 11f
+            textSize = 12f
             setPadding(0, 0, 0, dp(6))
         })
         val checklist = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }

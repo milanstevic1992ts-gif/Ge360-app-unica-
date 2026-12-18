@@ -99,7 +99,7 @@ class FloorPlanWallEditorActivity : AppCompatActivity() {
 
         root.addView(TextView(this).apply {
             text = "Inserisci i muri in ordine. Ogni nuova parete parte dalla precedente. Tocca una parete per porte e finestre. Le aperture restano comprese nei m² lordi."
-            textSize = 11f
+            textSize = 12f
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(dp(2), 0, dp(2), dp(12))
         })
@@ -250,7 +250,7 @@ class FloorPlanWallEditorActivity : AppCompatActivity() {
         }
         root.addView(TextView(this).apply {
             text = "Lunghezza + direzione. La parete parte automaticamente dal punto finale della precedente."
-            textSize = 11f
+            textSize = 12f
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(0, dp(3), 0, dp(8))
         })

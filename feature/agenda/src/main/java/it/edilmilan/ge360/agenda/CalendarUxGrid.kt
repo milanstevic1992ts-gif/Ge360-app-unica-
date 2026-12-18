@@ -24,7 +24,7 @@ internal object CalendarUxGrid {
         val labels=LinearLayout(context)
         listOf("Lun","Mar","Mer","Gio","Ven","Sab","Dom").forEach { day ->
             labels.addView(TextView(context).apply {
-                text=day; textSize=11f; gravity=Gravity.CENTER; setTextColor(Ge360Brand.TextSecondary)
+                text=day; textSize=12f; gravity=Gravity.CENTER; setTextColor(Ge360Brand.TextSecondary)
             },LinearLayout.LayoutParams(0,dp(24),1f))
         }
         root.addView(labels)
@@ -55,7 +55,7 @@ internal object CalendarUxGrid {
                     })
                     if(mark!=null) {
                         addView(TextView(context).apply {
-                            text=mark.count.toString(); textSize=10f; gravity=Gravity.CENTER
+                            text=mark.count.toString(); textSize=12f; gravity=Gravity.CENTER
                             setTextColor(Ge360Brand.TextSecondary)
                         })
                         addView(LinearLayout(context).apply {

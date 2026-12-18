@@ -1,5 +1,6 @@
 package it.edilmilan.ge360
 
+import it.edilmilan.ge360.home.ContiFragment
 import android.content.Intent
 import android.animation.ValueAnimator
 import android.graphics.drawable.RippleDrawable
@@ -136,7 +137,8 @@ class MainActivity : BaseGeActivity() {
             R.id.nav_home to createNavTab("Oggi", R.drawable.ic_nav_home),
             R.id.nav_cantieri to createNavTab("Cantieri", R.drawable.ic_nav_jobsites),
             R.id.nav_preventivi to createNavTab("Preventivi", R.drawable.ic_nav_estimates),
-            R.id.nav_rilievi to createNavTab("Rilievi", R.drawable.ic_nav_floorplans),
+            // Rilievi resta in Altro e nella scheda cantiere: la barra tiene i conti a un tocco.
+            R.id.nav_conti to createNavTab("Conti", R.drawable.ic_nav_conti),
             R.id.nav_altro to createNavTab("Altro", R.drawable.ic_nav_more)
         )
 
@@ -264,6 +266,9 @@ class MainActivity : BaseGeActivity() {
             }
     }
 
+    /** «Conti e previsioni»: anche dai pulsanti della schermata Oggi. */
+    fun openConti() = showDestination(R.id.nav_conti, userInitiated = true)
+
     /** Legacy overview remains explicitly reachable from Altro, never a mandatory stop. */
     fun openSectionOverview(section: String) {
         val destination = when (section) {
@@ -287,6 +292,7 @@ class MainActivity : BaseGeActivity() {
             R.id.nav_preventivi -> MainSectionFragment.newInstance(MainSectionFragment.SECTION_ESTIMATES)
             R.id.nav_rilievi -> MainSectionFragment.newInstance(MainSectionFragment.SECTION_FLOORPLANS)
             R.id.nav_altro -> MainSectionFragment.newInstance(MainSectionFragment.SECTION_MORE)
+            R.id.nav_conti -> ContiFragment()
             // "Oggi" e' la schermata iniziale: come SafeHomeFragment non apre
             // database prima del primo frame, ma invece di elencare moduli
             // mostra la giornata e le quattro azioni quotidiane.
@@ -402,6 +408,7 @@ class MainActivity : BaseGeActivity() {
         itemId == R.id.nav_cantieri ||
         itemId == R.id.nav_preventivi ||
         itemId == R.id.nav_rilievi ||
+        itemId == R.id.nav_conti ||
         itemId == R.id.nav_altro
 
     private fun showQuickAdd() {

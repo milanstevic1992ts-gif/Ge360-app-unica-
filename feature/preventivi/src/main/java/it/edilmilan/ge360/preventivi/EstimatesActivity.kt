@@ -138,7 +138,8 @@ class EstimatesActivity : AppCompatActivity() {
                 store.getByGe360Id(existingId)?.let { current ->
                     if (requestedJobId.isNotBlank() && current.jobsiteId != requestedJobId) {
                         toast("Preventivo non collegato a questo cantiere")
-                    } else if (store.isProtected(current)) actions(current) else editItems(current)
+                    } else if (intent.getBooleanExtra(EXTRA_OPEN_PDF, false)) openSavedPdf(current.id)
+                    else if (store.isProtected(current)) actions(current) else editItems(current)
                 }
             } else if (intent.getBooleanExtra(EXTRA_LUMP_DRAFT, false)) {
                 val draft = EstimateRecord(ge360Id = UUID.randomUUID().toString())
@@ -153,7 +154,9 @@ class EstimatesActivity : AppCompatActivity() {
                     editHeader(draft)
                 }
             } else if (intent.getBooleanExtra(EXTRA_CREATE_NEW, false)) {
+                // I nuovi preventivi passano dal flusso semplice; l'archivio non resta sotto.
                 newEstimateFromContext()
+                finish()
             }
         }
     }
@@ -291,25 +294,42 @@ class EstimatesActivity : AppCompatActivity() {
     }
 
     private fun actions(r: EstimateRecord) {
+        // Sul telefono un elenco di 12 voci non sta in uno schermo: in cima solo
+        // le azioni di tutti i giorni, il resto sotto "Altro".
+        val main = listOf(
+            action("Apri / modifica") { editHeader(r) },
+            action("Anteprima / PDF") { openSavedPdf(r.id) },
+            action("Lavorazioni rapide") { editItems(r) },
+            action("Checklist lavori in cantiere") { WorkChecklistActivity.open(this, r.ge360Id) },
+            action("Avanza stato (accettato, lavoro iniziato, completato)") { advanceProtectedStatus(r) },
+            action("Varianti e versioni collegate") { showIntegrity(r) },
+            action("Altro…") { moreActions(r) }
+        )
         AlertDialog.Builder(this)
             .setTitle("${r.number} · ${r.clientName.ifBlank { "Senza cliente" }}")
-            .setItems(arrayOf("Apri / modifica", "Lavorazioni rapide", "Economia cantiere", "Anteprima / PDF", "Prompt IA", "Duplica", "Varianti di metratura", "Calcola acconto e saldo", "Versioni e documenti collegati", "Avanza stato protetto", "Elimina preventivo", "Chiedi a Jarvis")) { _, i ->
-                when (i) {
-                    0 -> editHeader(r)
-                    1 -> editItems(r)
-                    2 -> economics(r)
-                    3 -> openSavedPdf(r.id)
-                    4 -> textDialog("Prompt preventivo", aiPrompt(r))
-                    5 -> { store.duplicate(r); refresh(); toast("Preventivo duplicato") }
-                    6 -> showMetricVariants(r.ge360Id)
-                    7 -> estimateSettlement(r)
-                    8 -> showIntegrity(r)
-                    9 -> advanceProtectedStatus(r)
-                    10 -> deleteConfirm(r)
-                    11 -> JarvisContextLink.open(this, JarvisContextLink.Kind.ESTIMATE, r.ge360Id)
-                }
-            }.show()
+            .setItems(main.map { it.first }.toTypedArray()) { _, i -> main[i].second() }
+            .setNegativeButton("Chiudi", null)
+            .show()
     }
+
+    private fun moreActions(r: EstimateRecord) {
+        val more = listOf(
+            action("Economia cantiere") { economics(r) },
+            action("Calcola acconto e saldo") { estimateSettlement(r) },
+            action("Varianti di metratura") { showMetricVariants(r.ge360Id) },
+            action("Duplica") { store.duplicate(r); refresh(); toast("Preventivo duplicato") },
+            action("Prompt IA") { textDialog("Prompt preventivo", aiPrompt(r)) },
+            action("Chiedi a Jarvis") { JarvisContextLink.open(this, JarvisContextLink.Kind.ESTIMATE, r.ge360Id) },
+            action("Elimina preventivo") { deleteConfirm(r) }
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Altro · ${r.number}")
+            .setItems(more.map { it.first }.toTypedArray()) { _, i -> more[i].second() }
+            .setNegativeButton("Indietro") { _, _ -> actions(r) }
+            .show()
+    }
+
+    private fun action(label: String, run: () -> Unit): Pair<String, () -> Unit> = label to run
 
     /** Read-only economic comparison. Only technical acknowledgment is writable. */
     private fun showMetricVariants(estimateGe360Id: String) {
@@ -587,7 +607,7 @@ class EstimatesActivity : AppCompatActivity() {
         box.addView(TextView(this).apply {
             text = "Le prove sono copie private con SHA-256. Allegarle non equivale " +
                 "alla firma o all'accettazione dell'accordo."
-            textSize = 11f
+            textSize = 12f
         })
     }
 
@@ -843,19 +863,9 @@ class EstimatesActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    /** Nuovo preventivo: cliente, lavori e riepilogo nel flusso semplice, anche da un cantiere. */
     private fun newEstimateFromContext() {
-        if (requestedJobId.isBlank()) { editHeader(EstimateRecord()); return }
-        val job = jobsites.getByGe360Id(requestedJobId) ?: run {
-            toast("Cantiere non disponibile"); return
-        }
-        // Match client via UUID, not a possibly reused local ID.
-        val client = clients.search().firstOrNull {
-            job.clientGe360Id.isNotBlank() && it.ge360Id == job.clientGe360Id
-        }
-        editHeader(EstimateRecord(clientId = client?.id ?: 0L,
-            clientGe360Id = client?.ge360Id.orEmpty(), clientName = job.clientName,
-            jobsiteId = job.ge360Id, jobsiteCode = job.code, jobsiteTitle = job.displayTitle(),
-            workType = job.workType))
+        startActivity(SimpleEstimateActivity.newIntent(this, jobsiteId = requestedJobId))
     }
 
     private fun editHeader(source: EstimateRecord) {
@@ -901,11 +911,49 @@ class EstimatesActivity : AppCompatActivity() {
             jobSpin.setSelection(if (index >= 0) index + 1 else 0)
         }
         loadJobs()
+        box.addView(jobSpin, lp52())
+
+        // Nome, cognome, via e piano: facoltativi, finiscono nel PDF.
+        val linkedClient = clientRows.firstOrNull {
+            (r.clientGe360Id.isNotBlank() && it.ge360Id == r.clientGe360Id) || (r.clientId > 0 && it.id == r.clientId)
+        }
+        val (initialFirst, initialLast) = EstimateParty.initialNames(r, linkedClient)
+        val firstName = input(initialFirst, "Nome").apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PERSON_NAME or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        val lastName = input(initialLast, "Cognome").apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PERSON_NAME or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        val workAddress = input(r.workAddress.ifBlank {
+            allJobs.firstOrNull { it.ge360Id == r.jobsiteId }?.address?.trim().orEmpty()
+        }, "Via e numero civico").apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        val workFloor = input(r.workFloor, "Piano / interno")
+        box.addView(label("Nome e cognome (facoltativi)"))
+        box.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(firstName, LinearLayout.LayoutParams(0, dp(52), 1f))
+            addView(lastName, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(8) })
+        }, lp52())
+        box.addView(label("Luogo dei lavori (facoltativo)"))
+        box.addView(workAddress, lp52())
+        box.addView(workFloor, lp52())
+
+        var shownClient = clientSpin.selectedItemPosition
         clientSpin.onItemSelectedListener = Selected {
             val keep = visibleJobs.getOrNull(jobSpin.selectedItemPosition - 1)?.ge360Id ?: r.jobsiteId
             loadJobs(keep)
+            // Solo quando si sceglie davvero un altro cliente, non all'apertura.
+            if (clientSpin.selectedItemPosition != shownClient) {
+                shownClient = clientSpin.selectedItemPosition
+                clientRows.getOrNull(shownClient - 1)?.let { c ->
+                    firstName.setText(c.firstName.trim())
+                    lastName.setText(c.lastName.trim())
+                    if (workAddress.text.isBlank()) workAddress.setText(c.address.trim())
+                }
+            }
         }
-        box.addView(jobSpin, lp52())
 
         val title = input(r.title, "Titolo preventivo")
         val workSpin = Spinner(this).apply {
@@ -956,6 +1004,11 @@ class EstimatesActivity : AppCompatActivity() {
             r.jobsiteCode = j?.code.orEmpty()
             r.jobsiteTitle = j?.displayTitle().orEmpty()
             if (c == null && j != null) r.clientName = j.clientName
+            r.clientFirstName = firstName.text.toString().trim()
+            r.clientLastName = lastName.text.toString().trim()
+            r.workAddress = workAddress.text.toString().trim()
+            r.workFloor = workFloor.text.toString().trim()
+            EstimateParty.syncClientName(r, clearWhenEmpty = false)
             r.title = title.text.toString().trim()
             if (r.workType in WORK_TYPES_UI || r.id == 0L || workSpin.selectedItemPosition != 0) r.workType = workSpin.selectedItem.toString()
             r.status = statusSpin.selectedItem.toString()
@@ -3212,6 +3265,8 @@ class EstimatesActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_ESTIMATE_ID = "ge360_estimate_id"
+        /** Con [EXTRA_ESTIMATE_ID]: apre subito l'anteprima PDF del preventivo salvato. */
+        const val EXTRA_OPEN_PDF = "ge360_open_pdf"
         private const val EXTRA_LUMP_CENTS = "ge360_lump_cents"
         fun lumpDraftIntent(context: android.content.Context, command: JarvisOperationalCommand.Estimate) =
             Intent(context, EstimatesActivity::class.java).putExtra(EXTRA_LUMP_DRAFT, true)

@@ -141,12 +141,12 @@ class WorkPreparationActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             addView(MaterialButton(this@WorkPreparationActivity).apply {
                 text = "+ PACCHETTO ATTREZZI"
-                textSize = 11f
+                textSize = 12f
                 setOnClickListener { createCustomPack(ResourceKind.TOOL) }
             }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginEnd = dp(4) })
             addView(MaterialButton(this@WorkPreparationActivity).apply {
                 text = "+ PACCHETTO MATERIALI"
-                textSize = 11f
+                textSize = 12f
                 setOnClickListener { createCustomPack(ResourceKind.MATERIAL) }
             }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginStart = dp(4) })
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(58)))

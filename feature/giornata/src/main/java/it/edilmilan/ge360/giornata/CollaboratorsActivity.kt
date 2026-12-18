@@ -149,7 +149,7 @@ class CollaboratorsActivity : AppCompatActivity() {
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 addView(TextView(this@CollaboratorsActivity).apply {
                     text = if (payment == null) "DA PAGARE" else "PAGATO"
-                    textSize = 11f
+                    textSize = 12f
                     setTypeface(typeface, Typeface.BOLD)
                     setTextColor(if (payment == null) Ge360Brand.Accent else Ge360Brand.Success)
                     setPadding(dp(10), dp(6), dp(10), dp(6))
@@ -250,7 +250,7 @@ class CollaboratorsActivity : AppCompatActivity() {
                 })
                 addView(TextView(this@CollaboratorsActivity).apply {
                     text = record.note
-                    textSize = 10.5f
+                    textSize = 12f
                     setTextColor(Ge360Brand.TextSecondary)
                     maxLines = 2
                 })
@@ -375,7 +375,7 @@ class CollaboratorsActivity : AppCompatActivity() {
         })
         addView(TextView(this@CollaboratorsActivity).apply {
             text = subtitle
-            textSize = 11f
+            textSize = 12f
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(0, dp(2), 0, 0)
         })

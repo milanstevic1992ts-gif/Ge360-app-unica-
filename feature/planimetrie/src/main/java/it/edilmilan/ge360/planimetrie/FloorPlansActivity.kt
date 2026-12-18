@@ -34,6 +34,7 @@ import android.widget.ArrayAdapter
 import android.widget.CheckBox
 import android.widget.Toast
 import it.edilmilan.ge360.preventivi.EstimateStore
+import it.edilmilan.ge360.preventivi.SurveyEstimateLinks
 import it.edilmilan.ge360.preventivi.StandardWorkCatalog
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -108,7 +109,7 @@ class FloorPlansActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private data class SurveyArchiveRow(val plan: FloorPlanRecord, val rooms: Int, val bindings: Int, val stale: Int)
+    private data class SurveyArchiveRow(val plan: FloorPlanRecord, val rooms: Int, val bindings: Int, val stale: Int, val estimateLinked: Boolean)
 
     private fun buildUi(): View {
         listRoot = geScreen()
@@ -133,9 +134,9 @@ class FloorPlansActivity : AppCompatActivity() {
                 val row = getItem(position)
                 val plan = row.plan
                 val linked = when {
-                    plan.jobsiteId.isNotBlank() && plan.estimateId.isNotBlank() -> "Cantiere + preventivo"
+                    plan.jobsiteId.isNotBlank() && row.estimateLinked -> "Cantiere + preventivo"
                     plan.jobsiteId.isNotBlank() -> "Cantiere collegato"
-                    plan.estimateId.isNotBlank() -> "Preventivo collegato"
+                    row.estimateLinked -> "Preventivo collegato"
                     else -> "Indipendente"
                 }
                 val detail = listOf(plan.kind, plan.clientName, linked, "${row.rooms} ambienti",
@@ -176,6 +177,9 @@ class FloorPlansActivity : AppCompatActivity() {
         count.text = "Aggiornamento rilievi…"
         val app = applicationContext
         loader.submit(work = {
+            val linkedPlanIds = EstimateStore(app).let { est ->
+                try { est.list().flatMap { SurveyEstimateLinks.planIdsOf(it) }.toSet() } finally { est.close() }
+            }
             FloorPlanStore(app).use { reader ->
                 reader.list().map { plan ->
                     val rooms = reader.rooms(plan.ge360Id)
@@ -187,7 +191,8 @@ class FloorPlansActivity : AppCompatActivity() {
                         room == null || !PlanGeometryQuantitiesV2.matches(binding, room,
                             wallCache.getOrPut(room.ge360Id) { reader.walls(room.ge360Id) })
                     }
-                    SurveyArchiveRow(plan, rooms.size, bindings.size, stale)
+                    SurveyArchiveRow(plan, rooms.size, bindings.size, stale,
+                        estimateLinked = plan.estimateId.isNotBlank() || plan.ge360Id in linkedPlanIds)
                 }
             }
         }) { result ->

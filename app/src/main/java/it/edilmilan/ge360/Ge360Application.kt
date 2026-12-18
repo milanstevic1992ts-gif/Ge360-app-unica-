@@ -29,6 +29,9 @@ class Ge360Application : Application() {
         // Centro diagnostico, non solo in logcat.
         GeLog.install(this)
 
+        // Barre di sistema e tastiera: uno spazio unico per tutte le schermate (Android 15+).
+        SystemBarInsets.install(this)
+
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching {

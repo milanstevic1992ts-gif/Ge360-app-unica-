@@ -582,7 +582,7 @@ object RoomPlanner {
             setSelection(RoomPricing.ALL.indexOf(room.pricingMode).coerceAtLeast(0))
         }
         val bodyPrice = decimal(room.bodyPrice, "Prezzo a corpo €")
-        val measures = TextView(context).apply { textSize = 11f; setPadding(0, dp(6), 0, dp(8)) }
+        val measures = TextView(context).apply { textSize = 12f; setPadding(0, dp(6), 0, dp(8)) }
 
         root.addView(label("Ambiente")); root.addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)))
         root.addView(label("Tipo ambiente")); root.addView(type, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)))
@@ -597,7 +597,7 @@ object RoomPlanner {
         root.addView(label("Modalità prezzo")); root.addView(pricing, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)))
         root.addView(TextView(context).apply {
             text = "A corpo: una sola voce economica per l'ambiente; la checklist descrive cosa è compreso. A misura: le voci in m²/ml ricevono automaticamente le quantità calcolate dalle misure."
-            textSize = 11f
+            textSize = 12f
         })
         root.addView(bodyPrice, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)))
 
@@ -616,7 +616,7 @@ object RoomPlanner {
         root.addView(label("Checklist lavorazioni"))
         root.addView(TextView(context).apply {
             text = "Checklist libera: puoi attivare o disattivare qualsiasi voce. Dopo l'applicazione puoi ancora modificare quantità, prezzo e descrizione della singola voce oppure aggiungerne una manuale."
-            textSize = 11f
+            textSize = 12f
             setPadding(0, 0, 0, dp(6))
         })
 

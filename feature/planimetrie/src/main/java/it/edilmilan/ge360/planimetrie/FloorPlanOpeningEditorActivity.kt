@@ -89,7 +89,7 @@ class FloorPlanOpeningEditorActivity : AppCompatActivity() {
 
         root.addView(TextView(this).apply {
             text = "La distanza è misurata dall'inizio della parete. Porte e finestre sono solo elementi del rilievo: NON vengono sottratte dai m² lordi delle pareti."
-            textSize = 11f
+            textSize = 12f
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(0, 0, 0, dp(12))
         })
@@ -224,7 +224,7 @@ class FloorPlanOpeningEditorActivity : AppCompatActivity() {
 
         root.addView(TextView(this).apply {
             text = "Parete ${fmt(wall.length)} m. L'apertura deve stare interamente dentro la parete e non sovrapporsi alle altre."
-            textSize = 11f
+            textSize = 12f
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(0, dp(3), 0, dp(8))
         })

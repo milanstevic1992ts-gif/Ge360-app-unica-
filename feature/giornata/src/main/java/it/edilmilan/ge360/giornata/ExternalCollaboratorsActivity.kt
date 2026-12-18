@@ -177,7 +177,7 @@ class ExternalCollaboratorsActivity : AppCompatActivity() {
                     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                     addView(TextView(this@ExternalCollaboratorsActivity).apply {
                         text = if (person.active) "ATTIVO" else "NON ATTIVO"
-                        textSize = 10f
+                        textSize = 12f
                         setTypeface(typeface, Typeface.BOLD)
                         setTextColor(if (person.active) Ge360Brand.Success else Ge360Brand.TextSecondary)
                     })
@@ -206,7 +206,7 @@ class ExternalCollaboratorsActivity : AppCompatActivity() {
                 if (person.note.isNotBlank()) {
                     addView(TextView(this@ExternalCollaboratorsActivity).apply {
                         text = person.note
-                        textSize = 11.5f
+                        textSize = 12f
                         setTextColor(Ge360Brand.TextSecondary)
                         setPadding(0, dp(5), 0, 0)
                         maxLines = 3
@@ -215,7 +215,7 @@ class ExternalCollaboratorsActivity : AppCompatActivity() {
                 if (last != null) {
                     addView(TextView(this@ExternalCollaboratorsActivity).apply {
                         text = "Ultimo pagamento: ${money(last.amount)} · ${formatDate(last.date)}"
-                        textSize = 11.5f
+                        textSize = 12f
                         setTypeface(typeface, Typeface.BOLD)
                         setTextColor(Ge360Brand.Forest)
                         setPadding(0, dp(7), 0, 0)
@@ -266,7 +266,7 @@ class ExternalCollaboratorsActivity : AppCompatActivity() {
                         append(formatDate(record.date))
                         if (record.jobsiteTitle.isNotBlank()) append(" · ${record.jobsiteTitle}")
                     }
-                    textSize = 10.5f
+                    textSize = 12f
                     setTextColor(Ge360Brand.TextSecondary)
                     maxLines = 2
                 })
@@ -436,7 +436,7 @@ class ExternalCollaboratorsActivity : AppCompatActivity() {
         })
         addView(TextView(this@ExternalCollaboratorsActivity).apply {
             text = subtitle
-            textSize = 11f
+            textSize = 12f
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(0, dp(2), 0, 0)
         })

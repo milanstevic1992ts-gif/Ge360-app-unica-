@@ -127,7 +127,7 @@ class OperationalDayActivity : AppCompatActivity() {
             actions.forEach { (label, action) ->
                 addView(MaterialButton(this@OperationalDayActivity).apply {
                     text = label
-                    textSize = 11f
+                    textSize = 12f
                     isAllCaps = false
                     minHeight = dp(48)
                     setOnClickListener { action() }
@@ -286,14 +286,14 @@ class OperationalDayActivity : AppCompatActivity() {
                 })
                 addView(TextView(this@OperationalDayActivity).apply {
                     text = subtitle
-                    textSize = 11.5f
+                    textSize = 12f
                     setTextColor(Ge360Brand.TextSecondary)
                     setPadding(0, dp(4), 0, 0)
                 })
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if (onDone != null) addView(MaterialButton(this@OperationalDayActivity).apply {
                 text = "Fatto"
-                textSize = 11f
+                textSize = 12f
                 isAllCaps = false
                 setOnClickListener { onDone() }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)))
@@ -358,7 +358,7 @@ class OperationalDayActivity : AppCompatActivity() {
             })
             addView(TextView(this@OperationalDayActivity).apply {
                 text = subtitle
-                textSize = 11.5f
+                textSize = 12f
                 setTextColor(Ge360Brand.TextSecondary)
                 setPadding(0, dp(2), 0, 0)
             })

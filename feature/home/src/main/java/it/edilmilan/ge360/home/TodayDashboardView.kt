@@ -203,7 +203,7 @@ class TodayDashboardView @JvmOverloads constructor(
         if (activeJobs.isNotEmpty()) {
             addView(TextView(context).apply {
                 text = "Prossimi cantieri · ${activeJobs.take(3).joinToString("  ·  ") { it.displayTitle() }}"
-                textSize = 11.5f
+                textSize = 12f
                 setTextColor(Ge360Brand.TextSecondary)
                 setPadding(dp(4), dp(8), dp(4), 0)
                 setOnClickListener { context.startActivity(Intent(context, JobsitesActivity::class.java)) }
@@ -227,7 +227,7 @@ class TodayDashboardView @JvmOverloads constructor(
                     orientation = VERTICAL
                     addView(TextView(context).apply {
                         text = "PROMEMORIA"
-                        textSize = 11f
+                        textSize = 12f
                         letterSpacing = 0.06f
                         setTypeface(typeface, Typeface.BOLD)
                         setTextColor(Ge360Brand.PrimaryDark)
@@ -242,7 +242,7 @@ class TodayDashboardView @JvmOverloads constructor(
                 }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 addView(MaterialButton(context).apply {
                     text = "＋ NOTA"
-                    textSize = 10f
+                    textSize = 12f
                     setOnClickListener { showAddReminderDialog() }
                 }, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
             })
@@ -264,7 +264,7 @@ class TodayDashboardView @JvmOverloads constructor(
                 if (reminders.size > 8) {
                     addView(TextView(context).apply {
                         text = "+ ${reminders.size - 8} altri promemoria"
-                        textSize = 11f
+                        textSize = 12f
                         setTextColor(Ge360Brand.TextSecondary)
                         setPadding(dp(4), dp(7), dp(4), 0)
                     })
@@ -274,7 +274,7 @@ class TodayDashboardView @JvmOverloads constructor(
             if (futureReminderCount > 0) {
                 addView(TextView(context).apply {
                     text = "📅 $futureReminderCount ${if (futureReminderCount == 1) "promemoria programmato" else "promemoria programmati"} per i prossimi giorni"
-                    textSize = 11f
+                    textSize = 12f
                     setTextColor(Ge360Brand.TextSecondary)
                     setPadding(dp(4), dp(8), dp(4), 0)
                 })
@@ -311,7 +311,7 @@ class TodayDashboardView @JvmOverloads constructor(
                 })
                 addView(TextView(context).apply {
                     text = "${job?.displayTitle() ?: "Generale"} · ${reminderWhenLabel(task)}"
-                    textSize = 10.5f
+                    textSize = 12f
                     setTextColor(Ge360Brand.TextSecondary)
                     setPadding(0, dp(2), 0, 0)
                 })
@@ -319,7 +319,7 @@ class TodayDashboardView @JvmOverloads constructor(
 
             addView(MaterialButton(context).apply {
                 text = "DOMANI"
-                textSize = 9f
+                textSize = 12f
                 setOnClickListener { snoozeReminderTomorrow(task) }
             }, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)))
         })
@@ -389,20 +389,20 @@ class TodayDashboardView @JvmOverloads constructor(
 
         body.addView(TextView(context).apply {
             text = "Collega a"
-            textSize = 11f
+            textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
         })
         body.addView(jobSpinner, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
         body.addView(TextView(context).apply {
             text = "Nota / cosa da fare"
-            textSize = 11f
+            textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             setPadding(0, dp(8), 0, 0)
         })
         body.addView(noteInput, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(90)))
         body.addView(TextView(context).apply {
             text = "Quando deve comparire"
-            textSize = 11f
+            textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             setPadding(0, dp(8), 0, 0)
         })
@@ -524,7 +524,7 @@ class TodayDashboardView @JvmOverloads constructor(
         setPadding(0, 0, 0, dp(10))
         addView(TextView(context).apply {
             text = title
-            textSize = 11f
+            textSize = 12f
             letterSpacing = 0.08f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Ge360Brand.PrimaryDark)
@@ -573,7 +573,7 @@ class TodayDashboardView @JvmOverloads constructor(
         })
         addView(TextView(context).apply {
             text = label
-            textSize = 9f
+            textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Ge360Brand.TextSecondary)
             gravity = Gravity.CENTER

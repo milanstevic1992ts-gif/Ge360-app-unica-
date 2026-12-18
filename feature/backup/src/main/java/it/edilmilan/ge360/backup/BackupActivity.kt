@@ -152,7 +152,7 @@ class BackupActivity : AppCompatActivity() {
         root.addView(list)
         root.addView(TextView(this).apply {
             text = "Sicurezza backup: senza password GE360 crea solo copie locali private. Per copiare su telefono o Drive è obbligatorio un backup cifrato (AES-256-GCM). Custodisci la password fuori dal telefono. I vecchi ZIP non vengono cifrati automaticamente; proteggi anche le copie esterne già esistenti. La copia interna può sparire disinstallando l'app."
-            textSize = 11f; setPadding(dp(2), dp(14), dp(2), 0)
+            textSize = 12f; setPadding(dp(2), dp(14), dp(2), 0)
         })
         return scroll
     }

@@ -20,6 +20,7 @@ android {
 dependencies {
     implementation(project(":core:common"))
     implementation(project(":feature:cantieri"))
+    implementation(project(":feature:clienti"))
     implementation(project(":feature:giornata"))
     implementation(project(":feature:preventivi"))
     implementation(project(":feature:spese"))
