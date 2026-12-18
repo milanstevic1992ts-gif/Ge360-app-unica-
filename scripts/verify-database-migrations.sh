@@ -30,6 +30,14 @@ while IFS= read -r file; do
   fi
 done < <(grep -RlE --include='*.kt' 'DB_VERSION[[:space:]]*=[[:space:]]*[0-9]+' app feature core)
 
+# Ogni database GE360 deve usare l'helper conservativo: il gestore predefinito
+# di Android cancella in silenzio un file corrotto.
+while IFS= read -r file; do
+  [[ "$file" == "$helper" ]] && continue
+  echo "Database senza helper conservativo (usa PreservingSQLiteOpenHelper): $file" >&2
+  failed=1
+done < <(grep -RlE --include='*.kt' ':[[:space:]]*SQLiteOpenHelper[[:space:]]*\(' app feature core | grep -v -e '/src/test/' -e '/src/androidTest/' || true)
+
 if [[ "$failed" -ne 0 ]]; then
   exit 1
 fi
