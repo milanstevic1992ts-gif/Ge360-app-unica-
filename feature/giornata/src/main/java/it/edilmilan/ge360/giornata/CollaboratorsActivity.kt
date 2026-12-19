@@ -1,7 +1,7 @@
 package it.edilmilan.ge360.giornata
 
+import it.edilmilan.ge360.core.common.economy.MoneyInput
 import android.Manifest
-import android.app.DatePickerDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -462,7 +462,10 @@ open class CollaboratorsActivity : AppCompatActivity() {
                 else MaterialAlertDialogBuilder(this).setTitle("Eliminare il pagamento?")
                     .setMessage("Viene tolto anche dalle Spese. Lo storico delle modifiche resta in archivio.")
                     .setNegativeButton("Annulla", null)
-                    .setPositiveButton("Elimina") { _, _ -> write("Pagamento eliminato") { FinanceStore(applicationContext).use { it.delete(payment.id) } } }
+                    .setPositiveButton("Elimina") { _, _ -> write("Pagamento eliminato") {
+                        FinanceStore(applicationContext).use { it.delete(payment.id) }
+                        it.edilmilan.ge360.spese.FireflyFinanceSync.deleteAsync(applicationContext, payment.fireflyId)
+                    } }
                     .show()
             }.show()
     }
@@ -493,27 +496,8 @@ open class CollaboratorsActivity : AppCompatActivity() {
         return form
     }
 
-    /** The numeric keyboard offers a comma or a dot depending on the phone: accept both. */
-    private fun moneyInput(cents: Long?): EditText = EditText(this).apply {
-        applyGe360Input()
-        isSingleLine = true
-        keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789.,")
-        setRawInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
-        cents?.let { setText(MoneyInput.format(it)) }
-    }
-
-    private fun dateButton(label: String, initial: LocalDate, onChange: (LocalDate) -> Unit): MaterialButton {
-        var selected = initial
-        val button = geSecondaryButton(label + initial.format(day)) {}
-        button.setOnClickListener {
-            DatePickerDialog(this, { _, y, m, d ->
-                selected = LocalDate.of(y, m + 1, d)
-                button.text = label + selected.format(day)
-                onChange(selected)
-            }, selected.year, selected.monthValue - 1, selected.dayOfMonth).show()
-        }
-        return button
-    }
+    private fun moneyInput(cents: Long?): EditText = geMoneyInput(cents)
+    private fun dateButton(label: String, initial: LocalDate, onChange: (LocalDate) -> Unit): MaterialButton = geDateButton(label, initial, onChange)
 
     private fun watch(input: EditText, changed: () -> Unit) = input.addTextChangedListener(object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -849,20 +833,7 @@ open class CollaboratorsActivity : AppCompatActivity() {
     private fun notificationsGranted(): Boolean = Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    /** Short buttons side by side; with enlarged text they stack instead of being cut. */
-    private fun compact(vararg buttons: MaterialButton): LinearLayout = LinearLayout(this).apply {
-        val stacked = resources.configuration.fontScale > 1.25f && buttons.size > 1
-        orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-        setPadding(0, dp(GeSpace.SM), 0, 0)
-        buttons.forEachIndexed { index, button ->
-            button.minWidth = 0
-            button.minimumWidth = 0
-            button.setPadding(dp(GeSpace.XS), 0, dp(GeSpace.XS), 0)
-            addView(button, LinearLayout.LayoutParams(if (stacked) -1 else 0, -2, if (stacked) 0f else 1f).apply {
-                if (index > 0) { if (stacked) topMargin = dp(GeSpace.XS) else marginStart = dp(GeSpace.SM) }
-            })
-        }
-    }
+    private fun compact(vararg buttons: MaterialButton): LinearLayout = geCompactRow(*buttons)
 
     private fun payText(profile: PersonnelPayDefault): String = profile.type.label + " · " + money(profile.rateCents) + when (profile.type) {
         PersonnelPayType.SQUARE_METRE -> "/m²"

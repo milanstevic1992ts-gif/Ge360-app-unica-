@@ -41,6 +41,8 @@ data class ScannerDocument(
     companion object {
         const val STATUS_REVIEWED = "REVIEWED"
         const val STATUS_EXPENSE_CREATED = "EXPENSE_CREATED"
+        /** The operator said it has no cost of its own, for example a DDT already billed. */
+        const val STATUS_NO_EXPENSE = "NO_EXPENSE"
     }
 }
 
@@ -223,6 +225,14 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             put("status", ScannerDocument.STATUS_EXPENSE_CREATED)
             put("updated_at", System.currentTimeMillis())
         }, "id=?", arrayOf(id.toString())))
+    }
+
+    fun markWithoutExpense(ge360Id: String, without: Boolean) {
+        requireSingleUpdate(writableDatabase.update(TABLE, ContentValues().apply {
+            put("status", if (without) ScannerDocument.STATUS_NO_EXPENSE else ScannerDocument.STATUS_REVIEWED)
+            put("expense_ge360_id", "")
+            put("updated_at", System.currentTimeMillis())
+        }, "ge360_id=?", arrayOf(ge360Id)))
     }
 
     /** User deletion never removes a shared file; only managed paths may be deleted. */

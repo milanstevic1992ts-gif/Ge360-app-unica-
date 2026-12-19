@@ -144,17 +144,24 @@ class InvoiceReviewActivity : AppCompatActivity() {
         }
         val linkAllowed = ref != null && balance != null && balance.remaining > 0 && !duplicate && !special && !proposal.blocked &&
             (!legacyUnverified || oldLink != null)
-        body.addView(gePrimaryButton("Collega pagamento già registrato") {
+        if (linkAllowed && balance != null) body.addView(gePrimaryButton("Registra pagamento in Spese") {
             if (!verified.isChecked) { toast("Verifica prima il PDF e gli importi"); return@gePrimaryButton }
-            if (ref == null || due == null || !linkAllowed) return@gePrimaryButton
+            val all = documents.list()
+            val ledger = DocumentExpensePolicy.Ledger(finance.all())
+            geDocumentExpenseDialog(DocumentExpensePolicy.Item(doc, DocumentNeed.TO_PAY, balance.remaining,
+                if (balance.paid == 0L) DocumentExpensePolicy.overlapping(doc, all, ledger) else emptyList())) { render() }
+        })
+        body.addView(geSecondaryButton("Collega pagamento già registrato") {
+            if (!verified.isChecked) { toast("Verifica prima il PDF e gli importi"); return@geSecondaryButton }
+            if (ref == null || due == null || !linkAllowed) return@geSecondaryButton
             if (InvoiceIntelligence.cents(total.text.toString()) != due ||
                 (taxable.text.isNotBlank() && InvoiceIntelligence.cents(taxable.text.toString()) != InvoiceIntelligence.stored(doc.taxableAmount)) ||
                 (vat.text.isNotBlank() && InvoiceIntelligence.cents(vat.text.toString()) != InvoiceIntelligence.stored(doc.vatAmount))) {
-                toast("Salva prima gli importi modificati"); return@gePrimaryButton
+                toast("Salva prima gli importi modificati"); return@geSecondaryButton
             }
             choosePayment(doc,ref,due,if (legacyUnverified) oldLink else null)
         }.apply { isEnabled = linkAllowed })
-        body.addView(geSignatureText("Registra gli acconti e saldi realmente pagati nel modulo Spese con data del pagamento, poi collegali qui. Nessuna nuova uscita viene creata da questa schermata.",GeType.BODY_SM))
+        body.addView(geSignatureText("Registra qui acconti e saldo: finiscono da soli nelle Spese aziendali. Se il pagamento è già in Spese, collegalo e non verrà contato due volte.",GeType.BODY_SM))
         root.addView(ScrollView(this).apply { addView(body) },LinearLayout.LayoutParams(-1,0,1f))
         setContentView(root)
     }

@@ -8,6 +8,7 @@ import it.edilmilan.ge360.spese.FinanceRecord
 import it.edilmilan.ge360.spese.FinanceScope
 import it.edilmilan.ge360.spese.FinanceStore
 import it.edilmilan.ge360.spese.FinanceType
+import it.edilmilan.ge360.spese.FireflyFinanceSync
 import it.edilmilan.ge360.spese.PossibleDuplicateExpense
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -213,7 +214,11 @@ internal object PieceworkPay {
     /** Cancels one payment made here: reversal in Compensi, then removal from Spese. Safe to repeat. */
     fun cancel(context: Context, paymentId: String) {
         CompensationStore(context).use { it.reverseGeneratedPayment(paymentId) }
-        FinanceStore(context).use { it.deleteReversedCompensation(paymentId) }
+        FinanceStore(context).use { finance ->
+            val fireflyId = finance.getByGe360Id(ExpenseControlPolicy.COMPENSATION_PREFIX + paymentId)?.fireflyId.orEmpty()
+            finance.deleteReversedCompensation(paymentId)
+            FireflyFinanceSync.deleteAsync(context, fireflyId)
+        }
     }
 
     fun paymentOf(expenseId: String): String? =

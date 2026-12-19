@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.giornata
 
+import it.edilmilan.ge360.core.common.economy.MoneyInput
 import it.edilmilan.ge360.spese.FinanceRecord
 import org.junit.Assert.*
 import org.junit.Test

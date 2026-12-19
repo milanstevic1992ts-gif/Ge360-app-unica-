@@ -5,9 +5,11 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.content.res.Configuration
+import it.edilmilan.ge360.core.common.economy.ExpenseInbox
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.GeLog
 import it.edilmilan.ge360.jarvis.JarvisProactiveScheduler
+import it.edilmilan.ge360.scanner.DocumentExpenses
 import it.edilmilan.ge360.sync.DataHubAutoSync
 import it.edilmilan.ge360.core.backup.BackupScratchV9
 import it.edilmilan.ge360.core.backup.RestoreRecoveryState
@@ -29,6 +31,9 @@ class Ge360Application : Application() {
         // Dopo questa riga gli errori finiscono anche in un file leggibile dal
         // Centro diagnostico, non solo in logcat.
         GeLog.install(this)
+
+        // Spese mostra quanti documenti aspettano ancora un importo.
+        ExpenseInbox.counter = DocumentExpenses::pendingCount
 
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->

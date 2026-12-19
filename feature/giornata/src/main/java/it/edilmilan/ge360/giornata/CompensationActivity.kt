@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.giornata
 
+import it.edilmilan.ge360.core.common.economy.MoneyInput
 import android.graphics.Color
 import android.os.Bundle
 import android.text.InputType

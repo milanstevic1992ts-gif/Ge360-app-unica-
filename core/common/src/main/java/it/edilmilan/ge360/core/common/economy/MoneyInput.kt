@@ -1,4 +1,4 @@
-package it.edilmilan.ge360.giornata
+package it.edilmilan.ge360.core.common.economy
 
 import java.math.BigDecimal
 
@@ -9,7 +9,7 @@ import java.math.BigDecimal
  * 550,50 and 550.50 are the same amount, 1.200 is one thousand two hundred.
  * Anything doubtful returns null: a wrong payment is worse than asking again.
  */
-internal object MoneyInput {
+object MoneyInput {
     private val plain = Regex("^\\d{1,9}$")
     private val decimal = Regex("^\\d{1,9}[.,]\\d{1,2}$")
     private val thousands = Regex("^[1-9]\\d{0,2}(\\.\\d{3})+(,\\d{1,2})?$")
