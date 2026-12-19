@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.GeLog
 import it.edilmilan.ge360.jarvis.JarvisProactiveScheduler
+import it.edilmilan.ge360.sync.DataHubAutoSync
 import it.edilmilan.ge360.core.backup.BackupScratchV9
 import it.edilmilan.ge360.core.backup.RestoreRecoveryState
 import java.io.PrintWriter
@@ -56,6 +57,7 @@ class Ge360Application : Application() {
             kotlin.concurrent.thread(name="ge360-startup-scheduler") {
                 if (!RestoreRecoveryState.hasPending(app)) {
                     runCatching { JarvisProactiveScheduler.schedule(app) }
+                    runCatching { DataHubAutoSync.schedule(app) }
                     runCatching { it.edilmilan.ge360.agenda.AgendaReminderScheduler.reschedule(app) }
                 }
             }

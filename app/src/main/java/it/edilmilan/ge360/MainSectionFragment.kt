@@ -51,6 +51,8 @@ import it.edilmilan.ge360.preventivi.EstimateStore
 import it.edilmilan.ge360.preventivi.EstimatesActivity
 import it.edilmilan.ge360.scanner.ScannerActivity
 import it.edilmilan.ge360.spese.ExpensesActivity
+import it.edilmilan.ge360.sync.DataHubAutoSync
+import it.edilmilan.ge360.sync.DataHubFileSync
 import it.edilmilan.ge360.sync.DataHubSyncCoordinator
 
 /**
@@ -306,6 +308,26 @@ class MainSectionFragment : Fragment() {
                 }.onFailure {
                     Toast.makeText(host, "Ricezione non disponibile: verifica baseline, coda e connessione.", Toast.LENGTH_LONG).show()
                 }
+            }
+        }
+        secondaryButton("Sincronizzazione automatica") {
+            val app = requireContext().applicationContext
+            val active = DataHubAutoSync.enabled(app)
+            androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                .setTitle(if (active) "Automatica: attiva" else "Automatica: spenta")
+                .setMessage("Circa ogni ora GE360 invia le modifiche al tuo server. Foto e documenti partono solo " +
+                    "con una rete senza limiti di dati, di solito il Wi-Fi. Gli impegni privati restano sul telefono.\n\n" +
+                    DataHubSyncCoordinator.lastStatus(app).ifBlank { "Nessuna sincronizzazione registrata." } + "\n" +
+                    DataHubFileSync.lastStatus(app))
+                .setNegativeButton("Chiudi", null)
+                .setPositiveButton(if (active) "Spegni" else "Attiva") { _, _ -> DataHubAutoSync.setEnabled(app, !active) }
+                .show()
+        }
+        secondaryButton("Carica foto e documenti ora") {
+            val app = requireContext().applicationContext
+            Toast.makeText(app, "Caricamento avviato…", Toast.LENGTH_SHORT).show()
+            DataHubFileSync.runAsync(app, 100) { result ->
+                context?.let { Toast.makeText(it, result.message, Toast.LENGTH_LONG).show() }
             }
         }
         secondaryButton("Sincronizza Data Hub ora") {

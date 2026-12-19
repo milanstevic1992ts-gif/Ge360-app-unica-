@@ -24,6 +24,18 @@ internal object DataHubProtocol {
         require(sha.matches(it) || (rev == 0 && it.isEmpty())) { "Checksum Data Hub non valido" }
     }
 
+    /**
+     * Modules this server declares. An older server without the list gets everything
+     * except [LATER_MODULES], which it would reject together with the whole request.
+     */
+    fun supported(capabilities: JSONObject?, wanted: Collection<String>): Set<String> {
+        val rows = capabilities?.optJSONArray("syncModules")
+            ?: return wanted.filter { it !in LATER_MODULES }.toSet()
+        val declared = (0 until rows.length()).mapNotNull { rows.opt(it) as? String }.toSet()
+        return wanted.filter { it in declared }.toSet()
+    }
+    private val LATER_MODULES = setOf("compensi", "agenda")
+
     fun state(response: JSONObject): Map<String, State> {
         val rows = response.getJSONArray("modules")
         val result = linkedMapOf<String, State>()
