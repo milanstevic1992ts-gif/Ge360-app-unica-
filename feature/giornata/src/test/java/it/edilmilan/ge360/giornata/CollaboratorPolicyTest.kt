@@ -27,6 +27,9 @@ class CollaboratorPolicyTest {
         assertNull(CollaboratorPolicy.weeklyCents(slobodan, PersonnelPayDefault("slobodan", PersonnelPayType.BODY, 60000, 1)))
         assertNull(CollaboratorPolicy.weeklyCents(slobodan.copy(active = false), null))
         assertNull(CollaboratorPolicy.weeklyCents(person("Marco"), null))
+        val external = person("Ali", ExternalCollaboratorLedger.roleFor("Pittore"))
+        assertNull(CollaboratorPolicy.weeklyCents(external, null))
+        assertEquals(40000L, CollaboratorPolicy.weeklyCents(external, PersonnelPayDefault("ali", PersonnelPayType.WEEKLY, 40000, 1)))
     }
 
     @Test fun weekStateReadsBothArchives() {

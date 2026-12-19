@@ -25,8 +25,9 @@ internal object CollaboratorPolicy {
 
     /** Null when the person is not paid by the week. */
     fun weeklyCents(person: PersonnelRecord, profile: PersonnelPayDefault?): Long? = when {
-        !person.active || ExternalCollaboratorLedger.isExternal(person) -> null
+        !person.active -> null
         profile != null -> profile.rateCents.takeIf { profile.type == PersonnelPayType.WEEKLY }
+        ExternalCollaboratorLedger.isExternal(person) -> null
         person.name.trim().equals(SlobodanWeeklyPay.PERSON_NAME, true) -> SLOBODAN_WEEKLY_CENTS
         else -> null
     }
@@ -43,6 +44,15 @@ internal object CollaboratorPolicy {
         val settled = rows.all { it.status == CompensationAccrualStatus.CONFIRMED && remaining(it) == 0L }
         return if (settled) WeekPayState.PAID else WeekPayState.LEDGER_DUE
     }
+
+    /** Weeks before the first recorded payment were never managed here: they are not missing. */
+    fun knownWeeks(monday: LocalDate, count: Int, recorded: Collection<LocalDate>): List<LocalDate> {
+        val first = recorded.minOrNull() ?: return listOf(monday)
+        return (0 until count).map { monday.minusWeeks(it.toLong()) }.filter { it == monday || !it.isBefore(first) }
+    }
+
+    fun category(person: PersonnelRecord): String =
+        if (ExternalCollaboratorLedger.isExternal(person)) ExternalCollaboratorLedger.CATEGORY else SlobodanWeeklyPay.CATEGORY
 
     /** Names are unique in the archive: saving a homonym would replace the existing person. */
     fun nameTaken(name: String, ownId: String, people: List<PersonnelRecord>): Boolean =
@@ -63,6 +73,14 @@ internal object WeeklyPayReader {
             SlobodanWeeklyPay.isPaid(finance, person, monday), agreements, accruals) { ledger.balance(it).remainingCents }
         return Week(person, monday, cents, state)
     }
+
+    fun unpaidMonths(people: List<PersonnelRecord>, agreements: List<CompensationAgreementV1>,
+                     expenses: List<it.edilmilan.ge360.spese.FinanceRecord>, today: LocalDate): List<Pair<PersonnelRecord, MonthlyPay.Month>> =
+        people.flatMap { person ->
+            MonthlyPay.open(person, PersonnelPayRules.current(agreements, person.ge360Id),
+                PersonnelPayRules.since(agreements, person.ge360Id, PersonnelPayType.MONTHLY), expenses, today)
+                .filter { month -> month.state == MonthPayState.DUE }.map { month -> person to month }
+        }
 
     fun unpaid(people: List<PersonnelRecord>, monday: LocalDate, finance: it.edilmilan.ge360.spese.FinanceStore,
                ledger: CompensationStore): List<Week> {

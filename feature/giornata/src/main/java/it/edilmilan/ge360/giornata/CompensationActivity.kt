@@ -254,7 +254,11 @@ class CompensationActivity : AppCompatActivity() {
             }
             box.addView(text(person.name + " · " + person.role, 18f, true))
             box.addView(text(profile?.let { "${it.type.label} · ${money(it.rateCents)}" +
-                if (it.type == PersonnelPayType.SQUARE_METRE) "/m²" else "" }
+                when (it.type) {
+                    PersonnelPayType.SQUARE_METRE -> "/m²"
+                    PersonnelPayType.MONTHLY -> "/mese"
+                    else -> ""
+                } }
                 ?: "Paga predefinita da impostare", 13f, false))
             val week = CompensationLedgerRulesV1.currentWeekStart()
             val actual = daily.sessionsForPersonnel(person, week, week.plusDays(6)).sumOf { it.durationMinutes() }
@@ -271,8 +275,18 @@ class CompensationActivity : AppCompatActivity() {
                     .setMessage(plans.joinToString("\n") { "${it.workDate} · ${it.jobsiteTitle} · ${it.plannedMinutes / 60}h ${it.plannedMinutes % 60}m" })
                     .setPositiveButton("Chiudi", null).show()
             })
-            box.addView(gePrimaryButton(if (profile == null) "Imposta paga" else "Registra maturato") {
-                if (profile == null) editPayProfile(person) else accrueFromProfile(person, profile)
+            box.addView(gePrimaryButton(when (profile?.type) {
+                null -> "Imposta paga"
+                PersonnelPayType.MONTHLY -> "Apri paga mensile"
+                else -> "Registra maturato"
+            }) {
+                when {
+                    profile == null -> editPayProfile(person)
+                    // Monthly pay lives in one place only, or it would be counted twice.
+                    profile.type == PersonnelPayType.MONTHLY ->
+                        startActivity(Intent(this, CollaboratorsActivity::class.java).putExtra(EXTRA_PERSON_ID, person.ge360Id))
+                    else -> accrueFromProfile(person, profile)
+                }
             })
             if (profile != null) details.addView(action("Modifica paga predefinita") { editPayProfile(person) })
             box.addView(geSecondaryButton("Assegna a cantiere") { planPerson(person) })
@@ -333,7 +347,7 @@ class CompensationActivity : AppCompatActivity() {
                 val balance = ledger.balance(row)
                 card.addView(text("Pagato registrato: ${money(balance.paidCents)} · Residuo: ${money(balance.remainingCents)}", 14f, true))
                 if (balance.remainingCents > 0L) card.addView(gePrimaryButton("Registra pagamento") { recordPayment(row) })
-            } else card.addView(text("Stato: ${row.status.name}", 12f, false))
+            } else card.addView(text("Stato: " + if (row.status == CompensationAccrualStatus.VOIDED) "annullato" else "bozza", 12f, false))
             val allocated = allocationRows[row.ge360Id].orEmpty()
             val residualAllocation = ExpenseControlPolicy
                 .remainingAllocation(row.amountCents, allocated.map { it.cents })
@@ -646,7 +660,7 @@ class CompensationActivity : AppCompatActivity() {
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(text("Tipo di paga", 13f, true)); addView(mode)
-            addView(text("Importo settimanale, tariffa al m² o importo a corpo", 13f, false)); addView(rate)
+            addView(text("Importo a settimana, importo al mese, tariffa al m² o importo a corpo", 13f, false)); addView(rate)
         }
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Paga di ${person.name}")
             .setMessage("Valore gestionale predefinito per le prossime registrazioni. Non crea un debito, un pagamento o una busta paga. I compensi storici restano invariati.")
@@ -681,7 +695,7 @@ class CompensationActivity : AppCompatActivity() {
             val amount = runCatching {
                 val cents = parseMoney(rate.text.toString())
                 val qty = if (profile.type == PersonnelPayType.SQUARE_METRE)
-                    BigDecimal(quantity.text.toString().trim().replace(',', '.')) else null
+                    requireNotNull(SquareMetres.parse(quantity.text.toString())) { "Scrivi i m², per esempio 42,5" } else null
                 PersonnelPayRules.amount(profile.type, cents, qty)
             }.getOrNull()
             preview.text = if (amount == null) "Maturato: completa i dati" else "Maturato proposto: " + money(amount)
@@ -704,7 +718,7 @@ class CompensationActivity : AppCompatActivity() {
                 runCatching {
                     val cents = parseMoney(rate.text.toString())
                     val qty = if (profile.type == PersonnelPayType.SQUARE_METRE)
-                        BigDecimal(quantity.text.toString().trim().replace(',', '.')) else null
+                        requireNotNull(SquareMetres.parse(quantity.text.toString())) { "Scrivi i m², per esempio 42,5" } else null
                     val amount = PersonnelPayRules.amount(profile.type, cents, qty)
                     val day = LocalDate.parse(date.text.toString().trim())
                     val start = if (profile.type == PersonnelPayType.WEEKLY) CompensationLedgerRulesV1.isoWeekStart(day) else day
@@ -718,6 +732,7 @@ class CompensationActivity : AppCompatActivity() {
                         PersonnelPayType.WEEKLY -> "Fisso settimanale"
                         PersonnelPayType.SQUARE_METRE -> "${qty!!.stripTrailingZeros().toPlainString()} m² × ${money(cents)}/m²"
                         PersonnelPayType.BODY -> "A corpo"
+                        PersonnelPayType.MONTHLY -> error("La paga mensile si registra da Collaboratori")
                     } + if (note.isBlank()) "" else " · $note"
                     val agreementDescription = if (profile.type == PersonnelPayType.SQUARE_METRE)
                         WorkforceMonthlyReport.quantityDescription(requireNotNull(qty), cents, label) else label
