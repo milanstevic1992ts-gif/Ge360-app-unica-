@@ -240,7 +240,8 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
     fun ensurePersonnelCatalog() {
         val known = linkedMapOf<String, Pair<String, Double>>()
         configuredRatesFromPrefs().forEach { (name, rate) -> known[collaboratorKey(name)] = name to rate }
-        readableDatabase.query("work_sessions",arrayOf("collaborator","hourly_rate"),null,null,
+        // Sessions already linked by UUID belong to a known person, whatever the old name was.
+        readableDatabase.query("work_sessions",arrayOf("collaborator","hourly_rate"),"personnel_id=''",null,
             null,null,"started_at ASC").use { c ->
             while(c.moveToNext()) {
                 val name=c.getString(0)
@@ -296,13 +297,28 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
             record.ge360Id = existingByName.ge360Id
             record.createdAt = existingByName.createdAt
         }
+        val previousName = if (record.id > 0) getPersonnel(record.ge360Id)?.name.orEmpty() else ""
         val values = personnelValues(record)
         val id = if (record.id > 0) {
             writableDatabase.update(PERSONNEL_TABLE, values, "id=?", arrayOf(record.id.toString()))
             record.id
         } else writableDatabase.insertOrThrow(PERSONNEL_TABLE, null, values).also { record.id = it }
+        // A renamed person must not be recreated from the rate saved under the old name.
+        if (previousName.isNotBlank() && collaboratorKey(previousName) != collaboratorKey(record.name)) {
+            removeRateFromPrefs(previousName)
+            // Old sessions were matched only by name: link them by UUID or they would lose their owner.
+            writableDatabase.update("work_sessions", ContentValues().apply { put("personnel_id", record.ge360Id) },
+                "personnel_id='' AND collaborator=? COLLATE NOCASE", arrayOf(previousName.trim()))
+        }
         setRateInPrefs(record.name, record.hourlyRate)
         return id
+    }
+
+    /** True only the first time, once per installation. */
+    internal fun claimWeeklySeed(): Boolean {
+        if (prefs.getBoolean(KEY_WEEKLY_SEED, false)) return false
+        prefs.edit().putBoolean(KEY_WEEKLY_SEED, true).apply()
+        return true
     }
 
     fun setPersonnelActive(ge360Id: String, active: Boolean) {
@@ -938,6 +954,12 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
         prefs.edit().putString(KEY_LABOR_RATES, rates.toString()).apply()
     }
 
+    private fun removeRateFromPrefs(collaborator: String) {
+        val rates = ratesObject()
+        rates.remove(collaboratorKey(collaborator))
+        prefs.edit().putString(KEY_LABOR_RATES, rates.toString()).apply()
+    }
+
     private fun collaboratorKey(value: String): String = value.trim().lowercase(Locale.ROOT)
 
     private fun legacyHourlyCost(): Double = prefs.getString(KEY_HOURLY_COST_LEGACY, "0")?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
@@ -957,6 +979,7 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
         private const val STANDARD_DAY_MINUTES = 480
         private const val PREFS = "ge360_giornata_settings"
         private const val KEY_LABOR_RATES = "labor_rates_json"
+        private const val KEY_WEEKLY_SEED = "weekly_seed_done"
         private const val KEY_HOURLY_COST_LEGACY = "hourly_cost"
     }
 }

@@ -70,7 +70,7 @@ internal object SmartNavigation {
         Destination("Attrezzi e materiali", "magazzino furgone", Route.TOOLS),
         Destination("Jarvis", "assistente ia", Route.JARVIS),
         Destination("Backup", "ripristino sicurezza", Route.BACKUP),
-        Destination("Collaboratori", "storico pagamenti promemoria", Route.COLLABORATORS),
+        Destination("Collaboratori", "squadra dipendenti operai pagamenti settimana promemoria", Route.COLLABORATORS),
         Destination("Collaboratori esterni", "artigiani idraulici elettricisti subappalti", Route.EXTERNAL),
         Destination("Settimana cantieri", "calendario squadre pianificazione", Route.WEEK_PLAN),
         Destination("La mia giornata", "priorità oggi impegni", Route.DAY_PLAN),

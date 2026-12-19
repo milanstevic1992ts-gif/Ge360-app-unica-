@@ -150,7 +150,7 @@ class CompensationActivity : AppCompatActivity() {
         }
         viewMode = savedInstanceState?.getString("workforce_view")?.takeIf { it in listOf("Personale", "Compensi") }
             ?: if (requestedJobId.isNotBlank()) "Compensi" else "Personale"
-        personFilter = savedInstanceState?.getString("workforce_person").orEmpty()
+        personFilter = savedInstanceState?.getString("workforce_person") ?: intent.getStringExtra(EXTRA_PERSON_ID).orEmpty()
         scopeToJob = savedInstanceState?.getBoolean("workforce_site_scope") ?: requestedJobId.isNotBlank()
         pendingInvoiceAccrualId = savedInstanceState?.getString("pending_invoice_accrual_id")
         pendingProofPaymentId = savedInstanceState?.getString("pending_proof_payment_id")
@@ -241,11 +241,7 @@ class CompensationActivity : AppCompatActivity() {
             geSecondaryButton("Paghe settimanali") { reviewWeeklyPay() }
         ))
         body.addView(geSecondaryButton("Statistiche mensili") { showMonthlyIntelligence() })
-        val legacy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
-            addView(geSecondaryButton("Collaboratori · storico") { startActivity(Intent(this@CompensationActivity, CollaboratorsActivity::class.java)) })
-            addView(geSecondaryButton("Esterni · storico") { startActivity(Intent(this@CompensationActivity, ExternalCollaboratorsActivity::class.java)) })
-        }
-        geAdvancedSection(body, legacy, false, "Registri precedenti")
+        body.addView(geSecondaryButton("Collaboratori ed esterni") { startActivity(Intent(this, CollaboratorsActivity::class.java)) })
         body.addView(text("Ore, maturato e pagamenti sono registrazioni distinte.", 13f, false))
         val activePeople = people.filter { it.active && (personFilter.isBlank() || it.ge360Id == personFilter) }
         if (activePeople.isEmpty()) body.addView(text("Nessuna persona attiva per questo filtro.", 13f, false))
@@ -1189,9 +1185,7 @@ class CompensationActivity : AppCompatActivity() {
             .format(BigDecimal(cents).movePointLeft(2))
 
     private fun parseMoney(raw: String): Long {
-        val cleaned = raw.trim().replace("€", "").replace(" ", "").replace(',', '.')
-        return BigDecimal(cleaned).movePointRight(2)
-            .setScale(0, RoundingMode.UNNECESSARY).longValueExact()
+        return requireNotNull(MoneyInput.cents(raw)) { "Importo non valido: scrivi per esempio 1.250,50" }
     }
 
     private fun edit(hintText: String, numeric: Boolean = false) = geInput(hint = hintText,
@@ -1207,4 +1201,6 @@ class CompensationActivity : AppCompatActivity() {
     private fun action(label: String, pressed: () -> Unit) = geSecondaryButton(label, pressed)
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    companion object { const val EXTRA_PERSON_ID = "ge360.compensation.person_id" }
 }

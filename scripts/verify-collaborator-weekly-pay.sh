@@ -14,7 +14,7 @@ for f in "$PAY" "$UI" "$MANIFEST" "$GRADLE" "$MAIN" "$MORE"; do
 done
 
 grep -q 'PERSON_NAME = "Slobodan"' "$PAY"
-grep -q 'WEEKLY_AMOUNT = 550.0' "$PAY"
+grep -q 'SLOBODAN_WEEKLY_CENTS = 55_000L' "$ROOT/feature/giornata/src/main/java/it/edilmilan/ge360/giornata/CollaboratorPolicy.kt"
 grep -q 'CATEGORY = "Collaboratori"' "$PAY"
 grep -q 'FinanceType.EXPENSE' "$PAY"
 grep -q 'FinanceScope.BUSINESS' "$PAY"
@@ -22,12 +22,12 @@ grep -q 'getByGe360Id' "$PAY"
 grep -q 'DayOfWeek.SATURDAY' "$PAY"
 grep -q 'withHour(19)' "$PAY"
 grep -q 'setAndAllowWhileIdle' "$PAY"
-grep -q 'Slobodan non risulta pagato' "$PAY"
+grep -q 'non risulta pagato' "$PAY"
 
-grep -q 'PAGATO' "$UI"
+grep -q 'WeeklyPayReader.unpaid' "$PAY"
 grep -q 'savePayment' "$UI"
-grep -q 'VEDI TUTTE LE SPESE' "$UI"
-grep -q 'ATTIVA NOTIFICHE' "$UI"
+grep -q 'PossibleDuplicateExpense' "$UI"
+grep -q 'Attiva il promemoria' "$UI"
 
 grep -q 'android.permission.POST_NOTIFICATIONS' "$MANIFEST"
 grep -q 'android.permission.RECEIVE_BOOT_COMPLETED' "$MANIFEST"

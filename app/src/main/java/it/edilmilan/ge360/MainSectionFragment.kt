@@ -39,7 +39,6 @@ import it.edilmilan.ge360.fisco.FiscalActivity
 import it.edilmilan.ge360.galleria.GalleryActivity
 import it.edilmilan.ge360.giornata.CollaboratorsActivity
 import it.edilmilan.ge360.giornata.DailyWorkActivity
-import it.edilmilan.ge360.giornata.ExternalCollaboratorsActivity
 import it.edilmilan.ge360.jarvis.JarvisActivity
 import it.edilmilan.ge360.marketing.MarketingActivity
 import it.edilmilan.ge360.messaggi.MessagesActivity
@@ -223,8 +222,7 @@ class MainSectionFragment : Fragment() {
             Tool("Note e Agenda", "Taccuino, scadenze e appuntamenti", AgendaActivity::class.java),
             Tool("Clienti", "Contatti e follow-up", ClientsActivity::class.java),
             Tool("Giornata", "Ore e rapportino", DailyWorkActivity::class.java),
-            Tool("Collaboratori", "Paghe e promemoria", CollaboratorsActivity::class.java),
-            Tool("Collaboratori esterni", "Artigiani e pagamenti", ExternalCollaboratorsActivity::class.java),
+            Tool("Collaboratori", "Interni, artigiani e pagamenti", CollaboratorsActivity::class.java),
             Tool("Spese", "Entrate, costi e saldo", ExpensesActivity::class.java),
             Tool("Scanner", "PDF, OCR e documenti", ScannerActivity::class.java)
         )

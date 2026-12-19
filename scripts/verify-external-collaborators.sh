@@ -7,15 +7,15 @@ manifest="feature/giornata/src/main/AndroidManifest.xml"
 daily="feature/giornata/src/main/java/it/edilmilan/ge360/giornata/DailyStore.kt"
 finance="feature/spese/src/main/java/it/edilmilan/ge360/spese/FinanceStore.kt"
 
-grep -q 'Tool("Collaboratori esterni"' "$main"
-grep -q 'ExternalCollaboratorsActivity::class.java' "$main"
+grep -q 'Tool("Collaboratori"' "$main"
+grep -q 'ExternalCollaboratorsActivity::class.java' app/src/main/java/it/edilmilan/ge360/SmartNavigation.kt
 grep -q 'android:name=".ExternalCollaboratorsActivity"' "$manifest"
 grep -q 'const val CATEGORY = "Collaboratori esterni"' "$activity"
 grep -q 'private const val ROLE_PREFIX = "Esterno · "' "$activity"
-grep -q 'jobsiteId = job?.ge360Id.orEmpty()' "$activity"
+grep -q 'job?.ge360Id.orEmpty()' "$activity"
 grep -q 'FinanceType.EXPENSE' "$activity"
 grep -q 'FinanceScope.BUSINESS' "$activity"
-grep -q 'dailyStore.personnel(false)' "$activity"
+grep -q 'daily.personnel(false)' feature/giornata/src/main/java/it/edilmilan/ge360/giornata/CollaboratorsActivity.kt
 grep -q 'put("personnel"' "$daily"
 grep -q 'root.put("transactions"' "$finance"
 
