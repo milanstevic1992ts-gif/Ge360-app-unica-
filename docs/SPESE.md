@@ -25,6 +25,11 @@ La spesa nasce dal DDT, con la sua data e il suo cantiere. La fattura che lo com
 - Una fattura può comprendere DDT di più cantieri, fino a 100.
 - Una fattura senza DDT (per esempio un noleggio) resta una spesa propria, con acconti e saldo.
 
+## Fornitore, numero e data
+Servono a collegare DDT e fattura, quindi sono obbligatori nelle nuove scansioni. "Edilcasa" ed "Edilcasa S.r.l."
+sono lo stesso fornitore (`SupplierIntelligence.coreName`); se le partite IVA ci sono e sono diverse, no.
+Nomi letti in modo diverso si uniscono da "Cerca DDT con un altro nome".
+
 ## Niente conteggi doppi
 - Fattura e suoi DDT entrambi in Spese: segnalato come "Contata due volte"; la quadratura toglie la spesa della fattura.
 - Note di credito, fascicoli misti, documenti doppi e fatture con importo da pagare diverso dal totale non si registrano da soli.

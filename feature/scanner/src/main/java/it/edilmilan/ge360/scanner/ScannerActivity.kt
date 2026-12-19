@@ -11,6 +11,7 @@ import it.edilmilan.ge360.core.common.ui.gePrimaryButton
 import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.core.common.ui.geActionBar
 import it.edilmilan.ge360.core.common.ui.geFilterRow
+import it.edilmilan.ge360.core.common.ui.geDateButton
 import it.edilmilan.ge360.core.common.ui.geSearchChoice
 import it.edilmilan.ge360.core.common.ui.geSignatureText
 import it.edilmilan.ge360.core.common.ui.GeType
@@ -479,16 +480,20 @@ class ScannerActivity : AppCompatActivity() {
         }
         content.addView(verifiedType)
 
-        content.addView(label("Fornitore / soggetto")); val supplier = field(record.supplier)
+        val archive = store.list()
+        // The VAT number printed on the PDF finds the supplier already known, with the name used until now.
+        val known = if (draft == null) null else SupplierIntelligence.suggestions(SupplierIntelligence.profiles(archive),
+            record.supplier, SupplierIntelligence.vatCandidates(record.ocrText)).singleOrNull()
+        content.addView(label("Fornitore")); val supplier = field(known?.displayName ?: record.supplier)
         val supplierVat = field(record.supplierVat, "Partita IVA fornitore (facoltativa)")
         val verifyVat = CheckBox(this).apply { text = "Ho verificato che questa P.IVA appartiene al fornitore sul PDF" }
         content.addView(verifyVat)
-        content.addView(geSecondaryButton("Suggerimenti fornitori") {
+        val supplierChoice = geSecondaryButton("Scegli fornitore già usato") {
             if (typeSpinner.selectedItem.toString() !in setOf("FATTURA","DDT","SCONTRINO","RICEVUTA")) {
                 Toast.makeText(this,"Non è un documento di acquisto",Toast.LENGTH_SHORT).show()
             } else {
                 val candidates = SupplierIntelligence.vatCandidates(record.ocrText)
-                val profiles = SupplierIntelligence.profiles(store.list())
+                val profiles = SupplierIntelligence.profiles(archive)
                 val suggested = SupplierIntelligence.suggestions(profiles,supplier.text.toString(),candidates)
                 val options = (suggested + profiles).distinctBy { it.key }
                 val labels = candidates.map { "P.IVA OCR da verificare · " + it } +
@@ -505,17 +510,22 @@ class ScannerActivity : AppCompatActivity() {
                     verifyVat.isChecked = false
                 }
             }
-        })
+        }
+        content.addView(supplierChoice)
         content.addView(label("Numero documento")); val number = field(record.documentNumber)
-        content.addView(label("Data (AAAA-MM-GG)")); val date = field(record.documentDate, LocalDate.now().toString())
-        content.addView(label("Totale €")); val total = field(record.totalAmount?.toString()?.replace('.', ',').orEmpty()).apply {
+        val date = field(record.documentDate)
+        content.removeView(date)
+        val printedDate = runCatching { LocalDate.parse(record.documentDate) }.getOrNull()
+        content.addView(geDateButton("Data: ", printedDate ?: LocalDate.now()) { date.setText(it.toString()) }
+            .apply { if (printedDate == null) text = "Scegli la data del documento" })
+        content.addView(label("Importo in euro")); val total = field(record.totalAmount?.toString()?.replace('.', ',').orEmpty()).apply {
             val value = text.toString()
             keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789.,")
             setRawInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
             setText(value)
         }
         val rates = InvoiceSquare.rateChoices
-        var vatRate: Int? = if (record.totalAmount != null) null else InvoiceSquare.usualRate(record, store.list())
+        var vatRate: Int? = if (record.totalAmount != null) null else InvoiceSquare.usualRate(record.copy(supplier = supplier.text.toString()), archive)
         val vatRow = geFilterRow(rates.map { it.first }, rates.first { it.second == vatRate }.first) { choice ->
             vatRate = rates.first { it.first == choice }.second
         }
@@ -543,7 +553,7 @@ class ScannerActivity : AppCompatActivity() {
             setSelection(if (idx >= 0) idx + fixedLabels.size else if (missingJob) 1 else 0)
         }
         content.addView(jobsiteSpinner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
-        content.addView(geSecondaryButton("FIR / pesa: scegli numero dal registro") {
+        val firChoice = geSecondaryButton("FIR / pesa: scegli numero dal registro") {
             if (typeSpinner.selectedItem.toString() != "FIR") {
                 Toast.makeText(this, "Seleziona prima il tipo FIR", Toast.LENGTH_SHORT).show()
             } else {
@@ -558,7 +568,7 @@ class ScannerActivity : AppCompatActivity() {
                     }
                 }
             }
-        })
+        }
 
         val createExpense = CheckBox(this).apply {
             text = when {
@@ -601,6 +611,12 @@ class ScannerActivity : AppCompatActivity() {
             text = "⚠ La Spesa precedentemente collegata non esiste più. Puoi ricrearla oppure lasciare la casella vuota per rimuovere il collegamento non valido."
             textSize = 12f
         })
+        // Everything that is not needed every day stays one tap away.
+        val extra = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        listOf<View>(supplierVat, verifyVat).forEach { content.removeView(it); extra.addView(it) }
+        extra.addView(firChoice)
+        geAdvancedSection(content, extra, false, "Partita IVA e registro FIR")
+        fun reveal() { if (extra.visibility != View.VISIBLE) content.getChildAt(content.indexOfChild(extra) - 1).performClick() }
         content.addView(TextView(this).apply {
             text = "Stima riconoscimento campi: ${(record.confidence * 100).toInt()}% · Non è una misura di accuratezza. Controlla il PDF."
             textSize = 12f
@@ -652,8 +668,17 @@ class ScannerActivity : AppCompatActivity() {
                     reviewClassification?.state != DocumentClassificationEngine.State.MIXED && reviewClassification?.creditNote != true
                 val parsedDate = date.text.toString().trim()
                 if (parsedDate.isNotBlank() && runCatching { LocalDate.parse(parsedDate) }.isFailure) {
-                    date.error = "Usa AAAA-MM-GG"
+                    Toast.makeText(this, "Scegli la data del documento", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
+                }
+                if (draft != null && chosenType in setOf("DDT","FATTURA")) {
+                    // Supplier, number and date are what lets the monthly invoice find its DDT.
+                    if (supplier.text.isBlank()) { supplier.error = "Serve per quadrare DDT e fatture"; return@setOnClickListener }
+                    if (number.text.isBlank()) { number.error = "Serve per quadrare DDT e fatture"; return@setOnClickListener }
+                    if (parsedDate.isBlank()) {
+                        Toast.makeText(this, "Scegli la data del documento", Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
                 }
                 val rawAmount = total.text.toString().trim()
                 val unchangedLegacyAmount = source.id > 0 && rawAmount == source.totalAmount?.toString()?.replace('.', ',')
@@ -681,16 +706,16 @@ class ScannerActivity : AppCompatActivity() {
                 val rawVat = supplierVat.text.toString().trim()
                 val newVat = if (rawVat.isBlank()) "" else SupplierIntelligence.vat(rawVat)
                 if (newVat == null) {
-                    supplierVat.error = "Partita IVA italiana non valida"
+                    reveal(); supplierVat.error = "Partita IVA italiana non valida"
                     return@setOnClickListener
                 }
                 if (newVat.isNotBlank() && (record.supplier.isBlank() ||
                     chosenType !in setOf("FATTURA","DDT","SCONTRINO","RICEVUTA"))) {
-                    supplierVat.error = "Indica il fornitore e un documento di acquisto"
+                    reveal(); supplierVat.error = "Indica il fornitore e un documento di acquisto"
                     return@setOnClickListener
                 }
                 if (newVat.isNotBlank() && (newVat != source.supplierVat || record.supplier != source.supplier) && !verifyVat.isChecked) {
-                    verifyVat.error = "Conferma la partita IVA sul PDF"
+                    reveal(); verifyVat.error = "Conferma la partita IVA sul PDF"
                     return@setOnClickListener
                 }
                 record.supplierVat = newVat

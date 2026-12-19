@@ -47,7 +47,7 @@ internal object DocumentReconciliation {
         val av = SupplierIntelligence.vat(a.supplierVat)
         val bv = SupplierIntelligence.vat(b.supplierVat)
         if (av != null && bv != null) return av == bv
-        return a.supplier.isNotBlank() && SupplierIntelligence.name(a.supplier) == SupplierIntelligence.name(b.supplier)
+        return a.supplier.isNotBlank() && SupplierIntelligence.coreName(a.supplier) == SupplierIntelligence.coreName(b.supplier)
     }
     /** A monthly invoice covers deliveries of several jobsites: each DDT keeps its own. */
     fun compatible(invoice: ScannerDocument, ddt: ScannerDocument): Boolean {

@@ -332,6 +332,15 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         id
     }
 
+    /** Categories by how often they were used since [from] (yyyy-MM-dd), most used first. */
+    fun categoryUsage(type: FinanceType, scope: FinanceScope, from: String): List<String> = readableDatabase.rawQuery(
+        "SELECT category FROM $TABLE WHERE type=? AND scope=? AND date>=? GROUP BY category ORDER BY COUNT(*) DESC, category",
+        arrayOf(type.name, scope.name, from)).use { c ->
+        val out = mutableListOf<String>()
+        while (c.moveToNext()) out += c.getString(0)
+        out
+    }
+
     /** True when only the module that created the movement may change it. */
     fun managedElsewhere(record: FinanceRecord): Boolean =
         ExpenseControlPolicy.generatedCompensation(record.ge360Id) || guarded(record.ge360Id)

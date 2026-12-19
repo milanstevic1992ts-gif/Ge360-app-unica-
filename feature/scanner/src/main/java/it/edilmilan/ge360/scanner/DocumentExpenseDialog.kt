@@ -60,7 +60,7 @@ internal fun Activity.geDocumentExpenseDialog(item: DocumentExpensePolicy.Item, 
     })
     refresh()
     val dialog = MaterialAlertDialogBuilder(this).setTitle(if (invoice) "Registra pagamento" else "Registra in Spese")
-        .setMessage(listOf(doc.supplier, doc.type, doc.documentNumber, doc.jobsiteTitle).filter { it.isNotBlank() }.joinToString(" · "))
+        .setMessage(listOf(doc.supplier, doc.type + " n. " + doc.documentNumber.ifBlank { "—" }, doc.documentDate, doc.jobsiteTitle).filter { it.isNotBlank() }.joinToString(" · "))
         .setView(ScrollView(this).apply { addView(root) })
         .setNegativeButton("Annulla", null).setPositiveButton("Registra", null).create()
     dialog.setCanceledOnTouchOutside(false)
@@ -92,5 +92,8 @@ internal fun Activity.geDocumentExpenseDialog(item: DocumentExpensePolicy.Item, 
         }
         save.setOnClickListener { attempt(null) }
     }
+    dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
     dialog.show()
+    amount.requestFocus()
+    amount.setSelection(amount.text.length)
 }

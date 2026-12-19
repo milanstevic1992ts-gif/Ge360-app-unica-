@@ -13,6 +13,13 @@ object SupplierIntelligence {
         return n.takeIf { InvoiceIntelligence.validItalianVat(it) }
     }
     fun name(raw: String): String = raw.trim().uppercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+    private val legalForm = Regex("\\b(?:S ?R ?L ?S?|S ?P ?A|S ?N ?C|S ?A ?S|SOCIETA|SOC|UNIPERSONALE|COOP|C)\\b")
+    /** Name without legal form and punctuation: "Edilcasa S.r.l." on the invoice, "EDILCASA" on the DDT. */
+    fun coreName(raw: String): String {
+        val plain = java.text.Normalizer.normalize(name(raw), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+            .replace(Regex("[^A-Z0-9]+"), " ").trim()
+        return legalForm.replace(plain, " ").replace(Regex("\\s+"), " ").trim().ifBlank { plain }
+    }
     fun supported(doc: ScannerDocument): Boolean = doc.type in setOf("FATTURA","DDT","SCONTRINO","RICEVUTA")
     fun key(doc: ScannerDocument): String? {
         if (!supported(doc) || doc.supplier.isBlank()) return null

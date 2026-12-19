@@ -74,6 +74,15 @@ class InvoiceSquareTest {
         assertEquals(listOf(second.ge360Id), InvoiceSquare.proposed(invoice, listOf(first, second, older, invoice)).map { it.ge360Id })
     }
 
+    @Test fun sameSupplierWithAnotherSpellingIsRecognised() {
+        assertEquals("EDILCASA", SupplierIntelligence.coreName("Edilcasa S.r.l."))
+        assertEquals("ROSSI FIGLI", SupplierIntelligence.coreName("Rossi & Figli s.n.c."))
+        assertTrue(DocumentReconciliation.sameSupplier(first, invoice(1.0).copy(supplier = "EDILCASA SRL")))
+        assertFalse(DocumentReconciliation.sameSupplier(first, invoice(1.0).copy(supplier = "Edilmarket")))
+        val other = first.copy(supplier = "Casa dell'edilizia")
+        assertEquals(setOf("Casa dell'edilizia"), InvoiceSquare.otherNames(invoice(1.0), listOf(other, second)).keys)
+    }
+
     @Test fun monthTellsWhichInvoiceIsStillExpected() {
         val rows = listOf(first, second)
         val ledger = ledger(1 to 100.0, 2 to 200.0)

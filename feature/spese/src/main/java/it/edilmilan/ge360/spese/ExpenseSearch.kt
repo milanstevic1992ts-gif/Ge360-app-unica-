@@ -29,6 +29,17 @@ internal object ExpenseOverview {
         .groupBy { it.category }.map { (name, items) -> CategoryTotal(name, items.sumOf { cents(it) }, items.size) }
         .sortedWith(compareByDescending<CategoryTotal> { it.cents }.thenBy { it.category })
 
+    /** Company expenses by jobsite; those without one are shown too, because they are nobody's cost yet. */
+    fun byJobsite(rows: List<FinanceRecord>): List<CategoryTotal> =
+        rows.filter { it.type == FinanceType.EXPENSE && it.scope == FinanceScope.BUSINESS }
+            .groupBy { it.jobsiteId }.map { (_, items) ->
+                CategoryTotal(items.first().jobsiteTitle.ifBlank { "Senza cantiere" }, items.sumOf { cents(it) }, items.size)
+            }.sortedWith(compareByDescending<CategoryTotal> { it.cents }.thenBy { it.category })
+
+    /** Expenses up to the same day of the month, to compare a month still running with the one before. */
+    fun spentUntil(rows: List<FinanceRecord>, dayOfMonth: Int): Long = rows
+        .filter { it.type == FinanceType.EXPENSE && (it.date.takeLast(2).toIntOrNull() ?: 99) <= dayOfMonth }.sumOf { cents(it) }
+
     /** Expenses of each day, by yyyy-MM-dd. */
     fun spentByDay(rows: List<FinanceRecord>): Map<String, Long> = rows.filter { it.type == FinanceType.EXPENSE }
         .groupBy { it.date }.mapValues { (_, items) -> items.sumOf { cents(it) } }

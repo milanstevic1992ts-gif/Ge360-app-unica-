@@ -23,6 +23,18 @@ class ExpenseSearchTest {
         assertEquals(mapOf("2026-12-19" to 5010L, "2026-12-18" to 20L), ExpenseOverview.spentByDay(rows))
     }
 
+    @Test fun monthInProgressIsComparedWithTheSameDays() {
+        val rows = listOf(row(10.0, "Casa", "2026-11-05"), row(20.0, "Casa", "2026-11-25"), row(99.0, "Cliente", "2026-11-01", FinanceType.INCOME))
+        assertEquals(1000L, ExpenseOverview.spentUntil(rows, 19))
+        assertEquals(3000L, ExpenseOverview.spentUntil(rows, 31))
+    }
+
+    @Test fun jobsiteTotalsKeepCompanyCostsWithoutJobsite() {
+        val rows = listOf(row(10.0, "Materiali").copy(jobsiteId = "a", jobsiteTitle = "Bagno"), row(30.0, "Carburante"),
+            row(50.0, "Casa").copy(scope = FinanceScope.PRIVATE))
+        assertEquals(listOf("Senza cantiere" to 3000L, "Bagno" to 1000L), ExpenseOverview.byJobsite(rows).map { it.category to it.cents })
+    }
+
     @Test fun invoiceReferenceIsHiddenButNotLost() {
         val marker = "[GE360-INVOICE:11111111-2222-3333-4444-555555555555:99999999-8888-7777-6666-555555555555]"
         assertEquals("Edilcasa · FATTURA", ExpenseOverview.readableNote("Edilcasa · FATTURA\n$marker"))

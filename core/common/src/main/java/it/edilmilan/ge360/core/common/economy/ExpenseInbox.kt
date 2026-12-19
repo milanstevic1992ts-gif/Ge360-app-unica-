@@ -2,8 +2,11 @@ package it.edilmilan.ge360.core.common.economy
 
 import android.content.Context
 
-/** Lets Spese show how many documents still wait for an amount, without depending on the document archive. */
+/** Lets Spese show what the document archive is waiting for, without depending on it. */
 object ExpenseInbox {
-    @Volatile var counter: ((Context) -> Int)? = null
-    fun count(context: Context): Int = runCatching { counter?.invoke(context) ?: 0 }.getOrDefault(0)
+    /** [nextDue] is yyyy-MM-dd or blank; [toPayCents] are invoices still to pay, not new expenses. */
+    data class Summary(val toComplete: Int = 0, val toSquare: Int = 0, val toPay: Int = 0, val toPayCents: Long = 0L, val nextDue: String = "")
+
+    @Volatile var reader: ((Context) -> Summary)? = null
+    fun read(context: Context): Summary = runCatching { reader?.invoke(context) }.getOrNull() ?: Summary()
 }

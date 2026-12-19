@@ -2,6 +2,7 @@ package it.edilmilan.ge360.scanner
 
 import android.content.Context
 import it.edilmilan.ge360.core.common.economy.EconomicEngine
+import it.edilmilan.ge360.core.common.economy.ExpenseInbox
 import it.edilmilan.ge360.spese.FinanceRecord
 import it.edilmilan.ge360.spese.FinanceScope
 import it.edilmilan.ge360.spese.FinanceStore
@@ -13,18 +14,22 @@ import java.math.RoundingMode
 import java.time.LocalDate
 import java.util.UUID
 
+internal enum class DocumentGroup(val title: String) {
+    SQUARE("Fatture da quadrare"), AMOUNT("Manca l'importo"), REGISTER("Da controllare"), PAY("Fatture da pagare")
+}
+
 /** What a purchase document still needs before its cost is in Spese. */
-internal enum class DocumentNeed(val label: String) {
-    READY("Pronto da registrare"),
-    AMOUNT("Manca l'importo"),
-    TO_PAY("Fattura da pagare"),
-    BALANCE("Resta un saldo da pagare"),
-    IDENTITY("Completa fornitore, numero e data"),
-    DUPLICATE("Sembra lo stesso documento già archiviato"),
-    RECONCILE("Da quadrare con i DDT"),
-    MISMATCH("Non quadra con i suoi DDT"),
-    DOUBLE("Contata due volte: fattura e DDT"),
-    SETTLE("Quadra con i DDT · da pagare")
+internal enum class DocumentNeed(val label: String, val group: DocumentGroup) {
+    READY("Pronto da registrare", DocumentGroup.REGISTER),
+    AMOUNT("Manca l'importo", DocumentGroup.AMOUNT),
+    TO_PAY("Fattura da pagare", DocumentGroup.PAY),
+    BALANCE("Resta un saldo da pagare", DocumentGroup.PAY),
+    IDENTITY("Completa fornitore, numero e data", DocumentGroup.REGISTER),
+    DUPLICATE("Sembra lo stesso documento già archiviato", DocumentGroup.REGISTER),
+    RECONCILE("Da quadrare con i DDT", DocumentGroup.SQUARE),
+    MISMATCH("Non quadra con i suoi DDT", DocumentGroup.SQUARE),
+    DOUBLE("Contata due volte: fattura e DDT", DocumentGroup.SQUARE),
+    SETTLE("Quadra con i DDT · da pagare", DocumentGroup.PAY)
 }
 
 /**
@@ -134,7 +139,25 @@ object DocumentExpenses {
         return all.filter { includeOld || it.createdAt >= from }.mapNotNull { DocumentExpensePolicy.evaluate(it, all, ledger) }
     }
 
-    fun pendingCount(context: Context): Int = pending(context, includeOld = false).size
+    fun summary(context: Context): ExpenseInbox.Summary {
+        val items = pending(context, includeOld = false)
+        val toPay = items.filter { it.need.group == DocumentGroup.PAY }
+        return ExpenseInbox.Summary(
+            toComplete = items.count { it.need.group == DocumentGroup.AMOUNT || it.need.group == DocumentGroup.REGISTER },
+            toSquare = items.count { it.need.group == DocumentGroup.SQUARE }, toPay = toPay.size,
+            toPayCents = EconomicEngine.sum(toPay.map { it.proposedCents ?: 0L }),
+            nextDue = toPay.mapNotNull { InvoiceSquare.dueDate(it.document) }.minOrNull()?.toString().orEmpty())
+    }
+
+    /** The same supplier read with two names: its free DDT take the name of the invoice. */
+    internal fun unifySupplier(context: Context, invoice: ScannerDocument, deliveries: List<ScannerDocument>) {
+        DocumentStore(context).use { store ->
+            deliveries.forEach { old ->
+                val doc = store.getByGe360Id(old.ge360Id) ?: return@forEach
+                store.save(doc.copy(supplier = invoice.supplier, supplierVat = invoice.supplierVat), expected = doc)
+            }
+        }
+    }
 
     /** [cents] is null when nothing was registered; [message] always says why. */
     internal data class Outcome(val cents: Long?, val message: String, val squared: Boolean = false)

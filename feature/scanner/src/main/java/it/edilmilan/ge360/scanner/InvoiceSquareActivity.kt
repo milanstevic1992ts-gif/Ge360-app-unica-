@@ -90,6 +90,9 @@ class InvoiceSquareActivity : BaseGeActivity() {
         body.addView(geSectionLabel("DDT di questa fattura"))
         if (current.candidates.isEmpty()) body.addView(text(
             "Nessun DDT libero di questo fornitore. Controlla che i DDT abbiano lo stesso fornitore, un numero e una data non successiva alla fattura."))
+        val others = InvoiceSquare.otherNames(invoice, current.archive)
+        if (others.isNotEmpty() && InvoiceSquare.linkedIds(invoice).isEmpty() && !statement.balanced)
+            body.addView(geSecondaryButton("Cerca DDT con un altro nome") { chooseOtherName(invoice, others) }, spaced())
         current.candidates.forEach { ddt -> deliveryCard(current, ddt, ddt.ge360Id in ids) }
         body.addView(geSecondaryButton("Confronta le quantità") {
             startActivity(Intent(this, DocumentReconciliationActivity::class.java).putExtra(DocumentReconciliationActivity.EXTRA_DOCUMENT_ID, invoice.ge360Id))
@@ -177,6 +180,20 @@ class InvoiceSquareActivity : BaseGeActivity() {
                     startActivity(Intent(this, ScannerActivity::class.java).putExtra(ScannerActivity.EXTRA_OPEN_DOCUMENT_ID, ddt.ge360Id))
                 }))
         }, spaced())
+    }
+
+    private fun chooseOtherName(invoice: ScannerDocument, others: Map<String, List<ScannerDocument>>) {
+        val names = others.entries.sortedByDescending { it.value.size }
+        geSearchChoice("Qual è lo stesso fornitore?", names.map { it.key + " · " + it.value.size + " DDT" }) { index ->
+            val (name, deliveries) = names[index]
+            MaterialAlertDialogBuilder(this).setTitle("Sono lo stesso fornitore?")
+                .setMessage("$name e ${invoice.supplier}.\n\nI ${deliveries.size} DDT liberi di questo periodo prenderanno il nome della fattura. Importi e spese non cambiano.")
+                .setNegativeButton("No", null)
+                .setPositiveButton("Sì, unisci") { _, _ ->
+                    chosen = null
+                    write("DDT uniti a ${invoice.supplier}") { app -> DocumentExpenses.unifySupplier(app, invoice, deliveries) }
+                }.show()
+        }
     }
 
     private fun editAmount(current: Data, ddt: ScannerDocument, row: InvoiceSquare.Row) {

@@ -64,6 +64,21 @@ internal object InvoiceSquare {
         }.sortedWith(compareBy<ScannerDocument>({ it.documentDate }, { it.documentNumber }))
     }
 
+    /** Free DDT of the same weeks under another supplier name, to unify when the name was read differently. */
+    fun otherNames(invoice: ScannerDocument, all: List<ScannerDocument>): Map<String, List<ScannerDocument>> {
+        val day = runCatching { LocalDate.parse(invoice.documentDate) }.getOrNull() ?: return emptyMap()
+        val taken = all.filter { it.type == "FATTURA" }.flatMap { linkedIds(it) }.toSet()
+        return all.filter { ddt ->
+            ddt.type == "DDT" && ddt.ge360Id !in taken && ddt.status != ScannerDocument.STATUS_NO_EXPENSE &&
+                !DocumentReconciliation.sameSupplier(invoice, ddt) && runCatching { LocalDate.parse(ddt.documentDate) }.getOrNull()
+                    ?.let { !it.isAfter(day) && !it.isBefore(day.minusDays(WINDOW_DAYS)) } == true
+        }.groupBy { it.supplier.trim().ifBlank { "Senza nome" } }
+    }
+
+    /** First payment date printed on the invoice. */
+    fun dueDate(invoice: ScannerDocument): LocalDate? =
+        InvoiceIntelligence.extract(invoice.ocrText).dueDates.firstOrNull()?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
     /** Confirmed ones, otherwise those quoted by the invoice, otherwise every candidate. */
     fun proposed(invoice: ScannerDocument, all: List<ScannerDocument>): List<ScannerDocument> {
         val rows = candidates(invoice, all)
@@ -151,7 +166,10 @@ internal object InvoiceSquare {
     fun month(month: YearMonth, all: List<ScannerDocument>, ledger: DocumentExpensePolicy.Ledger, today: LocalDate): List<SupplierMonth> {
         val invoices = all.filter { it.type == "FATTURA" }
         return all.filter { it.type == "DDT" && it.status != ScannerDocument.STATUS_NO_EXPENSE && it.documentDate.startsWith(month.toString()) }
-            .groupBy { SupplierIntelligence.key(it) ?: "" }.map { (_, rows) ->
+            .fold(mutableListOf<MutableList<ScannerDocument>>()) { groups, ddt ->
+                groups.firstOrNull { DocumentReconciliation.sameSupplier(it.first(), ddt) }?.add(ddt) ?: groups.add(mutableListOf(ddt))
+                groups
+            }.map { rows ->
                 val squaring = invoices.filter { invoice -> rows.any { it.ge360Id in linkedIds(invoice) } }
                 val linked = squaring.flatMap { linkedIds(it) }.toSet()
                 val open = rows.filter { it.ge360Id !in linked }

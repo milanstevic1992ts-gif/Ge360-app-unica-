@@ -32,8 +32,8 @@ class Ge360Application : Application() {
         // Centro diagnostico, non solo in logcat.
         GeLog.install(this)
 
-        // Spese mostra quanti documenti aspettano ancora un importo.
-        ExpenseInbox.counter = DocumentExpenses::pendingCount
+        // Spese mostra i documenti da completare, quadrare e pagare.
+        ExpenseInbox.reader = DocumentExpenses::summary
 
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->

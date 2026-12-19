@@ -6,10 +6,13 @@ import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import it.edilmilan.ge360.core.common.economy.EconomicEngine
 import it.edilmilan.ge360.core.common.ui.*
 import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Purchase documents whose cost is not in Spese yet, each with the one thing that is missing. */
@@ -58,31 +61,65 @@ class DocumentExpensesActivity : BaseGeActivity() {
         }
         if (includeOld) body.addView(geSignatureText(
             "Attenzione: i documenti vecchi potresti averli già segnati a mano in Spese. Controlla prima di registrarli.", GeType.BODY_SM, true))
-        items.take(MAX_CARDS).forEach { item ->
-            val doc = item.document
-            body.addView(geSectionCard { box ->
-                box.addView(geSignatureText(listOf(title(doc), doc.supplier).filter { it.isNotBlank() }.joinToString(" · "), GeType.H3, true))
-                box.addView(geSignatureText(listOf(doc.documentNumber.takeIf { it.isNotBlank() }?.let { "n. $it" }, doc.documentDate, doc.jobsiteTitle)
-                    .filterNotNull().filter { it.isNotBlank() }.joinToString(" · "), GeType.BODY_SM))
-                box.addView(geSignatureText(item.need.label + (item.proposedCents?.let { " · " + money(it) } ?: ""), GeType.BODY, true)
-                    .apply { setTextColor(Ge360Brand.Danger) })
-                box.addView(geCompactRow(
-                    when (item.need) {
-                        DocumentNeed.IDENTITY -> gePrimaryButton("Completa") { openDocument(doc) }
-                        DocumentNeed.RECONCILE, DocumentNeed.MISMATCH, DocumentNeed.DOUBLE -> gePrimaryButton("Quadra") {
-                            startActivity(Intent(this, InvoiceSquareActivity::class.java).putExtra(InvoiceSquareActivity.EXTRA_INVOICE_ID, doc.ge360Id))
-                        }
-                        DocumentNeed.SETTLE -> gePrimaryButton("Pagata") { markPaid(doc) }
-                        else -> if (doc.type == "FATTURA" && item.proposedCents == null) gePrimaryButton("Completa") { openInvoice(doc) }
-                            else gePrimaryButton(if (doc.type == "FATTURA") "Pagata" else "Registra") {
-                                geDocumentExpenseDialog(item, InvoiceSquare.usualRate(doc, archive)) { reload() }
-                            }
-                    },
-                    geSecondaryButton("Nessun costo") { withoutCost(doc) },
-                    geSecondaryButton("Apri") { openDocument(doc) }))
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.SM) })
+        val missing = items.filter { it.need == DocumentNeed.AMOUNT && it.document.type != "FATTURA" }
+        if (missing.size > 1) body.addView(gePrimaryButton("Scrivi gli importi uno dopo l'altro (${missing.size})") { complete(missing) }, spaced())
+        val today = LocalDate.now()
+        DocumentGroup.values().forEach { group ->
+            val due = if (group == DocumentGroup.PAY) items.associate { it.document.ge360Id to InvoiceSquare.dueDate(it.document) } else emptyMap()
+            val rows = items.filter { it.need.group == group }.sortedWith(compareBy<DocumentExpensePolicy.Item>(
+                { due[it.document.ge360Id] ?: LocalDate.MAX }, { it.document.documentDate }))
+            if (rows.isEmpty()) return@forEach
+            val total = if (group == DocumentGroup.PAY) " · " + money(EconomicEngine.sum(rows.map { it.proposedCents ?: 0L })) else ""
+            body.addView(geSectionLabel("${group.title} · ${rows.size}$total"))
+            rows.take(MAX_CARDS).forEach { card(it, due[it.document.ge360Id], today) }
+            if (rows.size > MAX_CARDS) body.addView(geSignatureText("Mostrati i primi $MAX_CARDS di ${rows.size}.", GeType.BODY_SM))
         }
-        if (items.size > MAX_CARDS) body.addView(geSignatureText("Mostrati i primi $MAX_CARDS di ${items.size}.", GeType.BODY_SM))
+    }
+
+    private fun card(item: DocumentExpensePolicy.Item, due: LocalDate?, today: LocalDate) {
+        val doc = item.document
+        body.addView(geSectionCard { box ->
+            box.addView(geSignatureText(doc.supplier.ifBlank { "Fornitore da indicare" }, GeType.H3, true))
+            box.addView(geSignatureText(listOf(title(doc), doc.documentNumber.takeIf { it.isNotBlank() }?.let { "n. $it" }, date(doc.documentDate), doc.jobsiteTitle)
+                .filterNotNull().filter { it.isNotBlank() }.joinToString(" · "), GeType.BODY_SM))
+            val amount = item.proposedCents?.let { money(it) }
+            // The section title already says what is missing: repeat the reason only where it varies.
+            val reason = item.need.label.takeIf { item.need.group != DocumentGroup.AMOUNT && item.need != DocumentNeed.TO_PAY }
+            listOfNotNull(amount, reason).joinToString(" · ").takeIf { it.isNotBlank() }?.let { box.addView(geSignatureText(it, GeType.BODY, true)) }
+            if (due != null) box.addView(geSignatureText((if (due.isBefore(today)) "Scaduta il " else "Scade il ") + date(due.toString()), GeType.BODY_SM, true)
+                .apply { if (due.isBefore(today)) setTextColor(Ge360Brand.Danger) })
+            val actions = mutableListOf(mainAction(item))
+            // An invoice already checked has its cost in the DDT: "no cost" would only hide a payment.
+            if (item.need != DocumentNeed.SETTLE && item.need.group != DocumentGroup.SQUARE) actions += geSecondaryButton("Nessun costo") { withoutCost(doc) }
+            actions += geSecondaryButton("Apri") { openDocument(doc) }
+            box.addView(geCompactRow(*actions.toTypedArray()))
+        }, spaced())
+    }
+
+    private fun mainAction(item: DocumentExpensePolicy.Item): MaterialButton {
+        val doc = item.document
+        return when (item.need) {
+            DocumentNeed.IDENTITY -> gePrimaryButton("Completa") { openDocument(doc) }
+            DocumentNeed.RECONCILE, DocumentNeed.MISMATCH, DocumentNeed.DOUBLE -> gePrimaryButton("Quadra") {
+                startActivity(Intent(this, InvoiceSquareActivity::class.java).putExtra(InvoiceSquareActivity.EXTRA_INVOICE_ID, doc.ge360Id))
+            }
+            DocumentNeed.SETTLE -> gePrimaryButton("Pagata") { markPaid(doc) }
+            else -> when {
+                doc.type != "FATTURA" -> gePrimaryButton(if (item.need == DocumentNeed.AMOUNT) "Scrivi importo" else "Registra") { register(item) { reload() } }
+                item.proposedCents == null -> gePrimaryButton("Completa") { openInvoice(doc) }
+                else -> gePrimaryButton("Pagata") { register(item) { reload() } }
+            }
+        }
+    }
+
+    private fun register(item: DocumentExpensePolicy.Item, done: () -> Unit) =
+        geDocumentExpenseDialog(item, InvoiceSquare.usualRate(item.document, archive), done)
+
+    /** One amount after the other: cancelling a form ends the series, what was written stays. */
+    private fun complete(items: List<DocumentExpensePolicy.Item>) {
+        val next = items.firstOrNull()
+        if (next == null) { reload(); return }
+        register(next) { reload(); complete(items.drop(1)) }
     }
 
     /** The cost is already in the expenses of its DDT: only the state of the invoice changes. */
@@ -122,6 +159,10 @@ class DocumentExpensesActivity : BaseGeActivity() {
         doc.type == "RICEVUTA" -> "Ricevuta"
         else -> doc.type
     }
+
+    private fun spaced() = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.SM) }
+    private fun date(value: String): String =
+        runCatching { LocalDate.parse(value).format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) }.getOrDefault(value)
 
     private fun money(cents: Long): String = NumberFormat.getCurrencyInstance(Locale.ITALY).format(EconomicEngine.euros(cents))
 
