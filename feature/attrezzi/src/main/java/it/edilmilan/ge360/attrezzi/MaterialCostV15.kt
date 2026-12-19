@@ -109,7 +109,7 @@ object MaterialCostRulesV15 {
  * material inventory, V13/V14, estimates, expenses or payments.
  */
 class MaterialCostStoreV15(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, DATABASE, null, 1) {
+    SQLiteOpenHelper(context.applicationContext, DATABASE, null, 1), AutoCloseable {
     private val app = context.applicationContext
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE invoice_cost_v15 (

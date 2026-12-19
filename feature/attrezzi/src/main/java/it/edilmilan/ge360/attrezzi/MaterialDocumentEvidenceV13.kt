@@ -68,7 +68,7 @@ object MaterialDocumentEvidenceRulesV13 {
 }
 
 class MaterialDocumentEvidenceStoreV13(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, DATABASE, null, VERSION) {
+    SQLiteOpenHelper(context.applicationContext, DATABASE, null, VERSION), AutoCloseable {
     private val app = context.applicationContext
 
     override fun onCreate(db: SQLiteDatabase) {
