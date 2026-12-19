@@ -191,6 +191,9 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
 
     fun all(): List<FinanceRecord> = queryInternal(null, null)
 
+    /** Everything from [day] on, for trends that need more than the month on screen. */
+    fun since(day: java.time.LocalDate): List<FinanceRecord> = queryInternal("date>=?", arrayOf(day.toString()))
+
     fun businessBetween(start: java.time.LocalDate, end: java.time.LocalDate): List<FinanceRecord> {
         require(!end.isBefore(start))
         return queryInternal("scope=? AND date>=? AND date<=?", arrayOf(FinanceScope.BUSINESS.name,start.toString(),end.toString()))

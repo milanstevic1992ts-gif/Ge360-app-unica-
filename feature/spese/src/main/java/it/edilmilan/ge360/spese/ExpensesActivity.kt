@@ -68,7 +68,8 @@ class ExpensesActivity : BaseGeActivity() {
     private data class Screen(
         val rows: List<FinanceRecord>, val totals: MonthFinanceSummary,
         val spentByDay: Map<String, Long>, val categories: List<ExpenseOverview.CategoryTotal>,
-        val jobsites: List<ExpenseOverview.CategoryTotal>, val previousCents: Long?, val uncertain: Int, val everyMonth: Boolean
+        val jobsites: List<ExpenseOverview.CategoryTotal>, val previousCents: Long?, val uncertain: Int, val everyMonth: Boolean,
+        val trend: ExpenseForecast.Trend?
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -194,7 +195,11 @@ class ExpensesActivity : BaseGeActivity() {
                 val rows = if (chosen.isBlank()) found else found.filter { it.category == chosen }
                 val previous = shown?.let { ExpenseOverview.spentUntil(reader.search("", "Uscite", scope, it.minusMonths(1).toString()), lastDay) }
                 Screen(rows, reader.monthSummary(period, scope), ExpenseOverview.spentByDay(rows), ExpenseOverview.byCategory(found),
-                    ExpenseOverview.byJobsite(found), previous, reader.uncertainCount(), query.isNotBlank() || period.isBlank())
+                    ExpenseOverview.byJobsite(found), previous, reader.uncertainCount(), query.isNotBlank() || period.isBlank(),
+                    // Inside one jobsite a usual month does not exist: no trend and no estimate there.
+                    shown?.takeIf { scope.isBlank() }?.let { target ->
+                        ExpenseForecast.Archive(reader.since(target.minusMonths(HISTORY_READ).atDay(1))).trend(target, LocalDate.now())
+                    })
             }
         }) { outcome ->
             if (geIsAlive()) outcome.onSuccess { screen = it; render(it) }.onFailure { error ->
@@ -247,8 +252,26 @@ class ExpensesActivity : BaseGeActivity() {
                 addView(legend("Personali", totals.privateExpense, Ge360Brand.TechnicalBlue), LinearLayout.LayoutParams(0, -2, 1f))
             }, spaced())
         }
+        data.trend?.takeIf { totals.expense > 0 }?.let { trend ->
+            box.addView(MonthTrendChart(this, trend, 150), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.MD) })
+            box.addView(geSignatureText(trendWords(trend), GeType.BODY_SM), spaced())
+        }
         if (totals.income > 0) box.addView(geSignatureText("Entrate ${euro(totals.income)} · Saldo ${euro(totals.balance)}", GeType.BODY_SM), spaced())
+        if (siteScope.isBlank()) box.addView(geSecondaryButton("Andamento e proiezioni") { openInsights() }, spaced())
     }
+
+    /** The estimate always says what it is made from. */
+    private fun trendWords(trend: ExpenseForecast.Trend): String {
+        val usual = if (trend.usual.isEmpty()) "" else " La linea grigia è un mese normale."
+        val end = trend.end ?: return "Uscite sommate giorno per giorno.$usual"
+        return when (end.method) {
+            ExpenseForecast.Method.HISTORY -> "A fine mese circa ${wholeEuro(end.expectedCents)}: stima dagli ultimi ${end.months} mesi.$usual"
+            ExpenseForecast.Method.PACE -> "A fine mese circa ${wholeEuro(end.expectedCents)}: stima grezza dal ritmo di questo mese."
+            ExpenseForecast.Method.NONE -> "La stima di fine mese arriva con qualche giorno di spese in più.$usual"
+        }
+    }
+
+    private fun openInsights() = startActivity(Intent(this, ExpenseInsightsActivity::class.java))
 
     private fun legend(label: String, value: Double, color: Int): TextView =
         geSignatureText(label + "\n" + euro(value), GeType.BODY, true).apply { setTextColor(color) }
@@ -766,6 +789,7 @@ class ExpensesActivity : BaseGeActivity() {
 
     private fun showDataMenu() {
         val actions = listOf<Pair<String, () -> Unit>>(
+            "Andamento e proiezioni" to { openInsights() },
             "Documenti e spese" to { openDocuments() },
             "Riepilogo per cantiere" to { showJobsiteSummary() },
             "Storico modifiche ed eliminazioni" to { showAuditHistory() },
@@ -861,6 +885,8 @@ class ExpensesActivity : BaseGeActivity() {
         private const val COLLABORATORS_SCREEN = "it.edilmilan.ge360.giornata.CollaboratorsActivity"
         private const val MAX_HISTORY = 200
         private const val MAX_BREAKDOWN = 14
+        /** Six complete months plus a margin for the one in which the register was started. */
+        private const val HISTORY_READ = 13L
         private const val UNDO_MS = 8_000
         private const val BREAKDOWN_NONE = "Solo elenco"
         private const val BREAKDOWN_CATEGORY = "Per categoria"

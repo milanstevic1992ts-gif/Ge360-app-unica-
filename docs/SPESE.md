@@ -41,3 +41,15 @@ Nomi letti in modo diverso si uniscono da "Cerca DDT con un altro nome".
 - Identificativi delle spese da documento: `ReceiptExpenseIdentity.forDocument`.
 - Una spesa eliminata per errore può essere registrata di nuovo con lo stesso identificativo; un backup non la ricrea.
 - Firefly: vedi FIREFLY_SYNC.md. Se è spento o non raggiungibile il movimento resta in attesa e si può modificare.
+
+## Andamento e proiezioni
+In Spese c'è il grafico del mese; "Andamento e proiezioni" apre i grafici completi (`ExpenseInsightsActivity`). Sola lettura.
+
+- Calcoli in `ExpenseForecast`, disegno in `ExpenseCharts` (Canvas, nessuna libreria).
+- **Fine mese** = speso finora + valore di mezzo di quanto si è speso negli stessi giorni rimanenti degli ultimi mesi completi (da 2 a 6). I movimenti già segnati con data futura sono il minimo.
+- Senza due mesi completi, dopo il giorno 7, si usa il ritmo del mese e si scrive "stima grezza". Prima, nessuna stima.
+- **Prossimi 3 mesi e fine anno**: livello di mezzo degli ultimi mesi, da almeno 3 completi.
+- Il mese in cui si è iniziato a usare il registro (dopo il giorno 3) e i mesi senza movimenti non fanno media.
+- L'intervallo è quanto è successo davvero; con 5 o 6 mesi si toglie il caso più strano per parte.
+- Le stime non conoscono lavori futuri, ferie e spese non segnate: la schermata lo dice.
+- Dentro un cantiere non c'è stima: un "mese normale" non esiste.
