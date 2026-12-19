@@ -20,19 +20,22 @@ class ExpenseInsightsActivity : BaseGeActivity() {
     private val loader = GeReadLoader<Data>()
     private var scope = SCOPE_ALL
     private var numbers = false
+    private var horizon = HORIZONS[1]
     private var shown: Data? = null
 
     /** Everything on screen, calculated in background. */
     private class Data(
         val today: LocalDate, val empty: Boolean, val trend: ExpenseForecast.Trend, val end: ExpenseForecast.MonthEnd,
         val months: List<ExpenseForecast.MonthTotal>, val future: List<ExpenseForecast.Future>, val days: List<Long>,
-        val categories: List<ExpenseForecast.CategoryTrend>, val yearToDate: Long, val yearEnd: Long?, val words: List<String>
+        val categories: List<ExpenseForecast.CategoryTrend>, val yearToDate: Long, val yearEnd: Long?, val words: List<String>,
+        val projection: List<ExpenseForecast.Step>
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         scope = savedInstanceState?.getString("insight_scope")?.takeIf { it in SCOPES } ?: SCOPE_ALL
         numbers = savedInstanceState?.getBoolean("insight_numbers") ?: false
+        horizon = savedInstanceState?.getInt("insight_horizon")?.takeIf { it in HORIZONS } ?: horizon
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(GeSpace.SM), 0, dp(GeSpace.XL))
@@ -47,6 +50,7 @@ class ExpenseInsightsActivity : BaseGeActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("insight_scope", scope)
         outState.putBoolean("insight_numbers", numbers)
+        outState.putInt("insight_horizon", horizon)
         super.onSaveInstanceState(outState)
     }
 
@@ -81,7 +85,8 @@ class ExpenseInsightsActivity : BaseGeActivity() {
             .dropWhile { it.expenseCents == 0L && it.incomeCents == 0L }.ifEmpty { listOf(archive.total(month)) }
         val future = archive.future(today, 3)
         return Data(today, archive.isEmpty, archive.trend(month, today), end, months, future, archive.days(month), categories,
-            archive.yearToDate(today), archive.yearEnd(today), words(archive, today, end, categories))
+            archive.yearToDate(today), archive.yearEnd(today), words(archive, today, end, categories),
+            archive.projection(today, HORIZONS.max()))
     }
 
     /** At most five sentences, each from a number that can be checked in the list. */
@@ -120,6 +125,7 @@ class ExpenseInsightsActivity : BaseGeActivity() {
             return
         }
         monthCard(data)
+        projectionCard(data)
         tiles(data)
         if (data.words.isNotEmpty()) section("In breve") { box ->
             data.words.forEach { box.addView(geSignatureText(it, GeType.BODY, true), spaced()) }
@@ -180,6 +186,43 @@ class ExpenseInsightsActivity : BaseGeActivity() {
                     usual?.let { "mese normale ${wholeEuro(it)}" }).joinToString(" · ").ifBlank { "nessun dato" }
             }
         })
+    }
+
+    private fun projectionCard(data: Data) = section("Proiezioni future", "Quanto uscirà ed entrerà da oggi in avanti") { box ->
+        if (data.projection.isEmpty()) {
+            box.addView(geSignatureText("Arrivano con 3 mesi completi di spese segnate. Adesso sono ${data.end.months}.", GeType.BODY_SM), spaced())
+            return@section
+        }
+        val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(geFilterRow(HORIZONS.map { "$it mesi" }, "$horizon mesi") { choice ->
+            horizon = HORIZONS.first { "$it mesi" == choice }
+            projection(holder, data)
+        })
+        box.addView(holder)
+        projection(holder, data)
+    }
+
+    /** Only this part changes with the horizon: the rest of the screen stays where it is. */
+    private fun projection(box: LinearLayout, data: Data) {
+        box.removeAllViews()
+        val steps = data.projection.take(horizon + 1)
+        val last = steps.last()
+        box.addView(geSignatureText("Da oggi a fine ${monthName(last.month)} ${last.month.year} spenderai circa", GeType.BODY_SM), spaced())
+        box.addView(geSignatureText(wholeEuro(last.expectedCents), 30f, true))
+        box.addView(geSignatureText("Da ${wholeEuro(last.lowCents)}, se ogni mese fosse leggero, a ${wholeEuro(last.highCents)}, se fosse pesante.", GeType.BODY_SM))
+        last.incomeCents?.let { income ->
+            val net = income - last.expectedCents
+            box.addView(geSignatureText("Entrate circa ${wholeEuro(income)}: " +
+                if (net >= 0) "resterebbero ${wholeEuro(net)}." else "mancherebbero ${wholeEuro(-net)}.", GeType.BODY, true), spaced())
+        }
+        box.legend(*listOfNotNull("Uscite" to ChartInk.company, "Tra minimo e massimo" to ChartInk.faded(ChartInk.company, 90),
+            if (last.incomeCents != null) "Entrate" to Ge360Brand.Text else null).toTypedArray())
+        box.chart(ProjectionChart(this, steps), "Tocca un mese per vedere quanto avrai speso fino a lì.") { index ->
+            val step = steps[index]
+            "A fine ${monthName(step.month)} ${step.month.year}: uscite ${wholeEuro(step.expectedCents)}" +
+                (step.incomeCents?.let { " · entrate ${wholeEuro(it)} · differenza ${wholeEuro(it - step.expectedCents)}" } ?: "")
+        }
+        if (last.incomeCents == null) box.addView(geSignatureText("Le entrate non si vedono perché ne sono segnate troppo poche.", GeType.CAPTION), spaced())
     }
 
     private fun tiles(data: Data) {
@@ -264,6 +307,9 @@ class ExpenseInsightsActivity : BaseGeActivity() {
         data.months.reversed().forEach { row(shortMonth(it.month) + " " + it.month.year, wholeEuro(it.expenseCents), wholeEuro(it.incomeCents), wholeEuro(it.netCents)) }
         if (data.future.isNotEmpty()) {
             row("Stima", "Circa", "Minimo", "Massimo", strong = true)
+            data.projection.lastOrNull()?.let { box.addView(geSignatureText("Da oggi, somma fino a fine mese", GeType.BODY_SM), spaced()) }
+            data.projection.forEach { row(shortMonth(it.month) + " " + it.month.year, wholeEuro(it.expectedCents), wholeEuro(it.lowCents), wholeEuro(it.highCents)) }
+            box.addView(geSignatureText("Un mese alla volta", GeType.BODY_SM), spaced())
             data.future.forEach { row(shortMonth(it.month) + " " + it.month.year, wholeEuro(it.expectedCents), wholeEuro(it.lowCents), wholeEuro(it.highCents)) }
         }
     }
@@ -276,6 +322,7 @@ class ExpenseInsightsActivity : BaseGeActivity() {
         private const val SCOPE_COMPANY = "Aziendali"
         private const val SCOPE_PERSONAL = "Personali"
         private val SCOPES = listOf(SCOPE_ALL, SCOPE_COMPANY, SCOPE_PERSONAL)
+        private val HORIZONS = listOf(3, 6, 12)
         private const val MAX_CATEGORIES = 8
         private const val MAX_BALANCE = 6
         private val DAY = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ITALY)

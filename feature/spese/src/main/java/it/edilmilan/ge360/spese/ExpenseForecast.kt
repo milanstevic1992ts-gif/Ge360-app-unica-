@@ -27,6 +27,8 @@ internal object ExpenseForecast {
         val netCents: Long get() = incomeCents - expenseCents
     }
     data class Future(val month: YearMonth, val expectedCents: Long, val lowCents: Long, val highCents: Long)
+    /** Sum from today to the end of [month]. Income is null when it is recorded too rarely to say anything. */
+    data class Step(val month: YearMonth, val expectedCents: Long, val lowCents: Long, val highCents: Long, val incomeCents: Long?)
     data class CategoryTrend(val category: String, val cents: Long, val usualCents: Long) { val differenceCents: Long get() = cents - usualCents }
     data class Trend(val month: YearMonth, val current: List<Long>, val usual: List<Long>, val end: MonthEnd?)
 
@@ -95,6 +97,32 @@ internal object ExpenseForecast {
             val totals = past.map { days(it).sum() }
             val (low, high) = range(totals)
             return (1..count).map { Future(YearMonth.from(today).plusMonths(it.toLong()), median(totals), low, high) }
+        }
+
+        /** From tomorrow on: the rest of this month, then [count] whole months, summed one after the other. */
+        fun projection(today: LocalDate, count: Int): List<Step> {
+            val usual = future(today, 1).firstOrNull() ?: return emptyList()
+            val month = YearMonth.from(today)
+            val end = monthEnd(today)
+            val past = history(month)
+            val incomes = entries.filter { it.row.type == FinanceType.INCOME }.groupBy { YearMonth.from(it.day) }
+            val regular = past.count { incomes.containsKey(it) } * 2 > past.size
+            fun income(target: YearMonth, afterDay: Int) = incomes[target].orEmpty().filter { it.day.dayOfMonth > afterDay }.sumOf { it.cents }
+            val incomeRest = maxOf(median(past.map { income(it, today.dayOfMonth) }), income(month, today.dayOfMonth))
+            val incomeMonth = median(past.map { income(it, 0) })
+
+            var step = Step(month, end.expectedCents - end.spentCents, end.lowCents - end.spentCents, end.highCents - end.spentCents,
+                if (regular) incomeRest else null)
+            val out = mutableListOf(step)
+            for (ahead in 1..count) {
+                val target = month.plusMonths(ahead.toLong())
+                // What is already written for that month is the minimum.
+                val planned = days(target).sum()
+                step = Step(target, step.expectedCents + maxOf(usual.expectedCents, planned), step.lowCents + maxOf(usual.lowCents, planned),
+                    step.highCents + maxOf(usual.highCents, planned), step.incomeCents?.plus(maxOf(incomeMonth, income(target, 0))))
+                out += step
+            }
+            return out
         }
 
         fun yearToDate(today: LocalDate): Long = expenses.filter { it.day.year == today.year && !it.day.isAfter(today) }.sumOf { it.cents }

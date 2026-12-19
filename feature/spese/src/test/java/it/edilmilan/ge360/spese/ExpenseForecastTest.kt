@@ -53,6 +53,21 @@ class ExpenseForecastTest {
         assertEquals(150000L, archive.yearEnd(october))
     }
 
+    @Test fun projectionAddsTheRestOfTheMonthAndThenWholeMonths() {
+        val incomes = listOf("2026-09-25", "2026-10-25", "2026-11-25").map { row(it, 500.0, type = FinanceType.INCOME) }
+        val expenses = past("2026-09" to 100.0, "2026-10" to 200.0, "2026-11" to 300.0) + row("2026-12-10", 50.0)
+        val steps = ExpenseForecast.Archive(expenses + incomes).projection(today, 2)
+        // Rest of December 200, then a usual month of 300 each.
+        assertEquals(listOf(20000L, 50000L, 80000L), steps.map { it.expectedCents })
+        assertEquals(listOf(10000L, 30000L, 50000L), steps.map { it.lowCents })
+        assertEquals(listOf(30000L, 70000L, 110000L), steps.map { it.highCents })
+        assertEquals(listOf(50000L, 100000L, 150000L), steps.map { it.incomeCents })
+        val planned = ExpenseForecast.Archive(expenses + row("2027-01-15", 900.0)).projection(today, 1)
+        assertEquals("una spesa già segnata è il minimo", 110000L, planned.last().expectedCents)
+        assertNull("senza entrate segnate non si inventano", planned.last().incomeCents)
+        assertTrue(ExpenseForecast.Archive(past("2026-11" to 1.0)).projection(today, 3).isEmpty())
+    }
+
     @Test fun trendStopsTodayAndUsualCoversTheWholeMonth() {
         val trend = ExpenseForecast.Archive(past("2026-10" to 10.0, "2026-11" to 30.0) + row("2026-12-10", 200.0)).trend(YearMonth.of(2026, 12), today)
         assertEquals(19, trend.current.size)

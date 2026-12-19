@@ -22,8 +22,11 @@ import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 
+/** Never alone at the start of a line. */
+private const val EURO = "\u00A0€"
+
 /** Whole euros: cents are noise in a chart and false precision in an estimate. */
-internal fun wholeEuro(cents: Long): String = NumberFormat.getIntegerInstance(Locale.ITALY).format(Math.round(cents / 100.0)) + " €"
+internal fun wholeEuro(cents: Long): String = NumberFormat.getIntegerInstance(Locale.ITALY).format(Math.round(cents / 100.0)) + EURO
 
 internal fun shortMonth(month: YearMonth): String =
     month.month.getDisplayName(TextStyle.SHORT, Locale.ITALY).trimEnd('.').replaceFirstChar { it.titlecase(Locale.ITALY) }
@@ -244,6 +247,84 @@ internal class MonthTrendChart(context: Context, private val trend: ExpenseForec
     }
 }
 
+/** From today forward: how much will have gone out, and come in, by the end of each month. */
+@SuppressLint("ViewConstructor")
+internal class ProjectionChart(context: Context, private val steps: List<ExpenseForecast.Step>) : ExpenseChart(context, 210) {
+    private val peak = maxOf(steps.last().highCents, steps.last().incomeCents ?: 0L).coerceAtLeast(100L)
+    private val step = ExpenseForecast.gridStep(peak, 5)
+    private val line = Path()
+    private val gutter get() = textWidth(wholeEuro(peak / step * step)) + px(6f)
+    private val base get() = height - lineHeight - px(4f)
+
+    init { contentDescription = "Proiezione fino a ${shortMonth(steps.last().month)} ${steps.last().month.year}: uscite circa ${wholeEuro(steps.last().expectedCents)}." }
+
+    /** Point 0 is today, with nothing spent yet; point 1 is the end of this month. */
+    private fun x(point: Int) = gutter + px(2f) + (width - gutter - px(10f)) * point / steps.size
+    private fun y(cents: Long) = base - (base - px(10f)) * cents / peak * reveal
+    private fun at(point: Int, value: (ExpenseForecast.Step) -> Long) = y(if (point == 0) 0L else value(steps[point - 1]))
+
+    override fun pickAt(x: Float, y: Float): Int =
+        (Math.round((x - gutter) / ((width - gutter - px(10f)) / steps.size)) - 1).coerceIn(0, steps.size - 1)
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val start = gutter
+        if (width < start + px(40f)) return
+        var grid = step
+        while (grid <= peak) {
+            val level = base - (base - px(10f)) * grid / peak
+            hairline(canvas, level, from = start)
+            label(canvas, wholeEuro(grid), start - px(6f), level + lineHeight * 0.27f, align = Paint.Align.RIGHT)
+            grid += step
+        }
+        hairline(canvas, base, Ge360Brand.BorderStrong, start)
+
+        line.reset()
+        line.moveTo(x(0), at(0) { it.highCents })
+        for (point in 1..steps.size) line.lineTo(x(point), at(point) { it.highCents })
+        for (point in steps.size downTo 0) line.lineTo(x(point), at(point) { it.lowCents })
+        line.close()
+        fill.color = ChartInk.faded(ChartInk.company, 46)
+        canvas.drawPath(line, fill)
+
+        if (picked in steps.indices) {
+            stroke.pathEffect = null
+            stroke.color = Ge360Brand.TextSecondary
+            stroke.strokeWidth = px(1f)
+            canvas.drawLine(x(picked + 1), px(4f), x(picked + 1), base, stroke)
+        }
+        if (steps.last().incomeCents != null) series(canvas, Ge360Brand.Text) { it.incomeCents ?: 0L }
+        series(canvas, ChartInk.company) { it.expectedCents }
+
+        // The last month is always named; the others only where there is room.
+        val every = generateSequence(1) { it + 1 }.first { (x(1) - x(0)) * it > textWidth("Mmm") + px(8f) }
+        for (point in 1..steps.size) if ((steps.size - point) % every == 0 && x(point) > x(0) + textWidth("Oggi"))
+            label(canvas, shortMonth(steps[point - 1].month), x(point), height - px(3f), point - 1 == picked, Paint.Align.CENTER)
+        label(canvas, "Oggi", x(0), height - px(3f), align = Paint.Align.CENTER)
+    }
+
+    private fun series(canvas: Canvas, color: Int, value: (ExpenseForecast.Step) -> Long) {
+        line.reset()
+        line.moveTo(x(0), at(0, value))
+        for (point in 1..steps.size) line.lineTo(x(point), at(point, value))
+        stroke.color = color
+        stroke.strokeWidth = px(2.5f)
+        // Dashed like every estimate in these screens.
+        stroke.pathEffect = DashPathEffect(floatArrayOf(px(6f), px(5f)), 0f)
+        canvas.drawPath(line, stroke)
+        stroke.pathEffect = null
+        for (point in 1..steps.size) {
+            val chosen = point - 1 == picked
+            // With many months the dots would hide the line.
+            if (!chosen && steps.size > 8) continue
+            fill.color = Ge360Brand.Surface
+            canvas.drawCircle(x(point), at(point, value), px(if (chosen) 7f else 5f), fill)
+            fill.color = color
+            canvas.drawCircle(x(point), at(point, value), px(if (chosen) 5f else 3f), fill)
+        }
+    }
+}
+
 /** Last months with company and personal stacked, then the estimated months in lighter outlined columns. */
 @SuppressLint("ViewConstructor")
 internal class MonthsChart(context: Context, private val months: List<ExpenseForecast.MonthTotal>, private val future: List<ExpenseForecast.Future>,
@@ -393,7 +474,7 @@ internal class BalanceChart(context: Context, private val months: List<ExpenseFo
             }
             val end = y((month.netCents * reveal).toLong())
             column(canvas, left, left + bar, y(0), end, if (month.netCents >= 0) Ge360Brand.Success else Ge360Brand.Danger)
-            val value = wholeEuro(month.netCents).removeSuffix(" €")
+            val value = wholeEuro(month.netCents).removeSuffix(EURO)
             if (textWidth(value) + px(2f) < slot)
                 label(canvas, value, left + bar / 2, if (month.netCents >= 0) end - px(4f) else end + lineHeight * 0.9f, align = Paint.Align.CENTER)
             label(canvas, shortMonth(month.month), left + bar / 2, height - px(3f), index == months.size - 1, Paint.Align.CENTER)
