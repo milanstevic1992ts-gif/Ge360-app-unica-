@@ -127,7 +127,7 @@ class JarvisOperationsActivity:AppCompatActivity() {
         group("LOGISTICA · entro domani e senza data",read.logistics?.map{it.title+" · "+it.detail} ?: listOf("Fonte non verificabile"))
         group("SQUADRE · segnalazioni prossimi 7 giorni",read.crew?.map{it.day.toString()+" · "+it.name+" · "+it.description} ?: listOf("Fonte non verificabile"))
         body.addView(text("Rapportini chiusi oggi: "+(read.reportCount?.toString() ?: "non verificabile")))
-        body.addView(geSecondaryButton("Apri calendario operativo"){startActivity(Intent(this,OperationsPlanningActivity::class.java))})
+        body.addView(geSecondaryButton("Apri calendario"){startActivity(Intent(this,OperationsPlanningActivity::class.java))})
         body.addView(geSecondaryButton("Apri squadre"){startActivity(Intent(this,CrewPlannerActivity::class.java))})
         body.addView(geSecondaryButton("Apri logistica e furgone"){startActivity(Intent(this,LogisticsActivity::class.java))})
         body.addView(geSecondaryButton("Apri rapportino"){startActivity(Intent(this,DailyReportEngineActivity::class.java))})

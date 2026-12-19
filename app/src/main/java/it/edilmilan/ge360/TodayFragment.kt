@@ -322,7 +322,7 @@ class TodayFragment : Fragment() {
         operationsBody.addView(context.geSignatureText("Lettura lavorazioni…", GeType.BODY_SM))
         addView(operationsBody)
         addView(context.geActionBar(
-            context.geSecondaryButton("Calendario operativo") { startActivity(Intent(context,OperationsPlanningActivity::class.java)) },
+            context.geSecondaryButton("Calendario") { startActivity(Intent(context,OperationsPlanningActivity::class.java)) },
             context.geSecondaryButton("Altri strumenti") {
                 val options=listOf("Jarvis · briefing operativo","Rapportino giornaliero","Logistica · materiali e furgone")
                 context.geSearchChoice("Strumenti operativi",options) { i ->
@@ -893,7 +893,8 @@ class TodayFragment : Fragment() {
                 )
             }
 
-            add("Agenda", "Oggi, settimana e mese", AgendaActivity::class.java)
+            add("Calendario", "Appuntamenti, lavori, scadenze e squadra", OperationsPlanningActivity::class.java)
+            add("Note e attività", "Taccuino e cose da fare", AgendaActivity::class.java)
             add("Settimana cantieri", "Squadra, sopralluoghi, materiali", WeeklySitePlannerActivity::class.java)
             add("Avvisi Jarvis", "Scadenze, materiali, anomalie costi", ProactiveAlertsActivity::class.java)
         }

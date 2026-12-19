@@ -68,6 +68,7 @@ object AgendaReminderScheduler {
             val privateItem = item.scope == AgendaEntry.PRIVATE
             val click = PendingIntent.getActivity(context, item.id.hashCode(),
                 Intent(context, AgendaActivity::class.java)
+                    .putExtra(AgendaActivity.EXTRA_EDIT_ENTRY_ID, item.id)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val neutral = "Apri GE360 per consultare il promemoria."
@@ -107,6 +108,7 @@ object AgendaReminderScheduler {
         if(work.isNotEmpty()) manager.createNotificationChannel(NotificationChannel(CHANNEL,"Promemoria GE360",NotificationManager.IMPORTANCE_DEFAULT))
         work.forEach { alert ->
             val click=PendingIntent.getActivity(context,alert.id.hashCode(),Intent(context,OperationsPlanningActivity::class.java)
+                .putExtra(OperationsPlanningActivity.EXTRA_TASK_ID,alert.id)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             if(prefs.edit().putLong(alert.id,alert.at).commit()) {
                 manager.notify("workflow:"+alert.id,REQUEST,Notification.Builder(context,CHANNEL)

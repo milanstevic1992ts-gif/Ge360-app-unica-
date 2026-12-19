@@ -14,7 +14,8 @@ internal object DashboardPolicy {
         PHOTO("Foto", SmartNavigation.Route.GALLERY),
         SCAN("Documento", SmartNavigation.Route.SCAN),
         PERSONNEL("Personale", SmartNavigation.Route.PERSONNEL),
-        AGENDA("Agenda", SmartNavigation.Route.AGENDA)
+        AGENDA("Note e attività", SmartNavigation.Route.AGENDA),
+        CALENDAR("Calendario", SmartNavigation.Route.CALENDAR)
     }
     const val MAX_SHORTCUTS = 4
     val defaults = listOf(Shortcut.EXPENSE, Shortcut.RECEIPT, Shortcut.NOTE, Shortcut.ESTIMATE)
