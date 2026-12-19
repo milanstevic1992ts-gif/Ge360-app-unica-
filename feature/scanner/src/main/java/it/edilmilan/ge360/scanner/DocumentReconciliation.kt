@@ -7,7 +7,8 @@ import java.util.UUID
 
 /** Read-only comparisons; confirmed links are persisted on the owning invoice, not in the ledger. */
 internal object DocumentReconciliation {
-    const val MAX_DDTS = 20
+    const val MAX_DDTS = 100
+    private const val MAX_LINK_CHARS = 16_384
     data class Link(val id: String, val fingerprint: String)
     data class Links(val invoiceFingerprint: String, val deliveries: List<Link>)
     private fun uuid(value: String) = runCatching { UUID.fromString(value).toString() == value }.getOrDefault(false)
@@ -20,7 +21,7 @@ internal object DocumentReconciliation {
     })
     fun decode(raw: String): Links? {
         if (raw.isBlank()) return null
-        require(raw.length <= 4096) { "Collegamenti non leggibili" }
+        require(raw.length <= MAX_LINK_CHARS) { "Collegamenti non leggibili" }
         val lines = raw.lines()
         val header = lines.first().split('|')
         val hash = Regex("^[0-9a-f]{64}$")
@@ -48,10 +49,11 @@ internal object DocumentReconciliation {
         if (av != null && bv != null) return av == bv
         return a.supplier.isNotBlank() && SupplierIntelligence.name(a.supplier) == SupplierIntelligence.name(b.supplier)
     }
+    /** A monthly invoice covers deliveries of several jobsites: each DDT keeps its own. */
     fun compatible(invoice: ScannerDocument, ddt: ScannerDocument): Boolean {
         if (invoice.type != "FATTURA" || ddt.type != "DDT" || invoice.ge360Id == ddt.ge360Id ||
             !uuid(invoice.ge360Id) || !uuid(ddt.ge360Id) || invoice.documentNumber.isBlank() ||
-            ddt.documentNumber.isBlank() || invoice.jobsiteId != ddt.jobsiteId || !sameSupplier(invoice,ddt)) return false
+            ddt.documentNumber.isBlank() || !sameSupplier(invoice,ddt)) return false
         return runCatching { !LocalDate.parse(ddt.documentDate).isAfter(LocalDate.parse(invoice.documentDate)) }.getOrDefault(false)
     }
     fun number(value: String) = SupplierIntelligence.name(value).replace(" ","")

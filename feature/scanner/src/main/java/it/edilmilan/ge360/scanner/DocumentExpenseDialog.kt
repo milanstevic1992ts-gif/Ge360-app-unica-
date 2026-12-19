@@ -2,7 +2,6 @@ package it.edilmilan.ge360.scanner
 
 import android.app.Activity
 import android.widget.ArrayAdapter
-import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
@@ -19,7 +18,7 @@ import java.time.LocalDate
 import java.util.Locale
 
 /** Confirms the cost of one document. [done] runs only after it is in Spese. */
-internal fun Activity.geDocumentExpenseDialog(item: DocumentExpensePolicy.Item, done: () -> Unit) {
+internal fun Activity.geDocumentExpenseDialog(item: DocumentExpensePolicy.Item, usualRate: Int? = null, done: () -> Unit) {
     fun money(cents: Long) = NumberFormat.getCurrencyInstance(Locale.ITALY).format(EconomicEngine.euros(cents))
     fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
     val doc = item.document
@@ -40,17 +39,26 @@ internal fun Activity.geDocumentExpenseDialog(item: DocumentExpensePolicy.Item, 
     }
     root.addView(geFieldLabel("Categoria"))
     root.addView(category, LinearLayout.LayoutParams(-1, dp(52)))
-    var replace = item.deliveries.isNotEmpty()
-    if (item.deliveries.isNotEmpty()) {
-        root.addView(geSignatureText("Questi DDT dello stesso fornitore sono già in Spese:\n" + item.deliveries.joinToString("\n") {
-            "n. " + it.documentNumber.ifBlank { "—" } + " · " + it.documentDate + " · " + (InvoiceIntelligence.stored(it.totalAmount)?.let(::money) ?: "")
-        }, GeType.BODY_SM))
-        root.addView(CheckBox(this).apply {
-            text = "La fattura li comprende: togli i DDT dalle Spese"
-            isChecked = true
-            setOnCheckedChangeListener { _, checked -> replace = checked }
+    // Prices on a DDT are usually without VAT, the cost is with it.
+    val rates = InvoiceSquare.rateChoices
+    var vatRate: Int? = if (invoice || item.proposedCents != null) null else usualRate
+    val preview = geSignatureText("", GeType.BODY, true)
+    fun gross(): Long? = MoneyInput.cents(amount.text.toString())?.takeIf { it > 0 }
+        ?.let { net -> vatRate?.let { Math.addExact(net, InvoiceSquare.vat(net, it)) } ?: net }
+    fun refresh() { preview.text = gross()?.let { "Spesa: " + money(it) } ?: "Scrivi l'importo, per esempio 120,50" }
+    if (!invoice) {
+        root.addView(geFilterRow(rates.map { it.first }, rates.first { it.second == vatRate }.first) { choice ->
+            vatRate = rates.first { it.first == choice }.second
+            refresh()
         })
     }
+    root.addView(preview)
+    amount.addTextChangedListener(object : android.text.TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = refresh()
+        override fun afterTextChanged(s: android.text.Editable?) = Unit
+    })
+    refresh()
     val dialog = MaterialAlertDialogBuilder(this).setTitle(if (invoice) "Registra pagamento" else "Registra in Spese")
         .setMessage(listOf(doc.supplier, doc.type, doc.documentNumber, doc.jobsiteTitle).filter { it.isNotBlank() }.joinToString(" · "))
         .setView(ScrollView(this).apply { addView(root) })
@@ -59,17 +67,17 @@ internal fun Activity.geDocumentExpenseDialog(item: DocumentExpensePolicy.Item, 
     dialog.setOnShowListener {
         val save = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
         fun attempt(reason: String?) {
-            val cents = MoneyInput.cents(amount.text.toString())
-            if (cents == null || cents <= 0) { amount.error = "Importo non valido"; return }
+            val cents = gross()
+            if (cents == null) { amount.error = "Importo non valido"; return }
             val limit = item.proposedCents
             if (invoice && limit != null && cents > limit) { amount.error = "Restano da pagare " + money(limit); return }
             if (!save.isEnabled) return
             save.isEnabled = false
             val app = applicationContext
             val chosen = category.selectedItem.toString()
-            val replaced = if (replace) item.deliveries else emptyList()
+            val rate = vatRate
             val day = date
-            geLoad({ DocumentExpenses.register(app, doc, cents, day, chosen, replaced, reason) }) { result ->
+            geLoad({ DocumentExpenses.register(app, doc, cents, day, chosen, reason, rate) }) { result ->
                 save.isEnabled = true
                 val error = result.exceptionOrNull()
                 when (error) {

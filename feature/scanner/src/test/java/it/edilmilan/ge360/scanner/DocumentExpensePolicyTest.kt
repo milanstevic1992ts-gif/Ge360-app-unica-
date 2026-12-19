@@ -39,21 +39,29 @@ class DocumentExpensePolicyTest {
         assertNull(need(invoice, expenses = listOf(expense("a", 40.0, marker), expense("b", 60.0, marker))))
     }
 
-    @Test fun deliveryQuotedByAnInvoiceIsNotCountedTwice() {
+    @Test fun dailyDeliveryIsTheCostAndTheInvoiceOnlyChecksIt() {
         val ddt = doc(1, "DDT", 80.0, number = "77")
-        val invoice = doc(2, "FATTURA", 97.6, date = "2026-12-15", ocr = "DDT n. 77")
-        assertNull(need(ddt, listOf(ddt, invoice)))
-        assertEquals(DocumentNeed.READY, need(ddt, listOf(ddt, invoice.copy(supplier = "Altro fornitore"))))
+        val invoice = doc(2, "FATTURA", 80.0, date = "2026-12-31", ocr = "DDT n. 77")
+        assertEquals("il DDT resta una spesa anche con la fattura in archivio", DocumentNeed.READY, need(ddt, listOf(ddt, invoice)))
+        assertEquals(DocumentNeed.RECONCILE, need(invoice, listOf(ddt, invoice)))
+        val registered = ddt.copy(expenseGe360Id = "e")
+        val linked = invoice.copy(ddtReconciliation = DocumentReconciliation.encode(invoice, listOf(registered)))
+        assertEquals(DocumentNeed.SETTLE, need(linked, listOf(registered, linked), listOf(expense("e", 80.0))))
+        assertNull(need(linked.copy(status = ScannerDocument.STATUS_INVOICE_PAID), listOf(registered, linked), listOf(expense("e", 80.0))))
+        assertEquals("spesa del DDT cambiata dopo", DocumentNeed.MISMATCH, need(linked, listOf(registered, linked), listOf(expense("e", 70.0))))
     }
 
-    @Test fun invoiceArrivingAfterARegisteredDeliveryAsksFirst() {
+    @Test fun invoiceAndDeliveryBothInSpeseAreReported() {
         val ddt = doc(1, "DDT", 80.0, number = "77", expense = "e")
-        val invoice = doc(2, "FATTURA", 97.6, date = "2026-12-15")
-        val ledger = DocumentExpensePolicy.Ledger(listOf(expense("e", 80.0)))
-        val item = DocumentExpensePolicy.evaluate(invoice, listOf(ddt, invoice), ledger)
-        assertEquals(DocumentNeed.DELIVERY_OVERLAP, item?.need)
-        assertEquals(listOf(ddt.ge360Id), item?.deliveries?.map { it.ge360Id })
-        assertEquals(DocumentNeed.TO_PAY, DocumentExpensePolicy.evaluate(invoice.copy(documentDate = "2027-06-15"), listOf(ddt, invoice), ledger)?.need)
+        val invoice = doc(2, "FATTURA", 80.0, date = "2026-12-31", ocr = "DDT n. 77", expense = "f")
+        assertEquals(DocumentNeed.DOUBLE, need(invoice, listOf(ddt, invoice), listOf(expense("e", 80.0), expense("f", 80.0))))
+    }
+
+    @Test fun deliveryFoundLaterIsNotAddedToAnInvoiceAlreadyCounted() {
+        val ddt = doc(1, "DDT", 80.0, number = "77")
+        val invoice = doc(2, "FATTURA", 97.6, date = "2026-12-31", ocr = "DDT n. 77")
+        assertNull(need(ddt, listOf(ddt, invoice.copy(expenseGe360Id = "f")), listOf(expense("f", 97.6))))
+        assertNull(need(ddt, listOf(ddt, invoice), listOf(expense(ReceiptExpenseIdentity.forInvoiceDifference(invoice.ge360Id), 80.0))))
     }
 
     @Test fun categoriesFollowTheDocument() {

@@ -4,13 +4,29 @@
 |---|---|---|
 | Spesa scritta a mano | + Aziendale oppure + Personale | scelto dall'operatore |
 | Scontrino, ricevuta | da solo quando si archivia la scansione con l'importo | Aziendale |
-| Fattura | da sola se "Già pagata"; altrimenti resta tra i documenti da completare. Acconti e saldo si registrano dalla fattura | Aziendale |
 | DDT, FIR | appena hanno un importo; senza importo restano da completare | Aziendale |
+| Fattura mensile con DDT | non entra: verifica i DDT | - |
+| Fattura senza DDT | da sola se "Già pagata"; altrimenti resta tra i documenti da completare | Aziendale |
 | Collaboratori | da Collaboratori (vedi COLLABORATORI.md) | Aziendale |
 
+## DDT ogni giorno, fattura a fine mese
+La spesa nasce dal DDT, con la sua data e il suo cantiere. La fattura che lo comprende **non crea spese**: controlla.
+
+1. Confronta i numeri: DDT citati in fattura e non trovati, DDT archiviati e non citati.
+2. Confronta gli importi, IVA compresa. Tolleranza: un centesimo per DDT, almeno 5.
+3. Se non quadra cerca il motivo: IVA dimenticata, un DDT senza importo, un DDT mancante, prezzi diversi.
+4. La correzione cambia gli importi dei DDT già in Spese (`InvoiceSquare.correction`), non aggiunge una spesa.
+5. Solo per DDT persi si può registrare una differenza, una volta per fattura (`ReceiptExpenseIdentity.forInvoiceDifference`).
+
+- Se numeri e importi coincidono già alla scansione, la quadratura si conferma da sola.
+- I prezzi per DDT letti dalla fattura valgono solo se la loro somma è esattamente l'imponibile.
+- "Pagata" su una fattura quadrata cambia solo il suo stato (`INVOICE_PAID`).
+- Se dopo la conferma cambia la spesa di un DDT, la fattura torna "Non quadra".
+- Una fattura può comprendere DDT di più cantieri, fino a 100.
+- Una fattura senza DDT (per esempio un noleggio) resta una spesa propria, con acconti e saldo.
+
 ## Niente conteggi doppi
-- Un DDT compreso in una fattura (collegato a mano o citato nel testo della fattura) non genera una spesa.
-- Se il DDT era già in Spese e arriva la fattura dello stesso fornitore entro 60 giorni, l'app chiede prima e può togliere i DDT.
+- Fattura e suoi DDT entrambi in Spese: segnalato come "Contata due volte"; la quadratura toglie la spesa della fattura.
 - Note di credito, fascicoli misti, documenti doppi e fatture con importo da pagare diverso dal totale non si registrano da soli.
 - I documenti archiviati prima di questa versione non vengono contati: si vedono solo con "Mostra anche i documenti vecchi".
 - "Nessun costo" salva sul documento lo stato `NO_EXPENSE`.

@@ -17,6 +17,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <activity android:name=".InvoiceSquareActivity" android:exported="false" />
+        <activity android:name=".DeliveryMonthActivity" android:exported="false" />
         <activity android:name=".InvoiceReviewActivity" android:exported="false" />
         <activity android:name=".DocumentReconciliationActivity" android:exported="false" />
         <activity android:name=".SupplierDirectoryActivity" android:exported="false" />

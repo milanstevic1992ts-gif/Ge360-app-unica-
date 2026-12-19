@@ -14,7 +14,8 @@ import java.util.Locale
 
 /** Purchase documents whose cost is not in Spese yet, each with the one thing that is missing. */
 class DocumentExpensesActivity : BaseGeActivity() {
-    private val loader = GeReadLoader<List<DocumentExpensePolicy.Item>>()
+    private val loader = GeReadLoader<Pair<List<DocumentExpensePolicy.Item>, List<ScannerDocument>>>()
+    private var archive: List<ScannerDocument> = emptyList()
     private lateinit var body: LinearLayout
     private var includeOld = false
 
@@ -23,6 +24,7 @@ class DocumentExpensesActivity : BaseGeActivity() {
         includeOld = savedInstanceState?.getBoolean("old") ?: false
         val root = geScreen()
         root.addView(buildScreenHeaderWithSubtitle(this, "Documenti e spese", "DDT, fatture, FIR e scontrini da completare", onBack = { finish() }))
+        root.addView(geSecondaryButton("DDT del mese per fornitore") { startActivity(Intent(this, DeliveryMonthActivity::class.java)) })
         root.addView(CheckBox(this).apply {
             text = "Mostra anche i documenti vecchi"
             isChecked = includeOld
@@ -40,8 +42,8 @@ class DocumentExpensesActivity : BaseGeActivity() {
     private fun reload() {
         val app = applicationContext
         val old = includeOld
-        loader.submit(work = { DocumentExpenses.pending(app, old) }) { result ->
-            if (geIsAlive()) result.onSuccess { render(it) }.onFailure {
+        loader.submit(work = { DocumentExpenses.pending(app, old) to DocumentStore(app).use { it.list() } }) { result ->
+            if (geIsAlive()) result.onSuccess { (items, documents) -> archive = documents; render(items) }.onFailure {
                 body.removeAllViews()
                 body.addView(geEmptyState("Documenti non leggibili", "Nessun dato è stato modificato.", "Riprova") { reload() })
             }
@@ -65,13 +67,35 @@ class DocumentExpensesActivity : BaseGeActivity() {
                 box.addView(geSignatureText(item.need.label + (item.proposedCents?.let { " · " + money(it) } ?: ""), GeType.BODY, true)
                     .apply { setTextColor(Ge360Brand.Danger) })
                 box.addView(geCompactRow(
-                    if (item.need == DocumentNeed.IDENTITY) gePrimaryButton("Completa") { openDocument(doc) }
-                    else gePrimaryButton(if (doc.type == "FATTURA") "Pagata" else "Registra") { geDocumentExpenseDialog(item) { reload() } },
+                    when (item.need) {
+                        DocumentNeed.IDENTITY -> gePrimaryButton("Completa") { openDocument(doc) }
+                        DocumentNeed.RECONCILE, DocumentNeed.MISMATCH, DocumentNeed.DOUBLE -> gePrimaryButton("Quadra") {
+                            startActivity(Intent(this, InvoiceSquareActivity::class.java).putExtra(InvoiceSquareActivity.EXTRA_INVOICE_ID, doc.ge360Id))
+                        }
+                        DocumentNeed.SETTLE -> gePrimaryButton("Pagata") { markPaid(doc) }
+                        else -> if (doc.type == "FATTURA" && item.proposedCents == null) gePrimaryButton("Completa") { openInvoice(doc) }
+                            else gePrimaryButton(if (doc.type == "FATTURA") "Pagata" else "Registra") {
+                                geDocumentExpenseDialog(item, InvoiceSquare.usualRate(doc, archive)) { reload() }
+                            }
+                    },
                     geSecondaryButton("Nessun costo") { withoutCost(doc) },
                     geSecondaryButton("Apri") { openDocument(doc) }))
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.SM) })
         }
         if (items.size > MAX_CARDS) body.addView(geSignatureText("Mostrati i primi $MAX_CARDS di ${items.size}.", GeType.BODY_SM))
+    }
+
+    /** The cost is already in the expenses of its DDT: only the state of the invoice changes. */
+    private fun markPaid(doc: ScannerDocument) {
+        val app = applicationContext
+        geLoad({ DocumentStore(app).use { it.markInvoicePaid(doc.ge360Id, true) } }) { result ->
+            Toast.makeText(this, if (result.isSuccess) "Segnata come pagata: nessuna spesa aggiunta" else "Non salvato", Toast.LENGTH_LONG).show()
+            reload()
+        }
+    }
+
+    private fun openInvoice(doc: ScannerDocument) {
+        startActivity(Intent(this, InvoiceReviewActivity::class.java).putExtra(InvoiceReviewActivity.EXTRA_DOCUMENT_ID, doc.ge360Id))
     }
 
     private fun withoutCost(doc: ScannerDocument) {

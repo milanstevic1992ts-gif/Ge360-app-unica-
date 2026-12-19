@@ -144,14 +144,20 @@ class InvoiceReviewActivity : AppCompatActivity() {
         }
         val linkAllowed = ref != null && balance != null && balance.remaining > 0 && !duplicate && !special && !proposal.blocked &&
             (!legacyUnverified || oldLink != null)
-        if (linkAllowed && balance != null) body.addView(gePrimaryButton("Registra pagamento in Spese") {
+        // The cost of these invoices is already in their DDT: paying them must not create another expense.
+        val need = DocumentExpensePolicy.evaluate(doc, documents.list(), DocumentExpensePolicy.Ledger(finance.all()))?.need
+        val fromDeliveries = InvoiceSquare.linkedIds(doc).isNotEmpty() || need in setOf(DocumentNeed.RECONCILE, DocumentNeed.DOUBLE)
+        if (fromDeliveries) {
+            body.addView(geSignatureText((need?.label ?: "Quadra con i DDT · pagata") + ". Il costo è quello dei DDT: la fattura non aggiunge spese.", GeType.BODY, true))
+            body.addView(gePrimaryButton("Quadra con i DDT") {
+                startActivity(Intent(this, InvoiceSquareActivity::class.java).putExtra(InvoiceSquareActivity.EXTRA_INVOICE_ID, doc.ge360Id))
+            })
+        }
+        if (linkAllowed && balance != null && !fromDeliveries) body.addView(gePrimaryButton("Registra pagamento in Spese") {
             if (!verified.isChecked) { toast("Verifica prima il PDF e gli importi"); return@gePrimaryButton }
-            val all = documents.list()
-            val ledger = DocumentExpensePolicy.Ledger(finance.all())
-            geDocumentExpenseDialog(DocumentExpensePolicy.Item(doc, DocumentNeed.TO_PAY, balance.remaining,
-                if (balance.paid == 0L) DocumentExpensePolicy.overlapping(doc, all, ledger) else emptyList())) { render() }
+            geDocumentExpenseDialog(DocumentExpensePolicy.Item(doc, DocumentNeed.TO_PAY, balance.remaining)) { render() }
         })
-        body.addView(geSecondaryButton("Collega pagamento già registrato") {
+        if (!fromDeliveries) body.addView(geSecondaryButton("Collega pagamento già registrato") {
             if (!verified.isChecked) { toast("Verifica prima il PDF e gli importi"); return@geSecondaryButton }
             if (ref == null || due == null || !linkAllowed) return@geSecondaryButton
             if (InvoiceIntelligence.cents(total.text.toString()) != due ||
@@ -161,7 +167,7 @@ class InvoiceReviewActivity : AppCompatActivity() {
             }
             choosePayment(doc,ref,due,if (legacyUnverified) oldLink else null)
         }.apply { isEnabled = linkAllowed })
-        body.addView(geSignatureText("Registra qui acconti e saldo: finiscono da soli nelle Spese aziendali. Se il pagamento è già in Spese, collegalo e non verrà contato due volte.",GeType.BODY_SM))
+        body.addView(geSignatureText(if (fromDeliveries) "" else "Registra qui acconti e saldo: finiscono da soli nelle Spese aziendali. Se il pagamento è già in Spese, collegalo e non verrà contato due volte.",GeType.BODY_SM))
         root.addView(ScrollView(this).apply { addView(body) },LinearLayout.LayoutParams(-1,0,1f))
         setContentView(root)
     }

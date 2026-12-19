@@ -43,6 +43,8 @@ data class ScannerDocument(
         const val STATUS_EXPENSE_CREATED = "EXPENSE_CREATED"
         /** The operator said it has no cost of its own, for example a DDT already billed. */
         const val STATUS_NO_EXPENSE = "NO_EXPENSE"
+        /** Invoice already paid whose cost is in the expenses of its DDT. */
+        const val STATUS_INVOICE_PAID = "INVOICE_PAID"
     }
 }
 
@@ -176,15 +178,15 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             "Fattura cambiata: aggiorna la schermata"
         }
         require(selected.isNotEmpty() && selected.size <= DocumentReconciliation.MAX_DDTS)
-        require(File(current.pdfPath).isFile && !InvoiceIntelligence.extract(current.ocrText).blocked &&
-            !DocumentReconciliation.duplicates(all,current)) { "Fattura duplicata, PDF assente o tipo OCR incerto" }
+        // The type was confirmed by the operator: a poor OCR must not stop the check, a credit note must.
+        require(!DocumentClassificationEngine.classify(current.ocrText).creditNote) { "È una nota di credito: non si quadra con i DDT" }
+        require(File(current.pdfPath).isFile) { "PDF della fattura non disponibile" }
+        require(!DocumentReconciliation.duplicates(all,current)) { "Questa fattura è archiviata due volte" }
         val fresh = selected.map { old ->
             val d = all.singleOrNull { it.ge360Id == old.ge360Id } ?: error("DDT non disponibile")
             require(DocumentReconciliation.fingerprint(d) == DocumentReconciliation.fingerprint(old) &&
-                DocumentReconciliation.compatible(current,d) && File(d.pdfPath).isFile &&
-                !DdtLineParser.parse(d.ocrText).blocked && !DocumentReconciliation.duplicates(all,d)) {
-                "DDT cambiato, duplicato o incompatibile"
-            }
+                DocumentReconciliation.compatible(current,d)) { "DDT ${old.documentNumber}: cambiato o di un altro fornitore" }
+            require(!DocumentReconciliation.duplicates(all,d)) { "DDT ${old.documentNumber}: archiviato due volte" }
             require(DocumentReconciliation.owners(all,d.ge360Id).all { it.ge360Id == current.ge360Id }) {
                 "DDT già collegato ad altra fattura"
             }
@@ -225,6 +227,13 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             put("status", ScannerDocument.STATUS_EXPENSE_CREATED)
             put("updated_at", System.currentTimeMillis())
         }, "id=?", arrayOf(id.toString())))
+    }
+
+    fun markInvoicePaid(ge360Id: String, paid: Boolean) {
+        requireSingleUpdate(writableDatabase.update(TABLE, ContentValues().apply {
+            put("status", if (paid) ScannerDocument.STATUS_INVOICE_PAID else ScannerDocument.STATUS_REVIEWED)
+            put("updated_at", System.currentTimeMillis())
+        }, "ge360_id=? AND type='FATTURA'", arrayOf(ge360Id)))
     }
 
     fun markWithoutExpense(ge360Id: String, without: Boolean) {

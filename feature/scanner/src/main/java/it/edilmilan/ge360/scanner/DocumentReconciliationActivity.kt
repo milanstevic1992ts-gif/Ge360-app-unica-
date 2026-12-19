@@ -69,7 +69,7 @@ class DocumentReconciliationActivity : AppCompatActivity() {
                 line("Nessuna fattura collegata")
                 val candidates=all.filter { DocumentReconciliation.compatible(it,doc) }
                 body.addView(geSecondaryButton("Scegli fattura compatibile") {
-                    if(candidates.isEmpty()) toast("Nessuna fattura compatibile nello stesso cantiere")
+                    if(candidates.isEmpty()) toast("Nessuna fattura compatibile dello stesso fornitore")
                     else geSearchChoice("Fatture",candidates.map(::title)) { i -> uuid=candidates[i].ge360Id; reload() }
                 })
             }
@@ -102,9 +102,9 @@ class DocumentReconciliationActivity : AppCompatActivity() {
                     .sortedWith(compareByDescending<ScannerDocument> { DocumentReconciliation.number(it.documentNumber) in refs }
                         .thenByDescending { it.documentDate })
             }.getOrElse { toast("Collegamenti non leggibili: verifica archivio"); return@geSecondaryButton }
-            if(pending.size>=DocumentReconciliation.MAX_DDTS) toast("Massimo 20 DDT per fattura")
+            if(pending.size>=DocumentReconciliation.MAX_DDTS) toast("Massimo ${DocumentReconciliation.MAX_DDTS} DDT per fattura")
             else if(candidates.isEmpty()) toast("Nessun DDT compatibile disponibile")
-            else geSearchChoice("DDT stesso fornitore e cantiere",candidates.map {
+            else geSearchChoice("DDT dello stesso fornitore",candidates.map {
                 (if(DocumentReconciliation.number(it.documentNumber) in refs) "Riferimento OCR · " else "")+title(it)
             }) { i -> pending += candidates[i].ge360Id; render() }
         })
@@ -132,7 +132,7 @@ class DocumentReconciliationActivity : AppCompatActivity() {
         body.addView(gePrimaryButton("Conferma collegamenti") {
             if(selected.isEmpty() || selected.size!=pending.size) { toast("Seleziona DDT validi oppure scollega tutti"); return@gePrimaryButton }
             MaterialAlertDialogBuilder(this).setTitle("Confermi la riconciliazione?")
-                .setMessage("Ho confrontato i PDF completi, i riferimenti, il fornitore e il cantiere. Le differenze OCR non attestano una consegna né un debito. Confermando sostituisco i collegamenti con quelli selezionati; nessuna spesa, giacenza o quantità registrata verrà modificata.")
+                .setMessage("Ho confrontato i PDF completi, i riferimenti e il fornitore. Le differenze OCR non attestano una consegna né un debito. Confermando sostituisco i collegamenti con quelli selezionati; nessuna spesa, giacenza o quantità registrata verrà modificata.")
                 .setNegativeButton("Annulla",null).setPositiveButton("Conferma") { _,_ ->
                     runCatching { DocumentStore(this).use { it.confirmDdtLinks(doc,selected) } }
                         .onSuccess { toast("Collegamenti confermati"); reload() }
@@ -140,10 +140,13 @@ class DocumentReconciliationActivity : AppCompatActivity() {
                 }.show()
         })
         if(doc.ddtReconciliation.isNotBlank()) clearButton(doc)
+        body.addView(geSecondaryButton("Quadra gli importi") {
+            startActivity(Intent(this,InvoiceSquareActivity::class.java).putExtra(InvoiceSquareActivity.EXTRA_INVOICE_ID,doc.ge360Id))
+        })
         body.addView(geSecondaryButton("Importi e pagamenti fattura") {
             startActivity(Intent(this,InvoiceReviewActivity::class.java).putExtra(InvoiceReviewActivity.EXTRA_DOCUMENT_ID,doc.ge360Id))
         })
-        line("Una fattura può collegare fino a 20 DDT. Un DDT non può essere attribuito a più fatture da questo flusso. Il confronto non modifica magazzino o Spese.")
+        line("Qui confronti le quantità. Per gli importi usa la quadratura. Un DDT può stare in una sola fattura.")
     }
     private fun clearButton(doc: ScannerDocument) {
         body.addView(geSecondaryButton("Scollega tutti i DDT") {

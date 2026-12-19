@@ -72,6 +72,11 @@ object SupplierIntelligence {
                 val ref = InvoicePaymentLink.identity(d.ge360Id,d.supplier,d.documentNumber,d.documentDate)
                 val rows = InvoicePaymentLink.linked(payments,ref)
                 require(d.expenseGe360Id.isBlank() || rows.any { it.ge360Id == d.expenseGe360Id })
+                if (rows.isEmpty() && InvoiceSquare.linkedIds(d).isNotEmpty()) {
+                    // Its cost is in the DDT: only the state of the invoice says whether it was paid.
+                    val settled = if (d.status == ScannerDocument.STATUS_INVOICE_PAID) total else 0L
+                    return@runCatching Triple(Math.addExact(billed,total),Math.addExact(paid,settled),Math.addExact(residual,total-settled))
+                }
                 val balance = InvoicePaymentLink.balance(total,rows,ref,d.jobsiteId)
                 require(balance.overpayment == 0L)
                 Triple(Math.addExact(billed,total),Math.addExact(paid,balance.paid),Math.addExact(residual,balance.remaining))
