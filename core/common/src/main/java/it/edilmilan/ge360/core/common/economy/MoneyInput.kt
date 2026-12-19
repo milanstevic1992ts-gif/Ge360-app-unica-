@@ -15,13 +15,20 @@ object MoneyInput {
     private val thousands = Regex("^[1-9]\\d{0,2}(\\.\\d{3})+(,\\d{1,2})?$")
 
     fun cents(raw: String): Long? {
-        val value = raw.replace("€", "").filterNot { it.isWhitespace() || it == '\u00a0' }
+        val trimmed = raw.trim()
+        val value = when {
+            trimmed.startsWith("€") -> trimmed.drop(1).trimStart()
+            trimmed.endsWith("€") -> trimmed.dropLast(1).trimEnd()
+            else -> trimmed
+        }
+        if (value.length > 15) return null
         val normalized = when {
             plain.matches(value) -> value
             decimal.matches(value) -> value.replace(',', '.')
             thousands.matches(value) -> value.replace(".", "").replace(',', '.')
             else -> return null
         }
+        if (normalized.substringBefore('.').length > 9) return null
         return BigDecimal(normalized).movePointRight(2).longValueExact()
     }
 

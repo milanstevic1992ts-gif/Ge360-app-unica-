@@ -17,7 +17,7 @@ abstract class PreservingSQLiteOpenHelper(
     DatabaseErrorHandler { db ->
         // Do not delete, rename, copy or attempt SQL on a corrupt connection.
         throw SQLiteDatabaseCorruptException("Database GE360 danneggiato: conservare i file e recuperare da backup")
-    }) {
+    }), AutoCloseable {
     final override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         require(oldVersion in 1 until newVersion && newVersion == schemaVersion) {
             "Percorso migrazione GE360 non supportato"
