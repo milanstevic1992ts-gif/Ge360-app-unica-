@@ -233,6 +233,17 @@ class CompensationActivity : AppCompatActivity() {
             }
         })
         if (unresolvedGuards > 0) body.addView(text("$unresolvedGuards collegamenti Spese riservati ma non completati: riprova il collegamento allo stesso pagamento.",13f,true))
+        val outside = PieceworkPay.unregistered(payEvents).size
+        if (outside > 0) body.addView(gePrimaryButton("Pagamenti non ancora in Spese: $outside · registra") {
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Registrare in Spese?")
+                .setMessage("Sono pagamenti già segnati qui ma mai arrivati nelle Spese. Quelli che somigliano a un'uscita già presente restano da controllare.")
+                .setNegativeButton("Annulla", null).setPositiveButton("Registra") { _, _ ->
+                    runCatching { PieceworkPay.registerMissing(applicationContext) }
+                        .onSuccess { toast(PieceworkPay.recoveryMessage(it)) }
+                        .onFailure { toast(it.message ?: "Registrazione non riuscita") }
+                    refresh()
+                }.show()
+        })
         if (viewMode == "Personale") {
         if (requestedJobId.isNotBlank()) body.addView(text("Anagrafica generale. Le assegnazioni propongono il cantiere di partenza.", 13f, false))
         body.addView(gePrimaryButton("+ Registra persona") { registerPayPerson() })
@@ -320,7 +331,7 @@ class CompensationActivity : AppCompatActivity() {
         ))
         body.addView(text(
             "Le ore e i pagamenti storici restano negli archivi precedenti. " +
-                "Le registrazioni in questa schermata non eseguono bonifici e non creano Spese.",
+                "Ogni pagamento registrato qui diventa anche un'uscita in Spese. Non viene eseguito nessun bonifico.",
             12f, false
         ))
         if (scopeToJob && requestedJobId.isNotBlank()) body.addView(text(
@@ -417,6 +428,14 @@ class CompensationActivity : AppCompatActivity() {
                             else "ATTENZIONE: movimento Spese assente o difforme; riconciliazione da verificare",
                             12f, verified
                         ))
+                        if (PieceworkPay.paymentOf(linkedId) == payment.ge360Id) details.addView(action("ANNULLA PAGAMENTO") {
+                            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Annullare il pagamento?")
+                                .setMessage("${money(payment.amountCents)} del ${payment.recordedAt}: viene tolto dalle Spese e torna da pagare. Lo storico resta in archivio.")
+                                .setNegativeButton("Indietro", null).setPositiveButton("Annulla pagamento") { _, _ ->
+                                    runCatching { PieceworkPay.cancel(applicationContext, payment.ge360Id) }
+                                        .onSuccess { refresh() }.onFailure { toast(it.message ?: "Pagamento non annullato") }
+                                }.show()
+                        })
                         if (verified && guards.none { it.financeUuid == linkedId && it.paymentUuid == payment.ge360Id }) {
                             details.addView(action("VERIFICA E PROTEGGI COLLEGAMENTO") {
                                 runCatching {
@@ -1154,7 +1173,7 @@ class CompensationActivity : AppCompatActivity() {
         val balance = ledger.balance(row)
         if (balance.remainingCents <= 0L) return
         val input = edit("Pagamento registrato €", true).apply {
-            setText(BigDecimal(balance.remainingCents).movePointLeft(2).toPlainString())
+            setText(MoneyInput.format(balance.remainingCents))
         }
         val paymentDate = edit("Data pagamento (AAAA-MM-GG)").apply {
             setText(LocalDate.now().toString())
@@ -1166,31 +1185,38 @@ class CompensationActivity : AppCompatActivity() {
             addView(paymentDate)
         }
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("Registra pagamento dichiarato")
-            .setMessage("Registra soltanto un pagamento già effettuato. Questa azione non crea una Spesa e non invia un bonifico.")
+            .setTitle("Registra pagamento")
+            .setMessage("Registra soltanto un pagamento già fatto. L'uscita viene scritta anche in Spese. Non viene eseguito nessun bonifico.")
             .setView(form)
             .setNegativeButton("Annulla", null)
             .setPositiveButton("CONFERMA", null)
             .create()
-        dialog.setOnShowListener {
-            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                runCatching {
-                    val cents = parseMoney(input.text.toString())
-                    require(cents > 0L && cents <= balance.remainingCents) {
-                        "Importo superiore al residuo o non valido"
-                    }
-                    ledger.recordPayment(CompensationPaymentEventV1(
-                        ge360Id = UUID.randomUUID().toString(),
-                        accrualGe360Id = row.ge360Id,
-                        kind = CompensationPaymentKind.PAYMENT,
-                        amountCents = cents,
-                        recordedAt = LocalDate.parse(paymentDate.text.toString().trim())
-                    ))
-                }.onSuccess {
-                    dialog.dismiss()
-                    refresh()
-                }.onFailure { toast(it.message ?: "Pagamento non registrato") }
+        // One identifier for the whole form: confirming twice cannot pay twice.
+        val paymentId = UUID.randomUUID().toString()
+        fun attempt(reason: String?) {
+            runCatching {
+                val cents = parseMoney(input.text.toString())
+                require(cents > 0L && cents <= balance.remainingCents) { "Importo superiore al residuo o non valido" }
+                val paidOn = LocalDate.parse(paymentDate.text.toString().trim())
+                require(!paidOn.isAfter(LocalDate.now())) { "La data del pagamento è nel futuro" }
+                val owner = ledger.agreements().single { it.ge360Id == row.agreementGe360Id }.collaboratorGe360Id
+                PieceworkPay.pay(applicationContext, daily.getPersonnel(owner) ?: PersonnelRecord(name = "Collaboratore"),
+                    row, cents, paidOn, "", paymentId, reason)
+            }.onSuccess {
+                dialog.dismiss()
+                refresh()
+                toast("Pagamento registrato anche in Spese")
+            }.onFailure { error ->
+                if (error is it.edilmilan.ge360.spese.PossibleDuplicateExpense)
+                    androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Pagamento già presente?")
+                        .setMessage("In Spese c'è già un'uscita con stessa data, importo, categoria e cantiere.")
+                        .setNegativeButton("Controllo prima", null)
+                        .setPositiveButton("È un altro pagamento") { _, _ -> attempt("Pagamento distinto confermato da Compensi") }.show()
+                else toast(error.message ?: "Pagamento non registrato")
             }
+        }
+        dialog.setOnShowListener {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener { attempt(null) }
         }
         dialog.show()
     }
@@ -1205,7 +1231,13 @@ class CompensationActivity : AppCompatActivity() {
 
     private fun edit(hintText: String, numeric: Boolean = false) = geInput(hint = hintText,
         inputType = if (numeric) InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            else InputType.TYPE_CLASS_TEXT)
+            else InputType.TYPE_CLASS_TEXT).apply {
+        // Some phones drop the separator they do not expect, even from a prefilled amount: accept both.
+        if (numeric) {
+            keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789.,")
+            setRawInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        }
+    }
     private fun text(value: String, size: Float, bold: Boolean) = TextView(this).apply {
         text = value
         textSize = size

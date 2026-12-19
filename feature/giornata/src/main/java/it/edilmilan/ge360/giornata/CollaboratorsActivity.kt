@@ -57,7 +57,8 @@ open class CollaboratorsActivity : AppCompatActivity() {
         val openPeriods: Int get() = weeks.count { it.state == WeekPayState.DUE } + months.count { it.state == MonthPayState.DUE }
         val toSettle: Boolean get() = openPeriods > 0 || ledgerDueCents > 0 || weeks.any { it.state == WeekPayState.LEDGER_DUE }
     }
-    private data class Snapshot(val rows: List<Row>, val jobs: List<JobsiteRecord>, val paidThisMonthCents: Long)
+    private data class Snapshot(val rows: List<Row>, val jobs: List<JobsiteRecord>, val paidThisMonthCents: Long,
+        val unregistered: Int)
 
     private val loader = GeReadLoader<Snapshot>()
     private lateinit var search: EditText
@@ -197,7 +198,7 @@ open class CollaboratorsActivity : AppCompatActivity() {
         val paid = expenses.filter { it.date.startsWith(month) &&
             it.category in setOf(SlobodanWeeklyPay.CATEGORY, ExternalCollaboratorLedger.CATEGORY) }
             .fold(0L) { total, row -> Math.addExact(total, EconomicEngine.cents(row.amount)) }
-        return Snapshot(rows, jobs.list().filter { it.status != JobsiteStore.STATUS_ARCHIVED }, paid)
+        return Snapshot(rows, jobs.list().filter { it.status != JobsiteStore.STATUS_ARCHIVED }, paid, PieceworkPay.unregistered(events).size)
     }
 
     private fun showPerson(uuid: String) {
@@ -230,6 +231,7 @@ open class CollaboratorsActivity : AppCompatActivity() {
         body.addView(compact(
             gePrimaryButton("+ Aggiungi") { editPerson(null, filter == CollaboratorFilter.EXTERNAL, null) },
             geSecondaryButton("Paghe e cottimi") { openCompensation("") }))
+        if (data.unregistered > 0) body.addView(geSecondaryButton("Pagamenti non ancora in Spese: ${data.unregistered} · registra") { registerMissing() }, spaced())
         if (active.any { it.weeks.isNotEmpty() || it.months.isNotEmpty() } && !notificationsGranted())
             body.addView(geSecondaryButton("Attiva il promemoria delle paghe") { askNotifications() }, spaced())
 
@@ -318,7 +320,7 @@ open class CollaboratorsActivity : AppCompatActivity() {
         if (profile != null && row.piecework) {
             val label = if (profile.type == PersonnelPayType.SQUARE_METRE) "+ m²" else "+ Lavoro"
             if (row.works.any { it.remainingCents > 0 }) {
-                buttons += gePrimaryButton("Paga") { chooseWork(data, row) }
+                buttons += gePrimaryButton("Paga") { chooseWork(row) }
                 buttons += geSecondaryButton(label) { newWork(data, row.person, profile) }
             } else buttons += gePrimaryButton(label) { newWork(data, row.person, profile) }
         }
@@ -394,12 +396,28 @@ open class CollaboratorsActivity : AppCompatActivity() {
                 box.addView(text("Totale " + money(work.accrual.amountCents) + " · pagati " + money(work.paidCents)))
                 box.addView(if (work.remainingCents > 0) attention("Restano " + money(work.remainingCents)) else settled("Pagato"))
                 if (work.remainingCents > 0) box.addView(compact(
-                    gePrimaryButton("Paga") { workPayment(data, row.person, work) },
+                    gePrimaryButton("Paga") { workPayment(row.person, work) },
                     geSecondaryButton("Annulla lavoro") { cancelWork(work) }))
             }
             body.addView(card, spaced())
         }
         if (shown.size < row.works.size) body.addView(text("Gli altri lavori, già pagati, sono in Paghe e cottimi."))
+    }
+
+    private fun registerMissing() {
+        MaterialAlertDialogBuilder(this).setTitle("Registrare in Spese?")
+            .setMessage("Sono pagamenti già segnati in Paghe e cottimi ma mai arrivati nelle Spese. Quelli che somigliano a un'uscita già presente restano da controllare.")
+            .setNegativeButton("Annulla", null)
+            .setPositiveButton("Registra") { _, _ ->
+                if (busy) return@setPositiveButton
+                busy = true
+                val app = applicationContext
+                geLoad(work = { PieceworkPay.registerMissing(app) }) { result ->
+                    busy = false
+                    result.onSuccess { toast(PieceworkPay.recoveryMessage(it)) }.onFailure { toast(it.message ?: "Registrazione non riuscita") }
+                    reload()
+                }
+            }.show()
     }
 
     private fun cancelWork(work: PieceworkPay.Work) {
@@ -413,7 +431,7 @@ open class CollaboratorsActivity : AppCompatActivity() {
     }
 
     private fun paymentActions(data: Snapshot, row: Row, payment: FinanceRecord) {
-        val compensation = PieceworkPay.paymentOf(payment)
+        val compensation = PieceworkPay.paymentOf(payment.ge360Id)
         val monthly = MonthlyPay.ownedBy(payment, row.person)
         when {
             // A weekly payment keeps its own identity: it is corrected, not deleted and recreated.
@@ -527,25 +545,23 @@ open class CollaboratorsActivity : AppCompatActivity() {
         }
     }
 
-    private fun chooseWork(data: Snapshot, row: Row) {
+    private fun chooseWork(row: Row) {
         val open = row.works.filter { it.remainingCents > 0 }.sortedBy { it.accrual.periodStart }
-        if (open.size == 1) { workPayment(data, row.person, open.first()); return }
+        if (open.size == 1) { workPayment(row.person, open.first()); return }
         MaterialAlertDialogBuilder(this).setTitle("Quale lavoro paghi?")
             .setItems(open.map { it.accrual.description + "\nRestano " + money(it.remainingCents) }.toTypedArray()) { _, index ->
-                workPayment(data, row.person, open[index])
+                workPayment(row.person, open[index])
             }.setNegativeButton("Annulla", null).show()
     }
 
-    private fun workPayment(data: Snapshot, person: PersonnelRecord, work: PieceworkPay.Work) {
+    private fun workPayment(person: PersonnelRecord, work: PieceworkPay.Work) {
         val form = paymentForm(work.remainingCents, "", LocalDate.now())
         form.root.geLabeledField("Nota (facoltativa)", form.note)
         // One identifier for the whole form: confirming twice cannot pay twice.
         val paymentId = java.util.UUID.randomUUID().toString()
-        val job = data.jobs.firstOrNull { it.ge360Id == work.jobsiteId }
         confirmDialog("Paga ${person.name}", work.accrual.description + ". Restano " + money(work.remainingCents) +
             ": per un acconto scrivi una cifra più bassa. Viene registrata anche l'uscita in Spese.", form) { entry, reason ->
-            PieceworkPay.pay(applicationContext, person, work, job, entry.cents, entry.date, entry.note,
-                CollaboratorPolicy.category(person), paymentId, reason)
+            PieceworkPay.pay(applicationContext, person, work.accrual, entry.cents, entry.date, entry.note, paymentId, reason)
         }
     }
 

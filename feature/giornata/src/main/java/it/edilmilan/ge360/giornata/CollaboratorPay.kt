@@ -1,7 +1,7 @@
 package it.edilmilan.ge360.giornata
 
 import android.content.Context
-import it.edilmilan.ge360.cantieri.JobsiteRecord
+import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.core.common.economy.EconomicEngine
 import it.edilmilan.ge360.core.common.economy.ExpenseControlPolicy
 import it.edilmilan.ge360.spese.FinanceRecord
@@ -129,37 +129,86 @@ internal object PieceworkPay {
     }
 
     /** Safe to repeat with the same [paymentId]: whatever was already written is not written again. */
-    fun pay(context: Context, person: PersonnelRecord, work: Work, job: JobsiteRecord?, cents: Long, date: LocalDate,
-            note: String, category: String, paymentId: String, duplicateReason: String?) {
-        CompensationStore(context).use { ledger -> FinanceStore(context).use { finance ->
+    fun pay(context: Context, person: PersonnelRecord, accrual: CompensationAccrualV1, cents: Long, date: LocalDate,
+            note: String, paymentId: String, duplicateReason: String?) {
+        CompensationStore(context).use { ledger -> FinanceStore(context).use { finance -> JobsiteStore(context).use { jobs ->
             val recorded = ledger.payments().singleOrNull { it.ge360Id == paymentId }
-            val payment = recorded ?: CompensationPaymentEventV1(paymentId, work.accrual.ge360Id,
-                CompensationPaymentKind.PAYMENT, cents, date)
+            val payment = recorded ?: CompensationPaymentEventV1(paymentId, accrual.ge360Id, CompensationPaymentKind.PAYMENT, cents, date)
             require(payment.amountCents == cents && payment.recordedAt == date) {
                 "Pagamento già registrato con altri dati: chiudi e ricontrolla"
             }
-            val expenseId = "${ExpenseControlPolicy.COMPENSATION_PREFIX}$paymentId"
-            val expense = FinanceRecord(
-                ge360Id = expenseId, type = FinanceType.EXPENSE, scope = FinanceScope.BUSINESS,
-                amount = EconomicEngine.euroDouble(cents), category = category, date = date.toString(),
-                note = "${person.name} · ${work.accrual.description}" + if (note.isBlank()) "" else " · ${note.trim()}",
-                jobsiteId = work.jobsiteId, jobsiteCode = job?.code.orEmpty(), jobsiteTitle = job?.displayTitle().orEmpty()
-            )
-            val missing = finance.getByGe360Id(expenseId) == null
+            val expense = expense(ledger, jobs, person, accrual, payment, note)
+            val missing = finance.getByGe360Id(expense.ge360Id) == null
             if (missing && duplicateReason == null) {
                 // Ask before touching either archive.
                 val similar = finance.possibleDuplicates(expense)
                 if (similar > 0) throw PossibleDuplicateExpense(similar)
             }
             if (recorded == null) {
-                val left = ledger.balance(ledger.accruals().single { it.ge360Id == work.accrual.ge360Id }).remainingCents
-                require(cents <= left) { "Importo superiore a quanto resta da pagare per questo lavoro" }
+                val left = ledger.balance(ledger.accruals().single { it.ge360Id == accrual.ge360Id }).remainingCents
+                require(cents <= left) { "Importo superiore a quanto resta da pagare" }
                 ledger.recordPayment(payment)
             }
             if (missing) finance.save(expense, duplicateReason)
-            ledger.linkFinanceRecord(paymentId, finance.getByGe360Id(expenseId) ?: error("Uscita non trovata in Spese"))
-        } }
+            ledger.linkFinanceRecord(paymentId, finance.getByGe360Id(expense.ge360Id) ?: error("Uscita non trovata in Spese"))
+        } } }
     }
+
+    private fun expense(ledger: CompensationStore, jobs: JobsiteStore, person: PersonnelRecord, accrual: CompensationAccrualV1,
+                        payment: CompensationPaymentEventV1, note: String): FinanceRecord {
+        val fixed = ledger.agreements().single { it.ge360Id == accrual.agreementGe360Id }.jobsiteGe360Id.orEmpty()
+        val shares = ledger.allocations().filter { it.accrualId == accrual.ge360Id }
+        // One expense has one jobsite: a cost split over several ones stays without.
+        val jobsiteId = fixed.ifBlank {
+            shares.map { it.jobsiteId }.distinct().singleOrNull()
+                ?.takeIf { EconomicEngine.sum(shares.map { share -> share.cents }) == accrual.amountCents }.orEmpty()
+        }
+        val job = jobsiteId.takeIf { it.isNotBlank() }?.let { jobs.getByGe360Id(it) }
+        return FinanceRecord(
+            ge360Id = ExpenseControlPolicy.COMPENSATION_PREFIX + payment.ge360Id,
+            type = FinanceType.EXPENSE, scope = FinanceScope.BUSINESS,
+            amount = EconomicEngine.euroDouble(payment.amountCents), category = CollaboratorPolicy.category(person),
+            date = payment.recordedAt.toString(),
+            note = listOf(person.name, accrual.description, note.trim()).filter { it.isNotBlank() }.joinToString(" · "),
+            jobsiteId = jobsiteId, jobsiteCode = job?.code.orEmpty(), jobsiteTitle = job?.displayTitle().orEmpty()
+        )
+    }
+
+    /** Valid payments of the ledger that never reached Spese. */
+    fun unregistered(events: List<CompensationPaymentEventV1>): List<CompensationPaymentEventV1> {
+        val reversed = events.mapNotNull { it.reversesPaymentGe360Id }.toSet()
+        return events.filter { it.kind == CompensationPaymentKind.PAYMENT && it.ge360Id !in reversed && it.financeRecordGe360Id.isNullOrBlank() }
+    }
+
+    data class Recovery(val registered: Int, val toCheck: Int)
+
+    /** Brings old payments into Spese. One that looks like an expense already there is left to the operator. */
+    fun registerMissing(context: Context): Recovery {
+        val people = DailyStore(context).use { it.personnel(false) }.associateBy { it.ge360Id }
+        var registered = 0
+        var toCheck = 0
+        CompensationStore(context).use { ledger ->
+            val accruals = ledger.accruals().associateBy { it.ge360Id }
+            val agreements = ledger.agreements().associateBy { it.ge360Id }
+            unregistered(ledger.payments()).forEach { payment ->
+                val accrual = accruals.getValue(payment.accrualGe360Id)
+                val agreement = agreements.getValue(accrual.agreementGe360Id)
+                val person = people[agreement.collaboratorGe360Id] ?: PersonnelRecord(name = "Collaboratore")
+                val used = ledger.payments().mapNotNull { it.financeRecordGe360Id }.toSet()
+                // Its own expense may already exist after an interrupted write: that one is simply linked.
+                val similar = CompensationFinanceReconciliation.matching(payment, agreement.jobsiteGe360Id,
+                    FinanceStore(context).use { it.all() }, used).any { it.ge360Id != ExpenseControlPolicy.COMPENSATION_PREFIX + payment.ge360Id }
+                val done = !similar && runCatching {
+                    pay(context, person, accrual, payment.amountCents, payment.recordedAt, "", payment.ge360Id, null)
+                }.isSuccess
+                if (done) registered++ else toCheck++
+            }
+        }
+        return Recovery(registered, toCheck)
+    }
+
+    fun recoveryMessage(result: Recovery): String = "Registrati in Spese: ${result.registered}" + if (result.toCheck == 0) "" else
+        ". Da controllare: ${result.toCheck}, perché somigliano a uscite già presenti. Aprili in Paghe e cottimi"
 
     /** Cancels one payment made here: reversal in Compensi, then removal from Spese. Safe to repeat. */
     fun cancel(context: Context, paymentId: String) {
@@ -167,6 +216,6 @@ internal object PieceworkPay {
         FinanceStore(context).use { it.deleteReversedCompensation(paymentId) }
     }
 
-    fun paymentOf(record: FinanceRecord): String? =
-        record.ge360Id.takeIf { ExpenseControlPolicy.generatedCompensation(it) }?.removePrefix(ExpenseControlPolicy.COMPENSATION_PREFIX)
+    fun paymentOf(expenseId: String): String? =
+        expenseId.takeIf { ExpenseControlPolicy.generatedCompensation(it) }?.removePrefix(ExpenseControlPolicy.COMPENSATION_PREFIX)
 }

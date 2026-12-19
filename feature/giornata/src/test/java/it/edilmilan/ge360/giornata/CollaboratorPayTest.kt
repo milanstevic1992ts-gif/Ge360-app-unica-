@@ -73,6 +73,17 @@ class CollaboratorPayTest {
         assertTrue(PieceworkPay.works("p", listOf(agreement), listOf(accrual.copy(status = CompensationAccrualStatus.VOIDED))) { error("voided") }.isEmpty())
     }
 
+    @Test fun onlyValidPaymentsStillOutsideSpeseAreRecovered() {
+        val day = LocalDate.of(2026, 12, 18)
+        fun payment(id: String, finance: String? = null) =
+            CompensationPaymentEventV1(id, "r", CompensationPaymentKind.PAYMENT, 1000, day, financeRecordGe360Id = finance)
+        val events = listOf(payment("old"), payment("linked", "expense"), payment("cancelled"),
+            CompensationPaymentEventV1("rev", "r", CompensationPaymentKind.REVERSAL, 1000, day, reversesPaymentGe360Id = "cancelled"))
+        assertEquals(listOf("old"), PieceworkPay.unregistered(events).map { it.ge360Id })
+        assertEquals("old", PieceworkPay.paymentOf("ge360-compensi-payment:old"))
+        assertNull(PieceworkPay.paymentOf("weekly-pay:p:2026-12-14"))
+    }
+
     @Test fun missingWeeksStartFromTheFirstRecordedOne() {
         val monday = LocalDate.of(2026, 12, 14)
         assertEquals(listOf(monday), CollaboratorPolicy.knownWeeks(monday, 8, emptyList()))

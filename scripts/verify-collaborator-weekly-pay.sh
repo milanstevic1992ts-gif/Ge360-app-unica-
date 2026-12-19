@@ -28,6 +28,10 @@ grep -q 'WeeklyPayReader.unpaid' "$PAY"
 grep -q 'WeeklyPayReader.unpaidMonths' "$PAY"
 grep -q 'lastDayOfMonth' "$PAY"
 grep -q 'PieceworkPay.pay' "$UI"
+# Nessuna schermata puo registrare un pagamento senza la sua uscita in Spese.
+COMP="$(dirname "$PAY")/CompensationActivity.kt"
+grep -q 'PieceworkPay.pay' "$COMP"
+if grep -q 'CompensationPaymentKind.PAYMENT,$' "$COMP"; then echo "Pagamento Compensi senza Spese" >&2; exit 1; fi
 grep -q 'MonthlyPay.savePayment' "$UI"
 grep -q 'savePayment' "$UI"
 grep -q 'PossibleDuplicateExpense' "$UI"
