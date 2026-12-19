@@ -36,7 +36,7 @@ class CrewPlannerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
-        savedInstanceState?.getString("day")?.let { selected=LocalDate.parse(it); monday=WeeklySitePlanner.mondayOf(selected) }
+        (savedInstanceState?.getString("day") ?: intent.getStringExtra(EXTRA_DAY))?.let { raw -> runCatching { LocalDate.parse(raw) }.getOrNull() }?.let { selected=it; monday=WeeklySitePlanner.mondayOf(selected) }
         setContentView(geScreen().apply {
             addView(buildScreenHeaderWithSubtitle(this@CrewPlannerActivity,"Squadre e disponibilità","Programmazione, non presenze",onBack={finish()}))
             body=LinearLayout(this@CrewPlannerActivity).apply { orientation=LinearLayout.VERTICAL }
@@ -213,4 +213,6 @@ class CrewPlannerActivity : AppCompatActivity() {
         }
     }
     private fun toast(value:String)=Toast.makeText(this,value,Toast.LENGTH_LONG).show()
+
+    companion object { const val EXTRA_DAY = "ge360.crew.day" }
 }

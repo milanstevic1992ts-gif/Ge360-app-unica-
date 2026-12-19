@@ -15,6 +15,7 @@ import androidx.fragment.app.Fragment
 import it.edilmilan.ge360.agenda.AgendaActivity
 import it.edilmilan.ge360.agenda.AgendaEntry
 import it.edilmilan.ge360.agenda.OperationalDayActivity
+import it.edilmilan.ge360.agenda.OperationsPlanningActivity
 import it.edilmilan.ge360.agenda.WeeklySitePlannerActivity
 import it.edilmilan.ge360.giornata.DailyWorkActivity
 import it.edilmilan.ge360.cantieri.JobsitesActivity
@@ -101,8 +102,8 @@ class SafeHomeFragment : Fragment() {
 
         body.addView(space(10))
         body.addView(actionRow(
-            actionCard("05", "Agenda", "Oggi, settimana e mese") {
-                startActivity(Intent(context, AgendaActivity::class.java))
+            actionCard("05", "Calendario", "Appuntamenti, lavori e scadenze") {
+                startActivity(Intent(context, OperationsPlanningActivity::class.java))
             },
             actionCard("06", "Nota veloce", "Scrivi senza scegliere cantiere") {
                 startActivity(Intent(context, AgendaActivity::class.java)

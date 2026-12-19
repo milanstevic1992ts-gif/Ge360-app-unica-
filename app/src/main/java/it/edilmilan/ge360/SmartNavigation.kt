@@ -19,6 +19,7 @@ import it.edilmilan.ge360.giornata.JobsiteLaborActivity
 import it.edilmilan.ge360.galleria.GalleryActivity
 import it.edilmilan.ge360.centrocantiere.JobsiteHubActivity
 import it.edilmilan.ge360.agenda.OperationalDayActivity
+import it.edilmilan.ge360.agenda.OperationsPlanningActivity
 import it.edilmilan.ge360.agenda.WeeklySitePlannerActivity
 import it.edilmilan.ge360.attrezzi.ToolsHubActivity
 import it.edilmilan.ge360.jarvis.JarvisActivity
@@ -36,7 +37,7 @@ internal object SmartNavigation {
         JOBSITES, ESTIMATES, FLOOR_PLANS,
         NEW_JOBSITE, NEW_ESTIMATE, NEW_FLOOR_PLAN, NEW_EXPENSE, NEW_INCOME,
         SCAN, NOTE, TASK, APPOINTMENT,
-        CLIENTS, EXPENSES, PERSONNEL, HOURS, GALLERY, AGENDA, DOCUMENTS, TOOLS, JARVIS, BACKUP,
+        CLIENTS, EXPENSES, PERSONNEL, HOURS, GALLERY, AGENDA, CALENDAR, DOCUMENTS, TOOLS, JARVIS, BACKUP,
         COLLABORATORS, EXTERNAL, WEEK_PLAN, DAY_PLAN, FISCAL, MARKETING, MESSAGES, DIAGNOSTICS,
         JOBSITE_HUB, JOBSITE_LABOR, SCAN_RECEIPT
     }
@@ -65,7 +66,8 @@ internal object SmartNavigation {
         Destination("Personale e paghe", "dipendenti compensi cottimo stipendi squadra", Route.PERSONNEL),
         Destination("Giornata e ore", "timer rapportino manodopera", Route.HOURS),
         Destination("Foto", "galleria immagini", Route.GALLERY),
-        Destination("Agenda", "note attività appuntamenti scadenze", Route.AGENDA),
+        Destination("Calendario", "agenda appuntamenti mese settimana giorno scadenze squadra", Route.CALENDAR),
+        Destination("Note e attività", "agenda taccuino appunti promemoria", Route.AGENDA),
         Destination("Scanner e documenti", "fatture pdf ocr fir", Route.DOCUMENTS),
         Destination("Attrezzi e materiali", "magazzino furgone", Route.TOOLS),
         Destination("Jarvis", "assistente ia", Route.JARVIS),
@@ -117,6 +119,7 @@ internal object SmartNavigation {
         Route.HOURS -> Intent(context, DailyWorkActivity::class.java)
         Route.GALLERY -> Intent(context, GalleryActivity::class.java)
         Route.AGENDA -> Intent(context, AgendaActivity::class.java)
+        Route.CALENDAR -> Intent(context, OperationsPlanningActivity::class.java)
         Route.DOCUMENTS -> Intent(context, ScannerActivity::class.java)
         Route.TOOLS -> Intent(context, ToolsHubActivity::class.java)
         Route.JARVIS -> Intent(context, JarvisActivity::class.java)

@@ -5,7 +5,6 @@ import android.app.TimePickerDialog
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
-import android.widget.HorizontalScrollView
 import android.graphics.Typeface
 import android.os.Bundle
 import android.text.Editable
@@ -23,7 +22,8 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import it.edilmilan.ge360.core.common.ui.applyGe360Input
-import it.edilmilan.ge360.core.common.ui.geChoiceButton
+import it.edilmilan.ge360.core.common.ui.GeFilterRow
+import it.edilmilan.ge360.core.common.ui.geFilterRow
 import it.edilmilan.ge360.core.common.ui.geAdvancedSection
 import it.edilmilan.ge360.core.common.ui.geSearchChoice
 import it.edilmilan.ge360.core.common.ui.GeSmartEntryPolicy
@@ -32,7 +32,6 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.clienti.ClientStore
-import it.edilmilan.ge360.clienti.ClientsActivity
 import it.edilmilan.ge360.core.common.Ge360Contracts
 import android.content.Intent
 import kotlin.concurrent.thread
@@ -54,18 +53,16 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/**
- * Primo incremento: note, attivita' e appuntamenti locali.
- * Nessuna notifica o integrazione calendario esterno e' ancora attivata.
- */
+/** Taccuino: note, attività e appuntamenti locali. La vista a giorni, settimane
+ * e mesi sta nel calendario ([OperationsPlanningActivity]). */
 class AgendaActivity : AppCompatActivity() {
     private val calendarLink = CalendarLink(this)
     private val store by lazy { AgendaStore(applicationContext) }
     private lateinit var list: LinearLayout
     private lateinit var search: EditText
-    private lateinit var viewButton: MaterialButton
+    private lateinit var modeRow: GeFilterRow
     private val modes get() = (if (hasContext) listOf("Collegati") else emptyList()) +
-        listOf("Oggi", "Settimana", "Mese", "Attivita'", "Note", "Agenda")
+        listOf("Oggi", "Attivita'", "Agenda", "Note")
     private fun modeLabel(mode: String) = when (mode) {
         "Attivita'" -> "Attività"
         "Agenda" -> "Appuntamenti"
@@ -73,7 +70,6 @@ class AgendaActivity : AppCompatActivity() {
     }
     private fun selectMode(mode: String) {
         filter = mode
-        selectedDay = null
         refresh()
     }
     private val clientContext by lazy { intent.getStringExtra(Ge360Contracts.EXTRA_CLIENT_ID).orEmpty() }
@@ -84,19 +80,20 @@ class AgendaActivity : AppCompatActivity() {
     private var sourceSnapshot = AgendaSourceResult(emptyList(), emptyList())
     private var sourceLoading = false
     private var sourceGeneration = 0
-    private var periodAnchor = System.currentTimeMillis()
-    private var selectedDay: Long? = null
+    private var contacts = ContactBook.EMPTY
+    private val returnAfterEdit by lazy { intent.getBooleanExtra(EXTRA_RETURN_AFTER_EDIT, false) }
+    private var waitingPermission = false
     private val formatter = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.ITALY)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (hasContext) filter = "Collegati"
         filter = savedInstanceState?.getString("agenda_filter")?.takeIf { it in modes } ?: filter
-        periodAnchor = savedInstanceState?.getLong("agenda_anchor", periodAnchor) ?: periodAnchor
-        selectedDay = savedInstanceState?.getLong("agenda_day", 0L)?.takeIf { it > 0L }
         setContentView(buildScreen())
         search.setText(savedInstanceState?.getString("agenda_query").orEmpty())
         refresh()
+        // The form is not rebuilt after a rotation: go back to the calendar, not to a stray list.
+        if (savedInstanceState != null && returnAfterEdit) { finish(); return }
         if (savedInstanceState == null) {
             val kind = intent.getStringExtra(EXTRA_CREATE_KIND).orEmpty()
             val uuid = intent.getStringExtra(EXTRA_EDIT_ENTRY_ID).orEmpty()
@@ -105,7 +102,10 @@ class AgendaActivity : AppCompatActivity() {
                     edit(newEntry(kind))
                 uuid.isNotBlank() -> {
                     val item = runCatching { store.list().firstOrNull { it.id == uuid } }.getOrNull()
-                    if (item == null) message("Appunto non disponibile nell'archivio locale")
+                    if (item == null) {
+                        message("Appunto non disponibile nell'archivio locale")
+                        if (returnAfterEdit) finish()
+                    }
                     else edit(item)
                 }
             }
@@ -122,8 +122,6 @@ class AgendaActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("agenda_filter", filter)
         outState.putString("agenda_query", search.text.toString())
-        outState.putLong("agenda_anchor", periodAnchor)
-        outState.putLong("agenda_day", selectedDay ?: 0L)
         super.onSaveInstanceState(outState)
     }
 
@@ -152,9 +150,11 @@ class AgendaActivity : AppCompatActivity() {
         sourceLoading = true
         thread(name = "ge360-agenda-source-projection", isDaemon = true) {
             val result = AgendaSourceProjection.read(applicationContext, client, jobsite)
+            val book = runCatching { ContactBook.read(applicationContext) }.getOrDefault(ContactBook.EMPTY)
             runOnUiThread {
                 if (isFinishing || isDestroyed || generation != sourceGeneration) return@runOnUiThread
                 sourceSnapshot = result
+                contacts = book
                 sourceLoading = false
                 refresh()
             }
@@ -175,18 +175,19 @@ class AgendaActivity : AppCompatActivity() {
             })
         }
         root.addView(search)
-        root.addView(geSecondaryButton("Google Calendar") { calendarLink.settings() })
-        viewButton = geChoiceButton("Vista: ${modeLabel(filter)} ▾", "Scegli vista",
-            options = { modes.map(::modeLabel) }, selectedIndex = { modes.indexOf(filter) }) { index ->
-            selectMode(modes[index])
+        modeRow = geFilterRow(modes.map(::modeLabel), modeLabel(filter)) { label ->
+            modes.firstOrNull { modeLabel(it) == label }?.let { selectMode(it) }
         }
-        root.addView(viewButton, LinearLayout.LayoutParams(-1,-2))
-        root.addView(geSecondaryButton("Calendario lavorazioni") {
-            startActivity(Intent(this, OperationsPlanningActivity::class.java).apply {
-                putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, jobsiteContext)
-                putExtra(Ge360Contracts.EXTRA_CLIENT_ID, clientContext)
-            })
-        })
+        root.addView(modeRow)
+        root.addView(CalendarCards.row(this, listOf(
+            CalendarCards.button(this, "Apri calendario") {
+                startActivity(Intent(this, OperationsPlanningActivity::class.java).apply {
+                    putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, jobsiteContext)
+                    putExtra(Ge360Contracts.EXTRA_CLIENT_ID, clientContext)
+                })
+            },
+            CalendarCards.button(this, "Google Calendar") { calendarLink.settings() }
+        )))
         list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(8), 0, dp(12))
@@ -206,7 +207,7 @@ class AgendaActivity : AppCompatActivity() {
 
     private fun refresh() {
         if (!::list.isInitialized || !::search.isInitialized) return
-        viewButton.text = "Vista: ${modeLabel(filter)} ▾"
+        modeRow.select(modeLabel(filter))
         list.removeAllViews()
         val now = System.currentTimeMillis()
         val query = search.text.toString().trim()
@@ -214,32 +215,13 @@ class AgendaActivity : AppCompatActivity() {
             message("Archivio non leggibile. Nessun dato è stato cancellato.")
             return
         }
-        val calendarMode = filter == "Settimana" || filter == "Mese"
-        if (calendarMode) {
-            list.addView(AgendaCalendar.panel(
-                context = this, mode = filter, anchor = periodAnchor, selected = selectedDay,
-                items = entries.filter(::relevant),
-                sourceDates = sourceSnapshot.deadlines.map { it.dateAt },
-                onMove = { offset ->
-                    periodAnchor = AgendaCalendar.moved(filter, periodAnchor, offset)
-                    selectedDay = null
-                    refresh()
-                },
-                onSelect = { day -> selectedDay = day; refresh() }
-            ))
-        }
-        val rows: List<AgendaOccurrence> = if (calendarMode) {
-            val (begin, end) = AgendaCalendar.bounds(filter, periodAnchor)
-            entries.flatMap { AgendaCalendar.occurrences(it, begin, end) }
-                .filter { selectedDay == null || AgendaCalendar.midnight(it.at) == selectedDay }
-        } else entries.map { AgendaOccurrence(it, it.dueAt) }
+        val rows = entries.map { AgendaOccurrence(it, it.dueAt) }
         val filtered = rows.filter { (entry, at) ->
             relevant(entry) && (query.isBlank() || listOf(entry.title, entry.body).any { it.contains(query, true) }) &&
                 when (filter) {
                     "Note" -> entry.kind == AgendaEntry.NOTE
                     "Attivita'" -> entry.kind == AgendaEntry.TASK
                     "Agenda" -> entry.kind == AgendaEntry.EVENT
-                    "Settimana", "Mese" -> entry.kind != AgendaEntry.NOTE
                     "Collegati" -> true
                     else -> entry.kind != AgendaEntry.NOTE && !entry.completed &&
                         at > 0 && at < AgendaCalendar.nextDay(now)
@@ -249,8 +231,6 @@ class AgendaActivity : AppCompatActivity() {
         val header = when (filter) {
             "Oggi" -> "SCADENZE E IMPEGNI"
             "Collegati" -> "APPUNTI E ATTIVITÀ COLLEGATE"
-            "Settimana" -> "PROGRAMMA SETTIMANALE"
-            "Mese" -> "PROGRAMMA MENSILE"
             "Attivita'" -> "ATTIVITÀ"
             "Note" -> "APPUNTI"
             else -> "APPUNTAMENTI"
@@ -293,11 +273,6 @@ class AgendaActivity : AppCompatActivity() {
         val sources = sourceSnapshot.deadlines.filter { source ->
             (query.isBlank() || listOf(source.title, source.subtitle).any { it.contains(query, true) }) &&
                 when (filter) {
-                    "Settimana", "Mese" -> {
-                        val (first, last) = AgendaCalendar.bounds(filter, periodAnchor)
-                        source.dateAt >= first && source.dateAt < last &&
-                            (selectedDay == null || AgendaCalendar.midnight(source.dateAt) == selectedDay)
-                    }
                     "Oggi" -> source.dateAt > 0 && source.dateAt < AgendaCalendar.nextDay(now)
                     "Note" -> source.sourceType == AgendaSourceDeadline.JOB_WORKFLOW_NOTE
                     "Attivita'" -> source.sourceType != AgendaSourceDeadline.JOB_WORKFLOW_NOTE
@@ -318,7 +293,7 @@ class AgendaActivity : AppCompatActivity() {
                 applyGe360Card()
                 isClickable = true
                 isFocusable = true
-                setOnClickListener { openOriginal(source) }
+                setOnClickListener { openAgendaSource(source) }
                 addView(LinearLayout(this@AgendaActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -340,22 +315,8 @@ class AgendaActivity : AppCompatActivity() {
         }
     }
 
-    private fun openOriginal(source: AgendaSourceDeadline) {
-        val destination = if (source.sourceType == AgendaSourceDeadline.CLIENT_FACT) {
-            Intent(this, ClientsActivity::class.java)
-                .putExtra(Ge360Contracts.EXTRA_CLIENT_ID, source.clientGe360Id)
-        } else {
-            Intent(Ge360Contracts.ACTION_OPEN_JOBSITE).apply {
-                setPackage(packageName)
-                putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, source.jobsiteGe360Id)
-            }
-        }
-        if (destination.resolveActivity(packageManager) != null) startActivity(destination)
-        else message("Scheda originale non disponibile in questa versione")
-    }
-
     private fun entryCard(entry: AgendaEntry, now: Long, shownAt: Long = entry.dueAt): View = MaterialCardView(this).apply {
-
+        val linked = contacts.of(entry.clientGe360Id, entry.jobsiteGe360Id)
         applyGe360Card()
         isClickable = true
         isFocusable = true
@@ -381,7 +342,7 @@ class AgendaActivity : AppCompatActivity() {
         val meta = mutableListOf(
             when (entry.kind) {
                 AgendaEntry.NOTE -> "Nota"
-                AgendaEntry.TASK -> "Attivita'"
+                AgendaEntry.TASK -> "Attività"
                 else -> "Appuntamento"
             }
         )
@@ -389,23 +350,31 @@ class AgendaActivity : AppCompatActivity() {
         if (entry.repeat != AgendaEntry.REPEAT_NONE) meta.add("Ricorrente")
         if (entry.reminderEnabled) meta.add("Avviso attivo")
         if (shownAt in 1 until now && !entry.completed) meta.add("IN RITARDO")
-        if (entry.priority == AgendaEntry.HIGH) meta.add("Priorita' alta")
+        if (entry.priority == AgendaEntry.HIGH) meta.add("Priorità alta")
         if (entry.scope == AgendaEntry.PRIVATE) meta.add("Privato")
-        if (entry.clientGe360Id.isNotEmpty()) meta.add("Cliente collegato")
-        if (entry.jobsiteGe360Id.isNotEmpty()) meta.add("Cantiere collegato")
         inner.addView(TextView(this@AgendaActivity).apply {
             text = meta.joinToString("  ·  ")
             textSize = GeType.EYEBROW
             setTextColor(Ge360Brand.PrimaryDark)
         })
-        inner.addView(geSecondaryButton("⋯ Opzioni") { actions(entry) })
+        if (linked.summary.isNotBlank()) inner.addView(CalendarCards.detail(this@AgendaActivity, linked.summary))
+        if (linked.address.isNotBlank()) inner.addView(CalendarCards.detail(this@AgendaActivity, linked.address))
+        val quick = mutableListOf<View>()
+        if (linked.phone.isNotBlank()) quick += CalendarCards.button(this@AgendaActivity, "Chiama") {
+            ContactActions.dial(this@AgendaActivity, linked.phone)
+        }
+        if (linked.address.isNotBlank()) quick += CalendarCards.button(this@AgendaActivity, "Naviga") {
+            ContactActions.navigate(this@AgendaActivity, linked.address)
+        }
+        quick += CalendarCards.button(this@AgendaActivity, "Opzioni") { actions(entry) }
+        inner.addView(CalendarCards.row(this@AgendaActivity, quick))
         addView(inner)
     }
 
     private fun actions(entry: AgendaEntry) {
         val options = mutableListOf("Modifica")
         if (entry.kind != AgendaEntry.NOTE) options += if (entry.completed) "Riapri" else if (entry.repeat != AgendaEntry.REPEAT_NONE) "Completa la prossima occorrenza" else "Completa"
-        if (entry.kind == AgendaEntry.NOTE) options += "Trasforma in attivita'"
+        if (entry.kind == AgendaEntry.NOTE) options += "Trasforma in attività"
         options += "Elimina"
         MaterialAlertDialogBuilder(this)
             .setTitle(entry.title)
@@ -414,13 +383,13 @@ class AgendaActivity : AppCompatActivity() {
                     "Modifica" -> edit(entry)
                     "Completa", "Completa la prossima occorrenza" -> runAction { store.setCompleted(entry.id, true) }
                     "Riapri" -> runAction { store.setCompleted(entry.id, false) }
-                    "Trasforma in attivita'" -> runAction {
+                    "Trasforma in attività" -> runAction {
                         store.promoteNote(entry.id)
                         filter = "Attivita'"
                     }
                     "Elimina" -> MaterialAlertDialogBuilder(this)
                         .setTitle("Eliminare questo elemento?")
-                        .setMessage("Questa operazione non si puo' annullare. La nota originale non viene eliminata convertendola in attivita'.")
+                        .setMessage("Questa operazione non si può annullare. La nota originale non viene eliminata convertendola in attività.")
                         .setNegativeButton("Annulla", null)
                         .setPositiveButton("Elimina") { _, _ -> runAction { store.delete(entry.id) } }
                         .show()
@@ -517,7 +486,7 @@ class AgendaActivity : AppCompatActivity() {
         }
         if (entry.kind == AgendaEntry.NOTE && dueAt == 0L) advanced.addView(dateGroup) else form.addView(dateGroup)
         updateDateControls()
-        val high = CheckBox(this).apply { text = "Priorita' alta"; isChecked = entry.priority == AgendaEntry.HIGH }
+        val high = CheckBox(this).apply { text = "Priorità alta"; isChecked = entry.priority == AgendaEntry.HIGH }
         val privateScope = CheckBox(this).apply { text = "Privato (non inviare al Data Hub)"; isChecked = entry.scope == AgendaEntry.PRIVATE }
         advanced.addView(high)
         form.addView(privateScope)
@@ -561,7 +530,7 @@ class AgendaActivity : AppCompatActivity() {
                 }
             })
         }
-        val clientButton = MaterialButton(this).apply { text = if (clientId.isEmpty()) "Collega cliente (facoltativo)" else "Cliente collegato ✓" }
+        val clientButton = MaterialButton(this).apply { text = if (clientId.isEmpty()) "Collega cliente (facoltativo)" else contacts.of(clientId, "").clientName.ifBlank { "Cliente collegato ✓" } }
         clientButton.setOnClickListener {
             runCatching {
                 val clients = ClientStore(this)
@@ -578,7 +547,7 @@ class AgendaActivity : AppCompatActivity() {
         }
         clientButton.applyGe360Secondary()
         advanced.addView(clientButton)
-        val jobButton = MaterialButton(this).apply { text = if (jobsiteId.isEmpty()) "Collega cantiere (facoltativo)" else "Cantiere collegato ✓" }
+        val jobButton = MaterialButton(this).apply { text = if (jobsiteId.isEmpty()) "Collega cantiere (facoltativo)" else contacts.of("", jobsiteId).siteTitle.ifBlank { "Cantiere collegato ✓" } }
         jobButton.setOnClickListener {
             runCatching {
                 val jobs = JobsiteStore(this)
@@ -630,33 +599,47 @@ class AgendaActivity : AppCompatActivity() {
                     entry.repeatAnchorDay.takeIf { it in 1..31 && entry.dueAt == dueAt }
                         ?: Calendar.getInstance().apply { timeInMillis = dueAt }.get(Calendar.DAY_OF_MONTH)
                 } else 0
-                runCatching {
-                    store.save(entry.copy(
-                        title = textTitle, body = body.text.toString().trim(),
-                        dueAt = dueAt, durationMinutes = if(dueAt>0 && entry.kind!=AgendaEntry.NOTE) durationMinutes else 0, priority = if (high.isChecked) AgendaEntry.HIGH else AgendaEntry.NORMAL,
-                        scope = if (privateScope.isChecked) AgendaEntry.PRIVATE else AgendaEntry.WORK,
-                        clientGe360Id = clientId, jobsiteGe360Id = jobsiteId,
-                        repeat = repeatRule, repeatAnchorDay = day,
-                        reminderEnabled = entry.kind != AgendaEntry.NOTE && notifyMe.isChecked,
-                        reminderLeadMinutes = leadMinutes
-                    ))
-                }.onSuccess {
+                val draft = entry.copy(
+                    title = textTitle, body = body.text.toString().trim(),
+                    dueAt = dueAt, durationMinutes = if (dueAt > 0 && entry.kind != AgendaEntry.NOTE) durationMinutes else 0,
+                    priority = if (high.isChecked) AgendaEntry.HIGH else AgendaEntry.NORMAL,
+                    scope = if (privateScope.isChecked) AgendaEntry.PRIVATE else AgendaEntry.WORK,
+                    clientGe360Id = clientId, jobsiteGe360Id = jobsiteId,
+                    repeat = repeatRule, repeatAnchorDay = day,
+                    reminderEnabled = entry.kind != AgendaEntry.NOTE && notifyMe.isChecked,
+                    reminderLeadMinutes = leadMinutes
+                )
+                fun persist() {
+                    runCatching { store.save(draft) }.onSuccess {
                         filter = if (hasContext) "Collegati" else when (entry.kind) {
                             AgendaEntry.NOTE -> "Note"
                             AgendaEntry.TASK -> "Attivita'"
                             else -> "Agenda"
                         }
+                        val askPermission = entry.kind != AgendaEntry.NOTE && notifyMe.isChecked &&
+                            Build.VERSION.SDK_INT >= 33 &&
+                            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                        waitingPermission = askPermission
                         dialog.dismiss()
                         refresh()
-                        if (entry.kind != AgendaEntry.NOTE && notifyMe.isChecked &&
-                            Build.VERSION.SDK_INT >= 33 &&
-                            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
-                        }
-                    }
-                    .onFailure { message(it.message ?: "Salvataggio non riuscito") }
+                        if (askPermission) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
+                    }.onFailure { message(it.message ?: "Salvataggio non riuscito") }
+                }
+                // Renaming an old appointment must not ask again about its time.
+                val sameTime = entry.title.isNotBlank() && entry.dueAt == dueAt &&
+                    entry.durationMinutes == draft.durationMinutes && entry.repeat == repeatRule
+                val clashes = if (sameTime) emptyList() else
+                    runCatching { AgendaConflictPolicy.clashes(draft, store.list()) }.getOrDefault(emptyList())
+                if (clashes.isEmpty()) persist()
+                else MaterialAlertDialogBuilder(this).setTitle("Orario già occupato")
+                    .setMessage(AgendaConflictPolicy.describe(clashes))
+                    .setNegativeButton("Cambia orario", null)
+                    .setPositiveButton("Salva comunque") { _, _ -> persist() }
+                    .show()
             }
         }
+        // Opened from the calendar: closing the form goes back to the same day.
+        dialog.setOnDismissListener { if (returnAfterEdit && !waitingPermission) finish() }
         dialog.show()
     }
 
@@ -672,12 +655,15 @@ class AgendaActivity : AppCompatActivity() {
             if (!AgendaReminderScheduler.notificationsAllowed(this)) {
                 message("Le notifiche sono disattivate, ma gli impegni restano salvati.")
             }
+            waitingPermission = false
+            if (returnAfterEdit) finish()
         }
     }
 
     companion object {
         const val EXTRA_CREATE_KIND = Ge360Contracts.EXTRA_AGENDA_CREATE_KIND
         const val EXTRA_EDIT_ENTRY_ID = "ge360.agenda.edit_entry_id"
+        const val EXTRA_RETURN_AFTER_EDIT = "ge360.agenda.return_after_edit"
         const val EXTRA_INITIAL_DUE_AT = "ge360.agenda.initial_due_at"
         private const val REQUEST_NOTIFICATIONS = 7004
     }
