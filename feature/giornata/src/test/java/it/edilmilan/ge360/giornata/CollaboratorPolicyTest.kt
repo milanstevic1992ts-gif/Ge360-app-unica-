@@ -10,6 +10,11 @@ class CollaboratorPolicyTest {
     private fun person(name: String, role: String = "Collaboratore", active: Boolean = true) =
         PersonnelRecord(ge360Id = name.lowercase(), name = name, role = role, active = active)
 
+    @Test fun ambiguousOrOverflowingAmountsAreRejected() {
+        listOf("55 0", "12€34", "1.200.000.000.000.000.000").forEach { assertNull(it, MoneyInput.cents(it)) }
+        assertEquals(SquareMetres.parse("42,5"), SquareMetres.parse("42.5"))
+    }
+
     @Test fun commaAndDotAreTheSameAmount() {
         assertEquals(55050L, MoneyInput.cents("550,50"))
         assertEquals(55050L, MoneyInput.cents("550.50"))

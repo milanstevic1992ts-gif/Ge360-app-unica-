@@ -647,7 +647,8 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
     fun knownCollaborators(): List<String> {
         val names = linkedMapOf<String, String>()
         configuredCollaborators().forEach { (name, _) -> names[collaboratorKey(name)] = name }
-        readSessions(null, null, "started_at ASC").forEach { session ->
+        // Sessions linked by UUID keep their historical label, but the picker uses the current name.
+        readSessions("personnel_id=''", null, "started_at ASC").forEach { session ->
             val key = collaboratorKey(session.collaborator)
             if (key.isNotBlank()) names.putIfAbsent(key, session.collaborator.trim())
         }
