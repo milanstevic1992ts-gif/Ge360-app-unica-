@@ -847,7 +847,8 @@ class ScannerActivity : AppCompatActivity() {
         info("Tipo", if (warrantyReceipt) "Scontrino garanzia" else record.type)
         if (warrantyReceipt) {
             info("Attrezzo", record.toolName)
-            info("Tipo attrezzo", record.toolType)
+            if (record.toolType.isNotBlank()) info("Tipo attrezzo", record.toolType)
+            info("Garanzia", record.warrantyLabel())
             info("Data acquisto", record.documentDate)
             info("Negozio", record.supplier)
             info("Cartella", ToolWarrantyArchive.ROOT_FOLDER)
@@ -1223,7 +1224,7 @@ class ScannerActivity : AppCompatActivity() {
                     val expense = hit.entry.expense.takeIf { it.isNotBlank() }?.let { " · "+it }.orEmpty()
                     val jobsite = if (d.jobsiteCode.isBlank()) "" else " · ${d.jobsiteCode}"
                     text = if (ToolWarrantyArchive.isWarrantyReceipt(d)) {
-                        "Garanzia · ${d.toolType.ifBlank { "tipo da indicare" }} · ${d.documentDate.ifBlank { "senza data" }} · $total"
+                        "${d.warrantyLabel()} · ${d.documentDate.ifBlank { "senza data" }} · $total"
                     } else {
                         listOf(d.type,d.documentNumber,d.documentDate.ifBlank { "senza data" },total).filter{it.isNotBlank()}.joinToString(" · ")+jobsite+expense
                     }

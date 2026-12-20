@@ -146,6 +146,8 @@ object ToolWarrantyArchive {
                         put("toolName", document.toolName)
                         put("toolType", document.toolType)
                         put("purchaseDate", document.documentDate)
+                        put("warrantyYears", document.warrantyYears)
+                        document.warrantyEnd()?.let { put("expiresOn", it.toString()) }
                         put("supplier", document.supplier)
                         if (document.totalAmount != null) put("totalAmount", document.totalAmount)
                         put("pdfFile", File(document.pdfPath).name)
@@ -166,7 +168,8 @@ object ToolWarrantyArchive {
                 append(" | ")
                 append(document.toolName.ifBlank { "attrezzo non indicato" })
                 append(" | ")
-                append(document.toolType.ifBlank { "tipo non indicato" })
+                append(document.warrantyEnd()?.let { "Scadenza $it" } ?: "Garanzia da completare")
+                if (document.toolType.isNotBlank()) append(" | ").append(document.toolType)
                 if (document.supplier.isNotBlank()) append(" | ").append(document.supplier)
                 append(" | ").append(File(document.pdfPath).name)
                 appendLine()

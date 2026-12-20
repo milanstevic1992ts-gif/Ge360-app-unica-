@@ -680,6 +680,7 @@ class BackupCoordinator(private val context: Context) {
                 createdAt = o.optLong("created_at", System.currentTimeMillis()),
                 updatedAt = o.optLong("updated_at", System.currentTimeMillis()),
                 toolName = toolName,
+                warrantyYears = o.optInt("warranty_years", existing?.warrantyYears ?: 0),
                 toolType = o.optString("tool_type", ""),
                 supplierVat = if (o.has("supplier_vat")) o.optString("supplier_vat", "")
                     else existing?.takeIf { it.supplier == o.optString("supplier", "") }?.supplierVat.orEmpty(),

@@ -63,8 +63,8 @@ class ToolsHubActivity : AppCompatActivity() {
         ) { startActivity(Intent(this, ToolsActivity::class.java)) })
 
         root.addView(modeCard(
-            title = "🧾  SCONTRINI GARANZIA",
-            subtitle = "Scansiona lo scontrino, indica nome e tipo di attrezzo e conserva la data d'acquisto insieme al PDF.",
+            title = "🧾  Garanzie attrezzatura",
+            subtitle = "Scansiona lo scontrino, controlla la scadenza e ritrova il PDF per nome.",
             action = "SCANSIONA / APRI ARCHIVIO"
         ) { startActivity(Intent(this, ToolWarrantyActivity::class.java)) })
 
