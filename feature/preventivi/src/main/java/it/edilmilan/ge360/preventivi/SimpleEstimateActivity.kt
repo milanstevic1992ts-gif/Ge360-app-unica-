@@ -53,7 +53,7 @@ import kotlin.math.round
  * Preventivo semplice in tre passaggi: cliente, lavori, riepilogo.
  *
  * Ogni lavoro entra nel preventivo in uno di tre modi: a misura con prezzo, a
- * misura con prezzo da definire, a corpo. Salva nello stesso archivio e con le
+ * misura da completare, a corpo. Salva nello stesso archivio e con le
  * stesse regole di [EstimatesActivity]. Le voci che questo flusso non sa leggere
  * per intero (rilievi, ambienti, configuratori, opzioni) restano all'editor completo.
  */
@@ -545,7 +545,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
             1 -> "1 lavoro scelto"
             else -> "$count lavori scelti"
         }
-        val counterText = if (pending > 0) "$counter · $pending da prezzare" else counter
+        val counterText = if (pending > 0) "$counter · $pending da completare" else counter
         footer.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -616,7 +616,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
         editUnit = SimpleEstimatePricing.measureUnit(item.unit)
         editName = item.name
         val known = item.unitPrice.takeIf { it.isFinite() && it > 0.0 }
-            ?: runCatching { history.latest(item)?.item?.unitPrice }.getOrNull()?.takeIf { it > 0.0 }
+            ?: if (isNew) runCatching { history.latest(item)?.item?.unitPrice }.getOrNull()?.takeIf { it > 0.0 } else null
         editQuantity = if (editMode == SimplePriceMode.LUMP_SUM || (isNew && item.quantity <= 1.0)) ""
             else SimpleEstimatePricing.inputText(item.quantity, decimals = false)
         editRate = if (editMode == SimplePriceMode.MEASURED) known?.let { SimpleEstimatePricing.inputText(it, true) }.orEmpty() else ""
@@ -642,12 +642,13 @@ class SimpleEstimateActivity : BaseGeActivity() {
         }
 
         body.addView(sectionTitle("Come lo metti nel preventivo?"), lp(top = GeSpace.LG))
+        body.addView(label("Basta il nome del lavoro. Puoi aggiungere quantità e prezzo più tardi.", GeType.BODY_SM), lp(top = GeSpace.XS))
         val unitName = SimpleEstimatePricing.unitName(editUnit)
         val rateLabel = SimpleEstimatePricing.unitPriceLabel(editUnit).lowercase()
         listOf(
             Triple(SimplePriceMode.MEASURED, "$unitName con prezzo", "$editUnit × $rateLabel"),
             Triple(SimplePriceMode.MEASURED_TO_DEFINE, "$unitName senza prezzo",
-                "Solo la quantità: il prezzo lo metti prima dell'invio"),
+                "Puoi lasciare vuota anche la quantità"),
             Triple(SimplePriceMode.LUMP_SUM, "A corpo", "Un prezzo unico per tutto il lavoro")
         ).forEach { (mode, title, detail) ->
             body.addView(modeOption(title, detail, mode == editMode) {
@@ -694,7 +695,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
         }, lp(top = GeSpace.MD))
 
         body.addView(card(fill = Ge360Brand.SurfaceWarm) {
-            addView(label("Il cliente vede nel preventivo", GeType.CAPTION, bold = true, color = Ge360Brand.TextSecondary))
+            addView(label("Anteprima lavorazione", GeType.CAPTION, bold = true, color = Ge360Brand.TextSecondary))
             addView(label("", GeType.BODY, color = Ge360Brand.Text).also { itemPreview = it }, lp(top = GeSpace.XS))
         }, lp(top = GeSpace.MD))
         body.addView(label("", GeType.BODY_SM, bold = true, color = Ge360Brand.Danger).apply {
@@ -753,14 +754,14 @@ class SimpleEstimateActivity : BaseGeActivity() {
         }
     }
 
-    private fun editPrice(): Double? = SimpleEstimatePricing.parseNumber(
-        if (editMode == SimplePriceMode.LUMP_SUM) editLump else editRate)
+    private fun applyDraft(item: EstimateItem) = SimpleEstimatePricing.applyDraft(
+        item, editMode, editQuantity, editUnit, if (editMode == SimplePriceMode.LUMP_SUM) editLump else editRate)
 
     private fun trialItem(): EstimateItem? {
         val item = editing ?: return null
         val copy = item.copy(name = if (item.priceListCode.isBlank()) editName.trim() else item.name)
         return runCatching {
-            SimpleEstimatePricing.apply(copy, editMode, SimpleEstimatePricing.parseNumber(editQuantity), editUnit, editPrice())
+            applyDraft(copy)
             copy
         }.getOrNull()
     }
@@ -769,11 +770,11 @@ class SimpleEstimateActivity : BaseGeActivity() {
         val trial = trialItem()
         itemTotal?.text = when {
             trial == null -> "—"
-            editMode == SimplePriceMode.MEASURED_TO_DEFINE -> "da definire"
+            SimpleEstimatePricing.isToDefine(trial) -> "da definire"
             else -> SimpleEstimatePricing.money(trial.total)
         }
         itemPreview?.text = trial?.let {
-            EstimateDocumentFormatter.customerItem(it).lineSequence().first().removePrefix("• ")
+            if (SimpleEstimatePricing.isToDefine(it)) SimpleEstimatePricing.pendingLabel(it) else EstimateDocumentFormatter.customerItem(it).lineSequence().first().removePrefix("• ")
         } ?: "Completa i campi per vedere la riga"
         itemError?.visibility = View.GONE
     }
@@ -782,11 +783,11 @@ class SimpleEstimateActivity : BaseGeActivity() {
         val item = editing ?: return
         val name = if (item.priceListCode.isBlank()) editName.trim() else item.name
         if (name.isBlank()) { showItemError("Scrivi il nome del lavoro"); return }
-        val quantity = SimpleEstimatePricing.parseNumber(editQuantity)
-        val price = editPrice()
-        SimpleEstimatePricing.problem(editMode, quantity, price)?.let { showItemError(it); return }
+        try { applyDraft(item) } catch (e: IllegalArgumentException) {
+            showItemError(e.message ?: "Controlla i valori")
+            return
+        }
         item.name = name
-        SimpleEstimatePricing.apply(item, editMode, quantity, editUnit, price)
         val index = record.items.indexOfFirst { it.ge360Id == item.ge360Id }
         if (index >= 0) record.items[index] = item else record.items.add(item)
         recalc()
@@ -856,9 +857,9 @@ class SimpleEstimateActivity : BaseGeActivity() {
         if (pending.isNotEmpty()) {
             body.addView(card(fill = Ge360Brand.WarningSoft, stroke = Ge360Brand.Warning,
                 onClick = { openItem(pending.first(), isNew = false) }) {
-                addView(label(if (pending.size == 1) "1 lavoro con prezzo da definire"
-                    else "${pending.size} lavori con prezzo da definire", GeType.H3, bold = true, color = Ge360Brand.Warning))
-                addView(label("Il preventivo resta in bozza finché non metti i prezzi. Tocca per completare.",
+                addView(label(if (pending.size == 1) "1 lavoro da completare"
+                    else "${pending.size} lavori da completare", GeType.H3, bold = true, color = Ge360Brand.Warning))
+                addView(label("Il preventivo resta in bozza finché mancano quantità o prezzi. Tocca per completare.",
                     GeType.BODY_SM, color = Ge360Brand.Text), lp(top = GeSpace.XS))
             }, lp(top = GeSpace.MD))
         }
@@ -913,7 +914,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
                 addView(label(SimpleEstimatePricing.money(record.finalTotal), GeType.TITLE, bold = true,
                     color = Ge360Brand.OnInverse))
             })
-            if (pending.isNotEmpty()) addView(label("Senza i lavori ancora da prezzare", GeType.BODY_SM,
+            if (pending.isNotEmpty()) addView(label("Senza i lavori ancora da completare", GeType.BODY_SM,
                 color = Ge360Brand.OnInverse))
         }, lp(top = GeSpace.MD))
 
@@ -935,7 +936,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
         isClickable = true
         isFocusable = true
         setOnClickListener { openItem(item, isNew = false) }
-        val detail = when (SimpleEstimatePricing.modeOf(item)) {
+        val detail = if (pending) SimpleEstimatePricing.pendingLabel(item) else when (SimpleEstimatePricing.modeOf(item)) {
             SimplePriceMode.MEASURED -> "${SimpleEstimatePricing.quantity(item.quantity)} ${item.unit} × " +
                 SimpleEstimatePricing.money(item.unitPrice)
             SimplePriceMode.MEASURED_TO_DEFINE -> "${SimpleEstimatePricing.quantity(item.quantity)} ${item.unit}"
@@ -1009,7 +1010,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
             .setSingleChoiceItems(options.toTypedArray(), options.indexOf(record.status)) { dialog, which ->
                 val status = options[which]
                 if (!SimpleEstimatePricing.mayUseStatus(record, status)) {
-                    toast("Prima metti i prezzi da definire")
+                    toast("Completa prima quantità e prezzi mancanti")
                 } else {
                     record.status = status
                     dialog.dismiss()
@@ -1024,8 +1025,8 @@ class SimpleEstimateActivity : BaseGeActivity() {
         val pending = SimpleEstimatePricing.pendingItems(record)
         if (pending.isNotEmpty()) {
             AlertDialog.Builder(this)
-                .setTitle("Mancano dei prezzi")
-                .setMessage("Prima di inviare metti il prezzo a: " + pending.joinToString(", ") { it.name } + ".")
+                .setTitle("Lavorazioni da completare")
+                .setMessage("Prima di inviare completa queste voci: " + pending.joinToString(", ") { it.name } + ".")
                 .setPositiveButton("Completa ora") { _, _ -> openItem(pending.first(), isNew = false) }
                 .setNegativeButton("Annulla", null)
                 .show()

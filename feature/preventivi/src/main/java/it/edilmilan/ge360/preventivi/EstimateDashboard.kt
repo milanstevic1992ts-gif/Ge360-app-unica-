@@ -26,7 +26,7 @@ object EstimateDashboard {
     private const val DAY_MS = 86_400_000L
 
     enum class Badge(val label: String) {
-        CALL("Richiama"), PRICES("Prezzi da definire"), DRAFT("Bozza"),
+        CALL("Richiama"), PRICES("Lavori da completare"), DRAFT("Bozza"),
         READY("Pronto"), SENT("Inviato")
     }
 

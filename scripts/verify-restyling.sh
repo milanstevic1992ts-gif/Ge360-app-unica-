@@ -48,10 +48,10 @@ done
 
 # --- Identita' del marchio -------------------------------------------------
 # I valori vivono nelle risorse. Sono gli stessi di prima, in esadecimale:
-# #E49A12 = rgb(228,154,18), #384234 = rgb(56,66,52), #F6F5F2 = rgb(246,245,242).
+# #E49A12 = rgb(228,154,18), #204D40 = rgb(32,77,64), #F7F6F2 = rgb(247,246,242).
 must "arancione cantiere nella palette chiara" '<color name="ge360_primary">#E49A12</color>' "$PALETTE"
-must "verde del marchio nella palette chiara" '<color name="ge360_forest">#384234</color>' "$PALETTE"
-must "fondo caldo nella palette chiara" '<color name="ge360_background">#F6F5F2</color>' "$PALETTE"
+must "verde del marchio nella palette chiara" '<color name="ge360_forest">#204D40</color>' "$PALETTE"
+must "fondo caldo nella palette chiara" '<color name="ge360_background">#F7F6F2</color>' "$PALETTE"
 
 # La variante notturna deve esistere e definire gli stessi token, altrimenti in
 # tema scuro l'app torna a mostrare colori chiari su fondo scuro.
@@ -62,8 +62,8 @@ must "token background anche al buio" '<color name="ge360_background">' "$PALETT
 # Se Ge360Brand.sync() non viene mai chiamata l'app deve restare identica a
 # come era prima del tema scuro: la palette chiara scritta a mano e' la rete.
 must "fallback chiaro: arancione" 'primary = Color.rgb(228, 154, 18)' "$BRAND"
-must "fallback chiaro: verde" 'forest = Color.rgb(56, 66, 52)' "$BRAND"
-must "fallback chiaro: fondo" 'background = Color.rgb(246, 245, 242)' "$BRAND"
+must "fallback chiaro: verde" 'forest = Color.rgb(32, 77, 64)' "$BRAND"
+must "fallback chiaro: fondo" 'background = Color.rgb(247, 246, 242)' "$BRAND"
 
 # --- Tema ------------------------------------------------------------------
 must "tema che segue chiaro/scuro di sistema" 'Theme.MaterialComponents.DayNight.NoActionBar' "$THEME"

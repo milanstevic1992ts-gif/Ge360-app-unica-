@@ -230,13 +230,23 @@ class TodayFragment : Fragment() {
             .replaceFirstChar { it.uppercase() } }.getOrDefault(today.toString())
 
     private fun buildHeader(context: Context): View = card(context) {
-        addView(context.ge360Eyebrow("GE360 ONE · Centro operativo"))
-        addView(context.geSignatureText("Oggi", GeType.TITLE, true))
-        dayHeader = context.geSignatureText(formattedDate(dashboardDate), GeType.BODY_SM)
+        addView(context.ge360Eyebrow("GE360  /  EDIL MILAN STEVIC").apply {
+            setTextColor(Ge360Brand.OnInverse)
+        })
+        addView(context.geSignatureText("Oggi", GeType.DISPLAY, true).apply {
+            setTextColor(Ge360Brand.OnInverse)
+        })
+        dayHeader = context.geSignatureText(formattedDate(dashboardDate), GeType.BODY).apply {
+            setTextColor(Ge360Brand.OnInverse)
+            setPadding(0, context.dp(GeSpace.XS), 0, context.dp(GeSpace.MD))
+        }
         addView(dayHeader)
         addView(context.geSecondaryButton("Riepilogo completo") {
             (activity as? MainActivity)?.openFullDashboard()
         })
+    }.apply {
+        setCardBackgroundColor(Ge360Brand.Inverse)
+        strokeWidth = 0
     }
 
     private fun applyDashboard() {

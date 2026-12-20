@@ -31,7 +31,7 @@ import it.edilmilan.ge360.core.common.Ge360Contracts
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.geActionTile
 import it.edilmilan.ge360.core.common.ui.geResponsiveTiles
-import it.edilmilan.ge360.core.common.ui.geCompactHeader
+import it.edilmilan.ge360.core.common.ui.geSignatureText
 import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.applyGe360Card
 import it.edilmilan.ge360.core.common.ui.applyGe360Primary
@@ -103,7 +103,7 @@ class MainSectionFragment : Fragment() {
     }
 
     private fun renderJobsites() {
-        title("Cantieri", "Il lavoro corrente al centro. Foto, documenti, giornate, costi e cronologia nello stesso posto.")
+        title("Cantieri", "Lavori, presenze e costi")
         primaryButton("Apri gestione cantieri") { open(JobsitesActivity::class.java) }
 
         val store = JobsiteStore(requireContext().applicationContext)
@@ -215,7 +215,7 @@ class MainSectionFragment : Fragment() {
     }
 
     private fun renderEstimates() {
-        title("Preventivi", "Cosa c'è da fare oggi")
+        title("Preventivi", "Bozze, offerte e richiami")
         primaryButton("+ Nuovo preventivo") { startActivity(SimpleEstimateActivity.newIntent(requireContext())) }
 
         val rows = runCatching {
@@ -229,7 +229,7 @@ class MainSectionFragment : Fragment() {
 
         tileRow(
             estimateTile("Da finire", summary.toFinish.toString(),
-                if (summary.toFinishWithPrices > 0) "${summary.toFinishWithPrices} con prezzi da definire" else "bozze da completare",
+                if (summary.toFinishWithPrices > 0) "${summary.toFinishWithPrices} con voci incomplete" else "bozze da completare",
                 Ge360Brand.Surface, Ge360Brand.TextSecondary),
             estimateTile("In attesa", summary.waiting.toString(), "valgono ${SimpleEstimatePricing.money(summary.waitingValue)}",
                 Ge360Brand.Surface, Ge360Brand.TextSecondary)
@@ -308,7 +308,7 @@ class MainSectionFragment : Fragment() {
         }
 
     private fun renderFloorPlans() {
-        title("Rilievi", "Misura prima, decidi dopo: un rilievo può restare indipendente oppure diventare preventivo e cantiere.")
+        title("Rilievi", "Planimetrie e misure")
         primaryButton("+ Nuovo rilievo") {
             startActivity(Intent(requireContext(), FloorPlansActivity::class.java).putExtra(FloorPlansActivity.EXTRA_CREATE_NEW, true))
         }
@@ -350,7 +350,7 @@ class MainSectionFragment : Fragment() {
     }
 
     private fun renderMore() {
-        title("Altro", "Tutti gli strumenti operativi, ordinati senza affollare la Home.")
+        title("Altro", "Strumenti e gestione aziendale")
         secondaryButton("Cerca in GE360") { (activity as? MainActivity)?.showUniversalSearch() }
         primaryButton("Personale e paghe") { open(it.edilmilan.ge360.giornata.CompensationActivity::class.java) }
         sectionTitle("Lavoro e organizzazione")
@@ -524,7 +524,23 @@ class MainSectionFragment : Fragment() {
     }
 
     private fun title(main: String, subtitle: String) {
-        content.addView(requireContext().geCompactHeader(main, subtitle))
+        val ctx = requireContext()
+        content.addView(MaterialCardView(ctx).apply {
+            applyGe360Card(fill = Ge360Brand.Inverse, stroke = Ge360Brand.Inverse)
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(18), dp(16), dp(18), dp(16))
+                addView(ctx.ge360Eyebrow("GE360  /  EDIL MILAN STEVIC").apply {
+                    setTextColor(Ge360Brand.OnInverse)
+                })
+                addView(ctx.geSignatureText(main, GeType.DISPLAY, true).apply {
+                    setTextColor(Ge360Brand.OnInverse)
+                })
+                addView(ctx.geSignatureText(subtitle, GeType.BODY).apply {
+                    setTextColor(Ge360Brand.OnInverse)
+                })
+            })
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
     }
 
     private fun primaryButton(label: String, action: () -> Unit) {

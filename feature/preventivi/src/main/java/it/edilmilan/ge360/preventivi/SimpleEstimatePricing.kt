@@ -26,7 +26,7 @@ object SimpleEstimatePricing {
 
     /** Il segno vale solo finche' manca il prezzo: se l'editor completo lo mette, la voce si sblocca. */
     fun isToDefine(item: EstimateItem): Boolean =
-        item.included && !item.optional && !isLump(item) && !(item.unitPrice > 0.0) &&
+        item.included && !item.optional && (item.unitPrice <= 0.0 || (!isLump(item) && item.quantity <= 0.0)) &&
             item.internalNote.contains(TO_DEFINE_MARKER)
 
     fun pendingItems(record: EstimateRecord): List<EstimateItem> = record.items.filter(::isToDefine)
@@ -36,8 +36,8 @@ object SimpleEstimatePricing {
         status in OPEN_STATES || pendingItems(record).isEmpty()
 
     fun modeOf(item: EstimateItem): SimplePriceMode = when {
-        isToDefine(item) -> SimplePriceMode.MEASURED_TO_DEFINE
         isLump(item) -> SimplePriceMode.LUMP_SUM
+        isToDefine(item) && item.quantity > 0 && item.unitPrice <= 0 -> SimplePriceMode.MEASURED_TO_DEFINE
         else -> SimplePriceMode.MEASURED
     }
 
@@ -99,13 +99,41 @@ object SimpleEstimatePricing {
         item.total = calculateItemTotal(item)
     }
 
+    /** Solo i campi vuoti sono rinviabili. Un numero errato resta un errore. */
+    fun applyDraft(item: EstimateItem, mode: SimplePriceMode, rawQuantity: String, unit: String, rawPrice: String) {
+        fun optional(raw: String, field: String): Double? {
+            if (raw.isBlank()) return null
+            return parseNumber(raw)?.takeIf { it > 0 }
+                ?: throw IllegalArgumentException("$field non valido. Correggi o lascia vuoto.")
+        }
+        val lump = mode == SimplePriceMode.LUMP_SUM
+        val q = if (lump) 1.0 else optional(rawQuantity, "Valore quantità")
+        val price = if (mode == SimplePriceMode.MEASURED_TO_DEFINE) null else optional(rawPrice, "Prezzo")
+        if (q != null && price != null) return apply(item, mode, q, unit, price)
+        item.unit = if (lump) "corpo" else measureUnit(unit)
+        item.priceMode = if (lump) "body" else "unit"
+        item.quantity = q ?: 0.0
+        item.unitPrice = price ?: 0.0
+        item.included = true
+        item.optional = false
+        item.internalNote = withMarker(item.internalNote, true)
+        item.total = 0.0
+    }
+
+    fun pendingLabel(item: EstimateItem): String = when {
+        isLump(item) -> "A corpo · prezzo da definire"
+        item.quantity <= 0 && item.unitPrice <= 0 -> "Quantità e prezzo da definire"
+        item.quantity <= 0 -> "${money(item.unitPrice)}/${item.unit} · quantità da definire"
+        else -> "${quantity(item.quantity)} ${item.unit} · prezzo da definire"
+    }
+
     internal fun withMarker(note: String, on: Boolean): String {
         val clean = note.replace(TO_DEFINE_MARKER, "").trim()
         return if (on) listOf(TO_DEFINE_MARKER, clean).filter { it.isNotEmpty() }.joinToString("\n") else clean
     }
 
     /** La riga breve mostrata nell'app, es. "24 m² × 28,00 € = 672,00 €". */
-    fun lineLabel(item: EstimateItem): String = when (modeOf(item)) {
+    fun lineLabel(item: EstimateItem): String = if (isToDefine(item)) pendingLabel(item) else when (modeOf(item)) {
         SimplePriceMode.MEASURED ->
             "${quantity(item.quantity)} ${item.unit} × ${money(item.unitPrice)} = ${money(calculateItemTotal(item))}"
         SimplePriceMode.MEASURED_TO_DEFINE -> "${quantity(item.quantity)} ${item.unit} · prezzo da definire"

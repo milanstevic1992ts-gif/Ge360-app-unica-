@@ -353,7 +353,7 @@ class MainActivity : BaseGeActivity() {
         if (!::navTabs.isInitialized) return
         navTabs.forEach { (destination, tab) ->
             val selected = destination == itemId
-            val tint = if (selected) Ge360Brand.Accent else Ge360Brand.TextSecondary
+            val tint = if (selected) Ge360Brand.Forest else Ge360Brand.TextSecondary
 
             tab.container.isSelected = selected
             if (selected) tab.container.post {
@@ -363,7 +363,7 @@ class MainActivity : BaseGeActivity() {
             tab.icon.setColorFilter(tint)
             tab.label.setTextColor(tint)
             tab.label.setTypeface(tab.label.typeface, if (selected) Typeface.BOLD else Typeface.NORMAL)
-            val fill = if (selected) Ge360Brand.PrimarySoft else Ge360Brand.Surface
+            val fill = if (selected) Ge360Brand.ForestSoft else Ge360Brand.Surface
             tab.container.background = RippleDrawable(
                 geFeedbackColor(tint),
                 brandRounded(fill = fill, strokeDp = 0, radiusDp = GeRadius.CARD),

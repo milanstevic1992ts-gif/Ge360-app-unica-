@@ -329,8 +329,8 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         readableDatabase.rawQuery("""
             SELECT e.ge360_id, e.number, e.client_name, e.title, e.work_type, e.status, e.final_total, e.updated_at,
               (SELECT COUNT(*) FROM estimate_items i WHERE i.estimate_id=e.id AND i.included=1
-                 AND i.optional=0 AND NOT (i.unit_price > 0) AND i.price_mode<>'body'
-                 AND i.unit NOT IN ('corpo','forfait') AND instr(i.internal_note, ?) > 0) AS pending
+                 AND i.optional=0 AND (i.unit_price <= 0 OR (i.quantity <= 0 AND i.price_mode<>'body'
+                 AND i.unit NOT IN ('corpo','forfait'))) AND instr(i.internal_note, ?) > 0) AS pending
             FROM estimates e ORDER BY e.updated_at DESC, e.id DESC
         """.trimIndent(), arrayOf(SimpleEstimatePricing.TO_DEFINE_MARKER)).use { c ->
             while (c.moveToNext()) out += EstimateDashboardRow(
@@ -1151,7 +1151,7 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         if (record.createdAt <= 0) record.createdAt = now
         // Un prezzo "da definire" va messo prima di dichiarare il preventivo pronto o inviato.
         if (!importing) require(SimpleEstimatePricing.mayUseStatus(record, record.status)) {
-            "Ci sono prezzi da definire: completali prima di segnare il preventivo come «${record.status}»"
+            "Ci sono lavori da completare: completali prima di segnare il preventivo come «${record.status}»"
         }
         val db = writableDatabase
         db.beginTransaction()

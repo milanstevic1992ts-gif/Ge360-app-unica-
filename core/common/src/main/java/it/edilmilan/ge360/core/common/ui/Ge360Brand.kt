@@ -60,21 +60,21 @@ data class Ge360Palette(
          */
         val LIGHT_FALLBACK = Ge360Palette(
             primary = Color.rgb(228, 154, 18),
-            primaryDark = Color.rgb(162, 102, 0),
+            primaryDark = Color.rgb(163, 103, 0),
             primarySoft = Color.rgb(255, 244, 224),
             onPrimary = Color.WHITE,
             onSecondary = Color.rgb(255, 255, 255),
             accent = Color.rgb(154, 97, 0),
-            forest = Color.rgb(56, 66, 52),
-            forestDark = Color.rgb(40, 48, 40),
-            forestSoft = Color.rgb(239, 243, 236),
+            forest = Color.rgb(32, 77, 64),
+            forestDark = Color.rgb(23, 62, 50),
+            forestSoft = Color.rgb(226, 237, 228),
             technicalBlue = Color.rgb(43, 132, 198),
-            background = Color.rgb(246, 245, 242),
+            background = Color.rgb(247, 246, 242),
             surface = Color.WHITE,
             surfaceWarm = Color.rgb(251, 248, 241),
-            text = Color.rgb(31, 36, 33),
-            textSecondary = Color.rgb(103, 111, 104),
-            border = Color.rgb(228, 225, 217),
+            text = Color.rgb(32, 44, 38),
+            textSecondary = Color.rgb(96, 109, 99),
+            border = Color.rgb(223, 221, 213),
             borderStrong = Color.rgb(211, 205, 194),
             success = Color.rgb(39, 122, 73),
             successSoft = Color.rgb(237, 248, 241),
@@ -82,8 +82,8 @@ data class Ge360Palette(
             warningSoft = Color.rgb(255, 244, 224),
             danger = Color.rgb(180, 35, 24),
             dangerSoft = Color.rgb(255, 240, 238),
-            inverse = Color.rgb(40, 48, 40),
-            onInverse = Color.rgb(246, 245, 242)
+            inverse = Color.rgb(23, 62, 50),
+            onInverse = Color.rgb(247, 246, 242)
         )
 
         internal fun resolve(context: Context): Ge360Palette {
@@ -264,6 +264,7 @@ fun MaterialButton.applyGe360Primary() {
     insetTop = 0
     insetBottom = 0
     isAllCaps = false
+    transformationMethod = null
     setTypeface(typeface, Typeface.BOLD)
 }
 
@@ -275,6 +276,7 @@ fun MaterialButton.applyGe360Secondary() {
     insetTop = 0
     insetBottom = 0
     isAllCaps = false
+    transformationMethod = null
     setTypeface(typeface, Typeface.BOLD)
 }
 
@@ -287,6 +289,7 @@ fun MaterialButton.applyGe360Danger() {
     insetTop = 0
     insetBottom = 0
     isAllCaps = false
+    transformationMethod = null
     setTypeface(typeface, Typeface.BOLD)
 }
 
