@@ -3,14 +3,14 @@ package it.edilmilan.ge360.preventivi
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
 import org.json.JSONObject
 
 /**
  * Coda locale degli eventi di consumo. Ha un proprio file, separato dai preventivi:
  * gli eventi restano qui anche senza connessione e si tolgono solo quando il server conferma.
  */
-class WorkConsumptionStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+class WorkConsumptionStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE IF NOT EXISTS work_consumption_events(
@@ -24,7 +24,6 @@ class WorkConsumptionStore(context: Context) : SQLiteOpenHelper(context, DB_NAME
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_work_consumption_synced ON work_consumption_events(synced, recorded_at)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
     /** Salva un evento. Un evento gia' presente con lo stesso id non viene duplicato. */
     fun save(event: WorkConsumptionEvent): Boolean {

@@ -3,7 +3,7 @@ package it.edilmilan.ge360.preventivi
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
 import java.util.Locale
 
 /**
@@ -55,7 +55,7 @@ object WorkProgress {
 }
 
 /** Archivio separato dai preventivi: ogni cambio di stato resta nello storico con data e ora. */
-class WorkProgressStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+class WorkProgressStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
     data class Change(val itemId: String, val previous: String, val status: String, val at: Long)
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -79,7 +79,6 @@ class WorkProgressStore(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_work_progress_log_estimate ON work_progress_log(estimate_id, at)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
     fun statuses(estimateId: String): Map<String, String> =
         readableDatabase.query("work_progress", arrayOf("item_id", "status"), "estimate_id=?", arrayOf(estimateId),
