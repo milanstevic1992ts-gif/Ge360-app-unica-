@@ -414,7 +414,7 @@ class JobsiteProgressActivity : AppCompatActivity() {
                 if (index > 0) addView(spaceHorizontal(6))
                 addView(TextView(this@JobsiteProgressActivity).apply {
                     text = "$value%"
-                    textSize = 11f
+                    textSize = 12f
                     setTypeface(typeface, Typeface.BOLD)
                     val selected = item.progressPercent == value
                     setTextColor(Color.parseColor(if (selected) "#FFFFFF" else "#555C62"))
@@ -499,7 +499,7 @@ class JobsiteProgressActivity : AppCompatActivity() {
                     setPadding(0, dp(10), 0, 0)
                     addView(TextView(this@JobsiteProgressActivity).apply {
                         text = row.status.uppercase(Locale.ITALY)
-                        textSize = 9f
+                        textSize = 12f
                         setTypeface(typeface, Typeface.BOLD)
                         setTextColor(Color.parseColor(style.first))
                         background = rounded(style.second, 9f)
@@ -527,7 +527,7 @@ class JobsiteProgressActivity : AppCompatActivity() {
                 if (index > 0) addView(spaceHorizontal(6))
                 addView(TextView(this@JobsiteProgressActivity).apply {
                     text = status
-                    textSize = 10f
+                    textSize = 12f
                     val selected = row.status == status
                     setTypeface(typeface, Typeface.BOLD)
                     setTextColor(Color.parseColor(if (selected) "#FFFFFF" else "#555C62"))

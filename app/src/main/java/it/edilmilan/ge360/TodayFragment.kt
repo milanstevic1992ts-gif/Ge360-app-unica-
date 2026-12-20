@@ -1,5 +1,8 @@
 package it.edilmilan.ge360
 
+import it.edilmilan.ge360.attrezzi.TomorrowActivity
+import it.edilmilan.ge360.home.AgentInsightsView
+import it.edilmilan.ge360.home.DailySitesView
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -120,6 +123,8 @@ class TodayFragment : Fragment() {
     private lateinit var jarvisCard: View
     private lateinit var organizationCard: View
     private lateinit var dayHeader: TextView
+    private var dailySites: DailySitesView? = null
+    private var insights: AgentInsightsView? = null
     private var dashboardDate: LocalDate = LocalDate.now()
 
     private data class HomeSnapshot(
@@ -152,6 +157,15 @@ class TodayFragment : Fragment() {
         dashboard = preferences.load()
         body.addView(buildHeader(context))
         body.addView(buildOperationsCard(context))
+        // Cantiere per cantiere: avanzamento, scadenze, da portare e da comprare.
+        insights = AgentInsightsView(context).also { body.addView(it) }
+        dailySites = DailySitesView(context).also { body.addView(it) }
+        body.addView(context.geActionBar(
+            context.geSecondaryButton("Domani: porto e compro") {
+                startActivity(android.content.Intent(context, TomorrowActivity::class.java))
+            },
+            context.geSecondaryButton("Conti e previsioni") { (activity as? MainActivity)?.openConti() }
+        ))
         body.addView(context.geActionBar(
             context.geSecondaryButton("Cerca in GE360") { (activity as? MainActivity)?.showUniversalSearch() },
             context.geSecondaryButton("Personalizza") { customizeDashboard() }
@@ -189,10 +203,13 @@ class TodayFragment : Fragment() {
             dayHeader.text = formattedDate(dashboardDate)
         }
         if(!operationsBusy && quickCaptureDialog?.isShowing!=true)loadDay()
+        insights?.refresh()
+        dailySites?.refresh()
     }
 
     override fun onStop() {
         loader.cancel()
+        insights?.cancel()
         super.onStop()
     }
 

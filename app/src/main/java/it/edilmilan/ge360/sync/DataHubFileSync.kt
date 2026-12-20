@@ -3,6 +3,8 @@ package it.edilmilan.ge360.sync
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Uri
+import android.provider.DocumentsContract
+import it.edilmilan.ge360.scanner.ToolWarrantyArchive
 import android.os.Handler
 import android.os.Looper
 import it.edilmilan.ge360.core.bridge.BridgeHttpException
@@ -23,6 +25,12 @@ internal object FileSyncPolicy {
     const val MAX_BYTES = 50L * 1024 * 1024
     private val uuid = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
     private val types = setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
+
+    fun managedPdf(file: File, roots: List<File>): File? = runCatching {
+        val target = file.canonicalFile
+        target.takeIf { it.isFile && it.extension.equals("pdf", ignoreCase = true) &&
+            roots.any { root -> it.path.startsWith(root.canonicalPath + File.separator) } }
+    }.getOrNull()
 
     fun validId(value: String): Boolean = uuid.matches(value)
     fun photoType(value: String): String? = value.trim().lowercase().let { if (it == "image/jpg") "image/jpeg" else it }
@@ -175,16 +183,19 @@ object DataHubFileSync {
             gallery.list().forEach { photo ->
                 val type = FileSyncPolicy.photoType(photo.mimeType) ?: return@forEach
                 if (photo.localUri.isBlank() || !FileSyncPolicy.validId(photo.ge360Id)) return@forEach
+                val uri = Uri.parse(photo.localUri)
+                if (uri.scheme != "content" || !DocumentsContract.isDocumentUri(app, uri)) return@forEach
                 result += Item("galleria", photo.ge360Id, photo.jobsiteId, type,
                     listOf(photo.sizeBytes, photo.updatedAt, photo.jobsiteId).joinToString("|")) {
-                    app.contentResolver.openInputStream(Uri.parse(photo.localUri))
+                    app.contentResolver.openInputStream(uri)
                 }
             }
         } finally { gallery.close() }
+        val roots = listOf(File(app.filesDir, "scanner"), ToolWarrantyArchive.root(app))
         val documents = DocumentStore(app)
         try {
             documents.list().forEach { document ->
-                val file = File(document.pdfPath)
+                val file = FileSyncPolicy.managedPdf(File(document.pdfPath), roots) ?: return@forEach
                 if (document.pdfPath.isBlank() || !file.isFile || !FileSyncPolicy.validId(document.ge360Id)) return@forEach
                 result += Item("scanner", document.ge360Id, document.jobsiteId, "application/pdf",
                     listOf(file.length(), file.lastModified(), document.jobsiteId).joinToString("|")) { file.inputStream() }

@@ -95,7 +95,7 @@ class FirActivity : AppCompatActivity() {
 
         root.addView(TextView(this).apply {
             text = "Archivio operativo GE360 per formulari rifiuti. Conserva dati di cantiere, EER, quantità, trasportatore, destinatario e dati della pesa. L'emissione/trasmissione ufficiale resta sul sistema previsto da RENTRI."
-            textSize = 11f
+            textSize = 12f
             setPadding(dp(4), dp(5), dp(4), dp(8))
         })
 
@@ -230,7 +230,7 @@ class FirActivity : AppCompatActivity() {
         content.addView(modeSpinner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
         content.addView(TextView(this).apply {
             text = "Verifica sempre gli aggiornamenti RENTRI prima dell'emissione."
-            textSize = 10f
+            textSize = 12f
         })
 
         content.addView(label("Numero FIR")); val number = field(record.firNumber, "Numero formulario").apply {
@@ -264,7 +264,7 @@ class FirActivity : AppCompatActivity() {
         content.addView(label("⚖ PESA IMPIANTO · OCR / CORREZIONE MANUALE"))
         content.addView(TextView(this).apply {
             text = "I dati vengono estratti dalle pagine successive/tagliando pesa del FIR. Puoi correggerli manualmente prima o dopo la scansione."
-            textSize = 10f
+            textSize = 12f
         })
         content.addView(label("Data entrata (AAAA-MM-GG)")); val entryDate = field(record.entryDate, "Data entrata")
         content.addView(label("Ora entrata (HH:MM)")); val entryTime = field(record.entryTime, "Ora entrata")

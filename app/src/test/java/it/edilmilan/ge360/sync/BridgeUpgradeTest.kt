@@ -33,4 +33,18 @@ class BridgeUpgradeTest {
         assertEquals("image/jpeg", FileSyncPolicy.photoType("image/JPG"))
         assertNull(FileSyncPolicy.photoType("video/mp4"))
     }
+
+    @Test fun onlyManagedScannerPdfsCanBeUploaded() {
+        val dir = java.nio.file.Files.createTempDirectory("vault").toFile()
+        try {
+            val root = dir.resolve("scanner").apply { mkdir() }
+            val roots = listOf(root)
+            val pdf = root.resolve("ok.PDF").apply { writeText("test") }
+            val outside = dir.resolve("scanner-other").apply { mkdir() }.resolve("other.pdf").apply { writeText("test") }
+            assertEquals(pdf.canonicalFile, FileSyncPolicy.managedPdf(pdf, roots))
+            assertNull(FileSyncPolicy.managedPdf(outside, roots))
+            assertNull(FileSyncPolicy.managedPdf(root.resolve("../scanner-other/other.pdf"), roots))
+            assertNull(FileSyncPolicy.managedPdf(root.resolve("wrong.txt").apply { writeText("test") }, roots))
+        } finally { dir.deleteRecursively() }
+    }
 }

@@ -133,7 +133,11 @@ internal object PieceworkPay {
     fun pay(context: Context, person: PersonnelRecord, accrual: CompensationAccrualV1, cents: Long, date: LocalDate,
             note: String, paymentId: String, duplicateReason: String?) {
         CompensationStore(context).use { ledger -> FinanceStore(context).use { finance -> JobsiteStore(context).use { jobs ->
-            val recorded = ledger.payments().singleOrNull { it.ge360Id == paymentId }
+            val events = ledger.payments()
+            require(events.none { it.kind == CompensationPaymentKind.REVERSAL && it.reversesPaymentGe360Id == paymentId }) {
+                "Un pagamento già stornato non può essere associato a Spese"
+            }
+            val recorded = events.singleOrNull { it.ge360Id == paymentId }
             val payment = recorded ?: CompensationPaymentEventV1(paymentId, accrual.ge360Id, CompensationPaymentKind.PAYMENT, cents, date)
             require(payment.amountCents == cents && payment.recordedAt == date) {
                 "Pagamento già registrato con altri dati: chiudi e ricontrolla"

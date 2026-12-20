@@ -222,7 +222,7 @@ class ProactiveAlertsActivity : AppCompatActivity() {
         val due = item.optString("dueDate").trim()
         if (due.isNotBlank()) addView(TextView(this@ProactiveAlertsActivity).apply {
             text = "Data: $due"
-            textSize = 11.5f
+            textSize = 12f
             setPadding(0, dp(3), 0, 0)
         })
         val action = item.optJSONObject("suggestedAction")
@@ -262,7 +262,7 @@ class ProactiveAlertsActivity : AppCompatActivity() {
         })
         addView(TextView(this@ProactiveAlertsActivity).apply {
             text = "IN ATTESA · nessuna modifica eseguita"
-            textSize = 11.5f
+            textSize = 12f
             setPadding(0, dp(3), 0, dp(6))
         })
         addView(LinearLayout(this@ProactiveAlertsActivity).apply {

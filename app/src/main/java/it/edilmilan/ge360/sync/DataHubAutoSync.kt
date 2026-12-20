@@ -23,7 +23,7 @@ object DataHubAutoSync {
     private const val WORK = "ge360-datahub-auto-sync"
 
     fun enabled(context: Context): Boolean = context.applicationContext
-        .getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true)
+        .getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
 
     fun setEnabled(context: Context, value: Boolean) {
         val app = context.applicationContext

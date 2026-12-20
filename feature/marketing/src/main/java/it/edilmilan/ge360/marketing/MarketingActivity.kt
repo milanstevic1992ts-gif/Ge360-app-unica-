@@ -82,7 +82,7 @@ class MarketingActivity : AppCompatActivity() {
                 })
                 addView(TextView(this@MarketingActivity).apply {
                     text = "Le credenziali Meta/Google/WordPress restano sul server. L'eventuale token Bridge è cifrato con Android Keystore."
-                    textSize = 11f; setPadding(0, dp(8), 0, 0)
+                    textSize = 12f; setPadding(0, dp(8), 0, 0)
                 })
             })
         })
@@ -105,7 +105,7 @@ class MarketingActivity : AppCompatActivity() {
         })
         root.addView(TextView(this).apply {
             text = "GE360 non approva automaticamente budget, campagne o pubblicazioni. Le operazioni mutative richiedono un tocco e una conferma esplicita."
-            textSize = 11f; setPadding(dp(2), dp(12), dp(2), 0)
+            textSize = 12f; setPadding(dp(2), dp(12), dp(2), 0)
         })
         return scroll
     }

@@ -213,7 +213,7 @@ class JarvisActivity : AppCompatActivity() {
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(7) })
                 addView(TextView(this@JarvisActivity).apply {
                     text = "Il token, se usato, resta cifrato nel Keystore del telefono e non entra nei backup. La credenziale Trainer usa un archivio separato."
-                    textSize = 11f; setPadding(0, dp(8), 0, 0)
+                    textSize = 12f; setPadding(0, dp(8), 0, 0)
                 })
             })
         }
@@ -312,7 +312,7 @@ class JarvisActivity : AppCompatActivity() {
                 })
                 addView(TextView(this@JarvisActivity).apply {
                     text = "Voice Trainer: la trascrizione viene prima interpretata dal Training Bridge e poi mostrata per conferma. Solo dopo scegli l'ambito; il record nasce PENDING e richiede ancora la tua approvazione."
-                    textSize = 11f
+                    textSize = 12f
                     setPadding(0, dp(8), 0, 0)
                 })
             })
@@ -330,7 +330,7 @@ class JarvisActivity : AppCompatActivity() {
 
         root.addView(TextView(this).apply {
             text = "L'app non esegue comandi in background: ogni esecuzione parte da una conferma esplicita. Per impostazione predefinita Jarvis riceve dryRun=true."
-            textSize = 11f; setPadding(dp(2), dp(12), dp(2), 0)
+            textSize = 12f; setPadding(dp(2), dp(12), dp(2), 0)
         })
         return scroll
     }

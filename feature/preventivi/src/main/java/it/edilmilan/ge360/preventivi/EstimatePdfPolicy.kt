@@ -10,9 +10,11 @@ internal object EstimatePdfPolicy {
             record.items.all { it.unitPrice.isFinite() && it.quantity.isFinite() && it.total.isFinite() }) {
             "Importi non validi: verifica il preventivo"
         }
-        val draft = unsaved || record.status in setOf(EstimateStatuses.DRAFT, EstimateStatuses.REVIEW)
+        val pending = SimpleEstimatePricing.pendingItems(record).isNotEmpty()
+        val draft = unsaved || pending || record.status in setOf(EstimateStatuses.DRAFT, EstimateStatuses.REVIEW)
         val heading = when {
             unsaved -> "BOZZA NON SALVATA — NON INVIARE"
+            pending -> "BOZZA — PREZZI DA DEFINIRE"
             draft -> "BOZZA — DA VERIFICARE"
             else -> "PREVENTIVO"
         }

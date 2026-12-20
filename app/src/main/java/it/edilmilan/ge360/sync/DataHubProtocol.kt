@@ -35,6 +35,12 @@ internal object DataHubProtocol {
         return wanted.filter { it in declared }.toSet()
     }
     private val LATER_MODULES = setOf("compensi", "agenda")
+    fun pushBatches(names: Collection<String>): List<List<String>> {
+        require(names.distinct().size == names.size)
+        val isolated = setOf("compensi", "agenda")
+        return listOf(names.filterNot { it in isolated }, names.filter { it == "compensi" },
+            names.filter { it == "agenda" }).filter { it.isNotEmpty() }
+    }
 
     fun state(response: JSONObject): Map<String, State> {
         val rows = response.getJSONArray("modules")

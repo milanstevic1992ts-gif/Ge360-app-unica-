@@ -17,6 +17,10 @@
         android:icon="@drawable/ic_nav_floorplans"
         android:title="Rilievi" />
     <item
+        android:id="@+id/nav_conti"
+        android:icon="@drawable/ic_nav_conti"
+        android:title="Conti" />
+    <item
         android:id="@+id/nav_altro"
         android:icon="@drawable/ic_nav_more"
         android:title="Altro" />

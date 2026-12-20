@@ -83,7 +83,7 @@ class MessagesActivity : AppCompatActivity() {
         filters.forEach { filter ->
             row.addView(MaterialButton(this).apply {
                 text = filter
-                textSize = 11f
+                textSize = 12f
                 setOnClickListener { activeFilter = filter; loadTemplates() }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(5) })
         }
@@ -262,7 +262,7 @@ class MessagesActivity : AppCompatActivity() {
         variables.forEach { variable ->
             variableRow.addView(MaterialButton(this).apply {
                 this.text = variable
-                textSize = 10f
+                textSize = 12f
                 setOnClickListener {
                     val token = "{{$variable}}"
                     val start = text.selectionStart.coerceAtLeast(0)

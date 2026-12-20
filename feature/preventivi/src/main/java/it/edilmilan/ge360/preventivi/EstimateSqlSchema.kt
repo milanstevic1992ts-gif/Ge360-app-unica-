@@ -30,6 +30,15 @@ internal object EstimateSqlSchema {
         db.execSQL("CREATE INDEX idx_est_items ON estimate_items(estimate_id, id)")
     }
 
+    /** v9: nome, cognome e luogo dei lavori, tutti facoltativi. */
+    fun addClientPlaceColumns(db: SQLiteDatabase) {
+        CLIENT_PLACE_COLUMNS.forEach { column ->
+            db.execSQL("ALTER TABLE estimates ADD COLUMN $column TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
+    val CLIENT_PLACE_COLUMNS = listOf("client_first_name", "client_last_name", "work_address", "work_floor")
+
     fun createIntegrityTables(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS estimate_integrity_history(
             event_uuid TEXT PRIMARY KEY NOT NULL, estimate_uuid TEXT NOT NULL,

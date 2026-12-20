@@ -5,16 +5,31 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.view.GestureDetector
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.ViewConfiguration
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
+/**
+ * Pianta del rilievo, in scala unica per tutti gli ambienti.
+ *
+ * Un dito su un ambiente lo sposta (si aggancia ai muri vicini); un dito fuori dagli
+ * ambienti scorre la pagina. Due dita ingrandiscono e spostano la vista; doppio tocco
+ * torna a vedere tutto. Pressione lunga su un ambiente apre il suo menu.
+ * La scala resta ferma mentre sposti, così l'ambiente segue il dito.
+ */
 class FloorPlanCanvasView(context: Context) : View(context) {
     var rooms: MutableList<FloorPlanRoom> = mutableListOf()
         set(value) {
+            if (value.size != field.size) resetView()
             field = value
             invalidate()
         }
@@ -24,6 +39,7 @@ class FloorPlanCanvasView(context: Context) : View(context) {
             invalidate()
         }
     var onRoomMoved: ((FloorPlanRoom) -> Unit)? = null
+    var onRoomLongPress: ((FloorPlanRoom) -> Unit)? = null
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ge360Brand.SurfaceWarm; style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ge360Brand.Text; style = Paint.Style.STROKE; strokeWidth = 3f }
@@ -43,6 +59,81 @@ class FloorPlanCanvasView(context: Context) : View(context) {
     private var selected: FloorPlanRoom? = null
     private var lastX = 0f
     private var lastY = 0f
+    private var downX = 0f
+    private var downY = 0f
+    private var moved = false
+    private var multiTouch = false
+
+    private val pad = 34f
+    private var zoom = 1f
+    private var panX = 0f
+    private var panY = 0f
+    private var baseScale = 50f
+    private var minWX = 0.0
+    private var minWY = 0.0
+    private var frozen = false
+    private var lastFocusX = 0f
+    private var lastFocusY = 0f
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+
+    private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+            lastFocusX = detector.focusX
+            lastFocusY = detector.focusY
+            return true
+        }
+
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+            val s0 = baseScale * zoom
+            val wx = (lastFocusX - originFor(s0, panX, minWX)) / s0
+            val wy = (lastFocusY - originFor(s0, panY, minWY)) / s0
+            zoom = (zoom * detector.scaleFactor).coerceIn(MIN_ZOOM, MAX_ZOOM)
+            val s1 = baseScale * zoom
+            panX = detector.focusX - wx * s1 - pad + minWX.toFloat() * s1
+            panY = detector.focusY - wy * s1 - pad + minWY.toFloat() * s1
+            lastFocusX = detector.focusX
+            lastFocusY = detector.focusY
+            invalidate()
+            return true
+        }
+    })
+
+    private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent): Boolean = true
+
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            resetView()
+            invalidate()
+            return true
+        }
+
+        override fun onLongPress(e: MotionEvent) {
+            val room = selected ?: return
+            if (moved || multiTouch) return
+            selected = null
+            frozen = false
+            parent?.requestDisallowInterceptTouchEvent(false)
+            onRoomLongPress?.invoke(room)
+        }
+    })
+
+    /** Torna a vedere tutta la pianta. */
+    fun resetView() {
+        zoom = 1f
+        panX = 0f
+        panY = 0f
+    }
+
+    private fun originFor(scale: Float, pan: Float, min: Double): Float = pad + pan - min.toFloat() * scale
+
+    private fun updateBounds() {
+        if (rooms.isEmpty() || width == 0) return
+        minWX = rooms.minOf { it.drawX }
+        minWY = rooms.minOf { it.drawY }
+        val worldW = max(rooms.maxOf { it.drawX + it.footprintWidth() } - minWX, 1.0)
+        val worldH = max(rooms.maxOf { it.drawY + it.footprintHeight() } - minWY, 1.0)
+        baseScale = min((width - pad * 2f) / worldW.toFloat(), (height - pad * 2f) / worldH.toFloat()).coerceIn(8f, 160f)
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -53,25 +144,29 @@ class FloorPlanCanvasView(context: Context) : View(context) {
             return
         }
 
-        val worldW = max(rooms.maxOfOrNull { it.drawX + it.footprintWidth() } ?: 1.0, 1.0)
-        val worldH = max(rooms.maxOfOrNull { it.drawY + it.footprintHeight() } ?: 1.0, 1.0)
-        val pad = 34f
-        scale = min((width - pad * 2f) / worldW.toFloat(), (height - pad * 2f) / worldH.toFloat()).coerceIn(18f, 95f)
-        originX = pad
-        originY = pad
+        if (!frozen) updateBounds()
+        scale = baseScale * zoom
+        originX = originFor(scale, panX, minWX)
+        originY = originFor(scale, panY, minWY)
 
-        drawGrid(canvas, worldW, worldH)
+        drawGrid(canvas)
         hitRects.clear()
         rooms.forEach { drawRoom(canvas, it) }
     }
 
-    private fun drawGrid(canvas: Canvas, worldW: Double, worldH: Double) {
-        val maxX = originX + worldW.toFloat() * scale
-        val maxY = originY + worldH.toFloat() * scale
-        var x = originX
-        while (x <= maxX) { canvas.drawLine(x, originY, x, maxY, gridPaint); x += scale }
-        var y = originY
-        while (y <= maxY) { canvas.drawLine(originX, y, maxX, y, gridPaint); y += scale }
+    /** Griglia a 1 m su tutta la vista, allineata ai metri della pianta. */
+    private fun drawGrid(canvas: Canvas) {
+        if (scale < 6f) return
+        val h = height.toFloat()
+        val w = width.toFloat()
+        for (i in floor(-originX / scale).toInt()..ceil((w - originX) / scale).toInt()) {
+            val x = originX + i * scale
+            canvas.drawLine(x, 0f, x, h, gridPaint)
+        }
+        for (i in floor(-originY / scale).toInt()..ceil((h - originY) / scale).toInt()) {
+            val y = originY + i * scale
+            canvas.drawLine(0f, y, w, y, gridPaint)
+        }
     }
 
     private fun drawRoom(canvas: Canvas, room: FloorPlanRoom) {
@@ -156,39 +251,79 @@ class FloorPlanCanvasView(context: Context) : View(context) {
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        scaleDetector.onTouchEvent(event)
+        gestures.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                selected = rooms.asReversed().firstOrNull { hitRects[it.ge360Id]?.contains(event.x, event.y) == true }
-                if (selected != null) {
-                    parent?.requestDisallowInterceptTouchEvent(true)
-                    lastX = event.x
-                    lastY = event.y
-                    return true
-                }
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val room = selected ?: return false
-                val dx = (event.x - lastX) / scale
-                val dy = (event.y - lastY) / scale
-                room.drawX = (room.drawX + dx).coerceAtLeast(0.0)
-                room.drawY = (room.drawY + dy).coerceAtLeast(0.0)
+                frozen = true
+                moved = false
+                multiTouch = false
+                downX = event.x
+                downY = event.y
                 lastX = event.x
                 lastY = event.y
-                invalidate()
+                selected = rooms.asReversed().firstOrNull { hitRects[it.ge360Id]?.contains(event.x, event.y) == true }
+                if (selected != null) parent?.requestDisallowInterceptTouchEvent(true)
+                return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                multiTouch = true
+                parent?.requestDisallowInterceptTouchEvent(true)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val room = selected ?: return true
+                if (multiTouch || event.pointerCount > 1) return true
+                if (!moved && hypot(event.x - downX, event.y - downY) > touchSlop) moved = true
+                if (moved) {
+                    room.drawX += ((event.x - lastX) / scale).toDouble()
+                    room.drawY += ((event.y - lastY) / scale).toDouble()
+                    lastX = event.x
+                    lastY = event.y
+                    invalidate()
+                }
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                selected?.let { room ->
+                val room = selected
+                if (room != null && moved) {
                     if (event.actionMasked == MotionEvent.ACTION_UP) snapRoom(room)
-                    onRoomMoved?.invoke(room)
+                    finishMove(room)
                 }
                 selected = null
+                multiTouch = false
+                frozen = false
                 parent?.requestDisallowInterceptTouchEvent(false)
                 invalidate()
                 return true
             }
         }
         return true
+    }
+
+    /**
+     * Dopo uno spostamento: se un ambiente è finito a sinistra o sopra lo zero, sposta
+     * tutta la pianta (il salvataggio non accetta coordinate negative). La vista resta
+     * identica: stessa scala sullo schermo, stessa posizione.
+     */
+    private fun finishMove(room: FloorPlanRoom) {
+        val s0 = baseScale * zoom
+        val o0x = originFor(s0, panX, minWX)
+        val o0y = originFor(s0, panY, minWY)
+        val sx = rooms.minOf { it.drawX }.coerceAtMost(0.0)
+        val sy = rooms.minOf { it.drawY }.coerceAtMost(0.0)
+        val shifted = sx < 0.0 || sy < 0.0
+        if (shifted) rooms.forEach {
+            it.drawX -= sx
+            it.drawY -= sy
+        }
+        frozen = false
+        updateBounds()
+        zoom = (s0 / baseScale).coerceIn(MIN_ZOOM, MAX_ZOOM)
+        val s1 = baseScale * zoom
+        panX = o0x + sx.toFloat() * s0 - pad + minWX.toFloat() * s1
+        panY = o0y + sy.toFloat() * s0 - pad + minWY.toFloat() * s1
+        if (shifted) rooms.forEach { onRoomMoved?.invoke(it) } else onRoomMoved?.invoke(room)
     }
 
     private fun snapRoom(room: FloorPlanRoom) {
@@ -215,8 +350,8 @@ class FloorPlanCanvasView(context: Context) : View(context) {
         if (bestDx == null) bestDx = fallbackSnapX(room, others)
         if (bestDy == null) bestDy = fallbackSnapY(room, others)
 
-        bestDx?.let { room.drawX = (room.drawX + it).coerceAtLeast(0.0) }
-        bestDy?.let { room.drawY = (room.drawY + it).coerceAtLeast(0.0) }
+        bestDx?.let { room.drawX += it }
+        bestDy?.let { room.drawY += it }
     }
 
     private fun worldSegments(room: FloorPlanRoom): List<WorldSegment> {
@@ -294,5 +429,7 @@ class FloorPlanCanvasView(context: Context) : View(context) {
     companion object {
         private const val SNAP_DISTANCE = 0.20
         private const val MIN_OVERLAP = 0.15
+        private const val MIN_ZOOM = 0.3f
+        private const val MAX_ZOOM = 6f
     }
 }

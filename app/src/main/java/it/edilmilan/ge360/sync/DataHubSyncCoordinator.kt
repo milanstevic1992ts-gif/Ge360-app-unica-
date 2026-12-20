@@ -573,9 +573,8 @@ object DataHubSyncCoordinator {
 
         if (ready.isNotEmpty() && !persistenceUncertain) {
             val device = deviceId(prefs)
-            // Keep compensi isolated for compatibility with older backends.
-            val batches = listOf(ready.keys.filter { it != "compensi" }, ready.keys.filter { it == "compensi" })
-                .filter { it.isNotEmpty() }
+            // Older backends may reject either new module. Do not lose legacy acknowledgements.
+            val batches = DataHubProtocol.pushBatches(ready.keys)
             for (names in batches) {
                 if (persistenceUncertain || Thread.currentThread().isInterrupted) {
                     failed += names.size

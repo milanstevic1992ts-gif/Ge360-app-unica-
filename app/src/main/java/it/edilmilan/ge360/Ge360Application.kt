@@ -34,6 +34,8 @@ class Ge360Application : Application() {
 
         // Spese mostra i documenti da completare, quadrare e pagare.
         ExpenseInbox.reader = DocumentExpenses::summary
+        // Barre di sistema e tastiera: uno spazio unico per tutte le schermate (Android 15+).
+        SystemBarInsets.install(this)
 
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->

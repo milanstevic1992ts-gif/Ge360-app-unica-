@@ -197,7 +197,7 @@ object BathroomConfigurator {
         }
         fun note(text: String) = TextView(context).apply {
             this.text = text
-            textSize = 11f
+            textSize = 12f
             setPadding(0, 0, 0, dp(6))
         }
 
