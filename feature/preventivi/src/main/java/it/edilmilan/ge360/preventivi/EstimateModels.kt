@@ -90,7 +90,9 @@ data class EstimateRecord(
     var clientFirstName: String = "",
     var clientLastName: String = "",
     var workAddress: String = "",
-    var workFloor: String = ""
+    var workFloor: String = "",
+    var surveyId: String = "",
+    var surveyTitle: String = ""
 )
 
 data class EstimateTotals(val subtotal: Double, val discount: Double, val surcharge: Double, val rounding: Double, val finalTotal: Double)

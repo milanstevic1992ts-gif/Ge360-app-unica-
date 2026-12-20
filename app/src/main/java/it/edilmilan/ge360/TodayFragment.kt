@@ -404,6 +404,19 @@ class TodayFragment : Fragment() {
             })
         }
         operationsBody.addView(context.geSignatureText("Una lavorazione può comparire in più categorie.", GeType.BODY_SM))
+        operationsBody.addView(context.geSecondaryButton("Presenze di oggi") {
+            val sites = read.jobs.filter { it.ge360Id.isNotBlank() && it.status != JobsiteStore.STATUS_ARCHIVED && it.status != JobsiteStore.STATUS_COMPLETED }
+            fun openSite(job: JobsiteRecord) {
+                startActivity(SmartNavigation.jobsiteIntent(context, SmartNavigation.Route.JOBSITE_LABOR, job.ge360Id))
+            }
+            val current = sites.firstOrNull { it.ge360Id == boardSite }
+            when {
+                current != null -> openSite(current)
+                sites.isEmpty() -> Toast.makeText(context, "Nessun cantiere attivo. Apri Cantieri per aggiungerne uno.", Toast.LENGTH_LONG).show()
+                sites.size == 1 -> openSite(sites.single())
+                else -> context.geSearchChoice("Dove ha lavorato?", sites.map { it.displayTitle() + " · " + it.code }) { openSite(sites[it]) }
+            }
+        })
         operationsBody.addView(context.gePrimaryButton("+ Registra") { openRegister(read,boardSite) }.apply { isEnabled=!operationsBusy })
         operationsBody.addView(context.geSignatureText("Piano di oggi: ${board.plannedTodayDone}/${board.plannedTodayTotal} completate"+if(board.warnings.isNotEmpty()) " · conteggio parziale" else "",GeType.BODY_SM))
         if(board.plannedTodayTotal>0) operationsBody.addView(android.widget.ProgressBar(context,null,android.R.attr.progressBarStyleHorizontal).apply {

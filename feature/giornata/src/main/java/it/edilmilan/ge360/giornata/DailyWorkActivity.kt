@@ -309,7 +309,10 @@ class DailyWorkActivity : AppCompatActivity() {
             }
             val collaborator = currentCollaborator()
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("collaborator", collaborator).apply()
-            val session = store.startSession(job, collaborator)
+            val session = runCatching { store.startSession(job, collaborator) }.getOrElse {
+                Toast.makeText(this, it.message ?: "Timer non disponibile", Toast.LENGTH_LONG).show()
+                return
+            }
             Toast.makeText(
                 this,
                 if (session.hourlyRate > 0.0) "Timer avviato · $collaborator ${session.hourlyRate.euro()}/h" else "Timer avviato · $collaborator · tariffa non configurata",

@@ -9,11 +9,15 @@ import java.util.UUID
  *
  * Il rilievo dipende dal preventivo, quindi il preventivo non lo importa: apre la
  * schermata del rilievo con un Intent esplicito e riceve un JSON di righe. Ogni
- * riga diventa una voce normale del preventivo. Nessuna colonna nuova nel database.
+ * riga diventa una voce normale del preventivo. La pianta scelta è salvata anche senza voci misurate.
  */
 object SurveyEstimateContract {
     const val PICKER_CLASS = "it.edilmilan.ge360.planimetrie.SurveySurfacePickerActivity"
     const val EXTRA_LINES = "ge360_survey_lines"
+    const val PICK_PLAN = "ge360.pick_plan"
+    const val PLAN_ID = "ge360.selected_plan"
+    const val PLAN_TITLE = "ge360.selected_title"
+    const val PLAN_SITE = "ge360.plan_site"
     const val SOURCE_MARKER = "RILIEVO_SUPERFICI_V1:"
     const val UNIT_AREA = "m²"
     const val UNIT_LENGTH = "ml"
@@ -206,9 +210,9 @@ object SurveyLineBuilder {
 }
 
 /**
- * Il collegamento fra preventivo e rilievo nasce dalle voci: ogni voce dal rilievo
- * porta il piano da cui arriva. Niente campi extra, niente obbligo: un preventivo
- * senza voci dal rilievo non e' collegato a nulla, e un rilievo senza preventivo resta valido.
+ * Il collegamento esplicito si aggiunge alle voci: ogni voce dal rilievo
+ * porta il piano da cui arriva. Un preventivo
+ * può quindi conservare più piante anche cambiando quella principale.
  */
 object SurveyEstimateLinks {
     fun planIdsOfItem(item: EstimateItem): Set<String> = runCatching {
@@ -223,5 +227,8 @@ object SurveyEstimateLinks {
     }.getOrDefault(emptySet())
 
     fun planIdsOf(estimate: EstimateRecord): Set<String> =
-        estimate.items.flatMap { planIdsOfItem(it) }.toSet()
+        buildSet {
+            if (estimate.surveyId.isNotBlank()) add(estimate.surveyId)
+            estimate.items.forEach { addAll(planIdsOfItem(it)) }
+        }
 }

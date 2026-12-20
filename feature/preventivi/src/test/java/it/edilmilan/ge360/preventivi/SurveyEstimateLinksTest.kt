@@ -44,6 +44,14 @@ class SurveyEstimateLinksTest {
         assertEquals(plans, SurveyEstimateLinks.planIdsOfItem(item))
     }
 
+    @Test fun explicitPlanSurvivesBackupWithoutMeasuredLines() {
+        val record = EstimateRecord(surveyId = "plan-A", surveyTitle = "Cucina")
+        val copy = EstimateJsonCodec.recordFromJson(EstimateJsonCodec.recordToJson(record))
+        assertEquals(setOf("plan-A"), SurveyEstimateLinks.planIdsOf(copy))
+        assertEquals("Cucina", copy.surveyTitle)
+        assertTrue(!EstimateJsonCodec.recordToJson(EstimateRecord()).has("surveyId"))
+    }
+
     @Test
     fun manualItemHasNoPlan() {
         val item = EstimateItem(ge360Id = "m1", name = "Pulizia finale", internalNote = "")

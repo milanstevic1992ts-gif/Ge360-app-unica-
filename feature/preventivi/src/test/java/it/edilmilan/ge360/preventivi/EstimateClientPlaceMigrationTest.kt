@@ -37,17 +37,20 @@ class EstimateClientPlaceMigrationTest {
             assertEquals("", loaded.clientFirstName)
             assertEquals("", loaded.workAddress)
             assertEquals("", loaded.workFloor)
+            assertEquals("", loaded.surveyId)
 
             // save() apre altri archivi con use{}, che Robolectric non sa chiudere:
             // qui si scrive direttamente nelle colonne nuove e si rilegge dallo store.
             store.writableDatabase.execSQL("""UPDATE estimates SET client_first_name='Mario', client_last_name='Rossi',
-                work_address='Via Roma 12', work_floor='3' WHERE ge360_id='old-1'""")
+                work_address='Via Roma 12', work_floor='3', survey_id='p1', survey_title='Casa' WHERE ge360_id='old-1'""")
 
             val again = requireNotNull(store.getByGe360Id("old-1"))
             assertEquals("Mario", again.clientFirstName)
             assertEquals("Rossi", again.clientLastName)
             assertEquals("Via Roma 12", again.workAddress)
             assertEquals("3", again.workFloor)
+            assertEquals("p1", again.surveyId)
+            assertEquals("Casa", again.surveyTitle)
             assertTrue(EstimateDocumentFormatter.customerSummary(again).contains("Luogo dei lavori: Via Roma 12, Piano 3"))
             assertEquals(listOf("old-1"), store.searchHeaders("Roma 12").map { it.ge360Id })
         } finally {
