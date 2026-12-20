@@ -1,0 +1,7 @@
+<resources>
+    <color name="survey_paper">#142520</color>
+    <color name="survey_grid">#253F35</color>
+    <color name="survey_selected">#734A12</color>
+    <color name="survey_wall">#386559</color>
+    <color name="survey_wall_light">#295045</color>
+</resources>

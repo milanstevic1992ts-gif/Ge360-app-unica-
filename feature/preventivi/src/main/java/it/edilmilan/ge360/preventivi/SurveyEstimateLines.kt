@@ -17,6 +17,9 @@ object SurveyEstimateContract {
     const val PICK_PLAN = "ge360.pick_plan"
     const val PLAN_ID = "ge360.selected_plan"
     const val PLAN_TITLE = "ge360.selected_title"
+    const val INITIAL_ROOMS = "ge360.initial_rooms"
+    const val INITIAL_SURFACE = "ge360.initial_surface"
+    const val INITIAL_3D = "ge360.initial_3d"
     const val PLAN_SITE = "ge360.plan_site"
     const val SOURCE_MARKER = "RILIEVO_SUPERFICI_V1:"
     const val UNIT_AREA = "m²"
@@ -28,20 +31,22 @@ object SurveyEstimateContract {
     const val SURFACE_CEILING = "SOFFITTO"
     const val SURFACE_WALLS = "PARETI"
     const val SURFACE_SINGLE_WALL = "PARETE_SINGOLA_LORDA"
+    const val WALL_LENGTH = "LUNGHEZZA_PARETE"
     const val SURFACE_SKIRTING = "BATTISCOPA"
-    val SURFACES = setOf(SURFACE_FLOOR, SURFACE_CEILING, SURFACE_WALLS, SURFACE_SINGLE_WALL, SURFACE_SKIRTING)
+    val SURFACES = setOf(SURFACE_FLOOR, SURFACE_CEILING, SURFACE_WALLS, SURFACE_SINGLE_WALL, SURFACE_SKIRTING, WALL_LENGTH)
 
     fun surfaceLabel(surface: String): String = when (surface) {
         SURFACE_FLOOR -> "Pavimento"
         SURFACE_CEILING -> "Soffitto"
         SURFACE_WALLS -> "Pareti"
         SURFACE_SINGLE_WALL -> "Parete"
+        WALL_LENGTH -> "Lunghezza parete"
         SURFACE_SKIRTING -> "Battiscopa"
         else -> surface
     }
 
     /** Unita' di misura di una superficie: il battiscopa si misura in metri lineari. */
-    fun unitOf(surface: String): String = if (surface == SURFACE_SKIRTING) UNIT_LENGTH else UNIT_AREA
+    fun unitOf(surface: String): String = if (surface == SURFACE_SKIRTING || surface == WALL_LENGTH) UNIT_LENGTH else UNIT_AREA
 
     fun round2(value: Double): Double = Math.round(value * 100.0) / 100.0
 }

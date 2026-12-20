@@ -137,8 +137,7 @@ class MainActivity : BaseGeActivity() {
             R.id.nav_home to createNavTab("Oggi", R.drawable.ic_nav_home),
             R.id.nav_cantieri to createNavTab("Cantieri", R.drawable.ic_nav_jobsites),
             R.id.nav_preventivi to createNavTab("Preventivi", R.drawable.ic_nav_estimates),
-            // Rilievi resta in Altro e nella scheda cantiere: la barra tiene i conti a un tocco.
-            R.id.nav_conti to createNavTab("Conti", R.drawable.ic_nav_conti),
+            R.id.nav_rilievi to createNavTab("Rilievi", R.drawable.ic_nav_floorplans),
             R.id.nav_altro to createNavTab("Altro", R.drawable.ic_nav_more)
         )
 

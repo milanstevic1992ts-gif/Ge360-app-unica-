@@ -1,6 +1,9 @@
 package it.edilmilan.ge360.planimetrie
 
 import android.content.Intent
+import it.edilmilan.ge360.preventivi.SimpleEstimateActivity
+import it.edilmilan.ge360.preventivi.SurveyEstimateContract
+import it.edilmilan.ge360.core.common.ui.brandRounded
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -57,6 +60,11 @@ class FloorPlanEditorActivity : AppCompatActivity() {
     private lateinit var titleView: TextView
     private lateinit var statusView: TextView
     private lateinit var totalView: TextView
+    private val camera = SurveyCamera()
+    private var restoredSelection = false
+    private val selectedRooms = linkedSetOf<String>()
+    private lateinit var overview: SurveyOverview
+    private lateinit var editHint: TextView
     private var showCanvas = false
     private lateinit var canvasButton: MaterialButton
 
@@ -65,7 +73,12 @@ class FloorPlanEditorActivity : AppCompatActivity() {
         store = FloorPlanStore(applicationContext)
         val id = intent.getStringExtra(EXTRA_PLAN_ID).orEmpty()
         plan = store.get(id) ?: run { finish(); return }
-        showCanvas = savedInstanceState?.getBoolean("survey_canvas") ?: true
+        Ge360Brand.sync(this)
+        showCanvas = savedInstanceState?.getBoolean("survey_canvas") ?: false
+        camera.spatial = savedInstanceState?.getBoolean("survey_3d") ?: false
+        camera.angle = savedInstanceState?.getDouble("survey_angle", camera.angle) ?: camera.angle
+        restoredSelection = savedInstanceState?.containsKey("survey_selected") == true
+        selectedRooms.addAll(savedInstanceState?.getStringArrayList("survey_selected").orEmpty())
         setContentView(buildUi())
     }
 
@@ -76,6 +89,9 @@ class FloorPlanEditorActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("survey_canvas", showCanvas)
+        outState.putBoolean("survey_3d", camera.spatial)
+        outState.putDouble("survey_angle", camera.angle)
+        outState.putStringArrayList("survey_selected", ArrayList(selectedRooms))
         super.onSaveInstanceState(outState)
     }
 
@@ -87,52 +103,71 @@ class FloorPlanEditorActivity : AppCompatActivity() {
     private fun buildUi(): ScrollView {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(30))
+            setBackgroundColor(Ge360Brand.Background)
+            setPadding(dp(20), dp(14), dp(20), dp(30))
         }
         root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(MaterialButton(this@FloorPlanEditorActivity).apply {
-                text = "‹"
-                minWidth = dp(48)
-                setOnClickListener { finish() }
-            }, LinearLayout.LayoutParams(dp(54), dp(48)))
-            addView(LinearLayout(this@FloorPlanEditorActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                titleView = TextView(this@FloorPlanEditorActivity).apply {
-                    textSize = 22f
-                    setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(Ge360Brand.Text)
+            fun control(symbol: String, description: String, action: () -> Unit) =
+                geSignatureText(symbol, GeType.TITLE, true).apply {
+                    background = brandRounded(fill = Ge360Brand.Surface, radiusDp = 14, strokeDp = 0)
+                    gravity = Gravity.CENTER
+                    contentDescription = description
+                    isFocusable = true
+                    setOnClickListener { action() }
                 }
-                statusView = TextView(this@FloorPlanEditorActivity).apply {
-                    textSize = 12f
-                    setPadding(0, dp(3), 0, 0)
-                }
-                addView(titleView)
-                addView(statusView)
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
-            addView(MaterialButton(this@FloorPlanEditorActivity).apply {
-                text = "⋮"
-                minWidth = dp(48)
-                setOnClickListener { planMenu() }
-            }, LinearLayout.LayoutParams(dp(54), dp(48)))
+            addView(control("←", "Indietro") { finish() }, LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(geSignatureText("GE360", GeType.H3, true), LinearLayout.LayoutParams(0,-2,1f).apply {
+                marginStart = dp(12)
+            })
+            addView(geSignatureText("RILIEVO", GeType.CAPTION, true).apply {
+                setTextColor(Ge360Brand.Accent)
+                setPadding(0,0,dp(10),0)
+            })
+            addView(control("⋮", "Opzioni rilievo") { planMenu() }, LinearLayout.LayoutParams(dp(48),dp(48)))
         })
-
-        root.addView(gePrimaryButton("+ Aggiungi ambiente") { quickRoomDialog() },
-            LinearLayout.LayoutParams(-1, dp(GeTouch.COMFORTABLE)).apply { topMargin = dp(GeSpace.MD) })
-        canvasButton = geSecondaryButton(if (showCanvas) "Nascondi planimetria" else "Mostra planimetria") {
-            showCanvas = !showCanvas
-            canvas.visibility = if (showCanvas) View.VISIBLE else View.GONE
-            canvasButton.text = if (showCanvas) "Nascondi planimetria" else "Mostra planimetria"
+        titleView = geSignatureText(plan.title, GeType.DISPLAY, true).apply { setPadding(0,dp(10),0,0) }
+        statusView = geSignatureText("", GeType.BODY)
+        root.addView(titleView)
+        root.addView(statusView)
+        overview = SurveyOverview(this, camera, selectedRooms, restoredSelection) { ids ->
+            val surfaces = listOf(SurveyEstimateContract.SURFACE_FLOOR,
+                SurveyEstimateContract.SURFACE_CEILING, SurveyEstimateContract.SURFACE_WALLS,
+                SurveyEstimateContract.SURFACE_SKIRTING)
+            val choices = surfaces.map { SurveyEstimateContract.surfaceLabel(it) } + "Collega a un preventivo esistente"
+            AlertDialog.Builder(this).setTitle("Nuovo preventivo · scegli la superficie")
+                .setItems(choices.toTypedArray()) { _, index ->
+                    if (index == surfaces.size) {
+                        startActivity(Intent(this, FloorPlansActivity::class.java)
+                            .putExtra(FloorPlansActivity.EXTRA_CONTEXT_PLAN, plan.ge360Id)
+                            .putExtra(FloorPlansActivity.EXTRA_CONTEXT_ACTION, FloorPlansActivity.ACTION_BIND)
+                            .putStringArrayListExtra(FloorPlansActivity.EXTRA_SELECTED_ROOMS, ArrayList(ids)))
+                    } else {
+                        startActivity(SimpleEstimateActivity.newIntent(this, jobsiteId = plan.jobsiteId)
+                            .putExtra(SurveyEstimateContract.PLAN_ID, plan.ge360Id)
+                            .putExtra(SurveyEstimateContract.PLAN_TITLE, plan.title)
+                            .putExtra(SurveyEstimateContract.INITIAL_3D, camera.spatial)
+                            .putExtra(SurveyEstimateContract.INITIAL_SURFACE, surfaces[index])
+                            .putStringArrayListExtra(SurveyEstimateContract.INITIAL_ROOMS, ArrayList(ids)))
+                    }
+                }.setNegativeButton("Annulla", null).show()
         }
-        root.addView(canvasButton)
+        root.addView(overview)
+        root.addView(gePrimaryButton("+ Aggiungi ambiente") { quickRoomDialog() },
+            LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(GeSpace.MD) })
+        canvasButton = geSecondaryButton("Modifica disposizione") {
+            showCanvas = !showCanvas
+            refresh()
+        }
+        root.addView(canvasButton, LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(8) })
         canvas = FloorPlanCanvasView(this).apply {
             visibility = if (showCanvas) View.VISIBLE else View.GONE
             onRoomMoved = { room -> store.saveRoom(room) }
             onRoomLongPress = { room -> roomActions(room) }
         }
         root.addView(canvas, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(380)).apply { topMargin = dp(8) })
-        root.addView(geSignatureText("Trascina una stanza per spostarla: si aggancia ai muri vicini. Tieni premuto per ruotarla o modificarla. Due dita per ingrandire, doppio tocco per vedere tutto.", GeType.BODY_SM))
+        editHint = geSignatureText("Trascina le stanze per spostarle. Tieni premuto per modificarle. Due dita per ingrandire.", GeType.BODY_SM)
+        root.addView(editHint)
         totalView = geSignatureText("Superfici rilevate", GeType.H2, true).apply {
             setPadding(0, dp(GeSpace.MD), 0, dp(GeSpace.SM))
         }
@@ -143,7 +178,6 @@ class FloorPlanEditorActivity : AppCompatActivity() {
         roomRoot = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(roomRoot)
         root.addView(geSecondaryButton("Cantiere / preventivo") { linkMenu() })
-        root.addView(gePrimaryButton("Seleziona superfici per preventivo") { openSurveyAction(FloorPlansActivity.ACTION_BIND) })
         root.addView(geSecondaryButton("Rivedi quantità selezionate") { openSurveyAction(FloorPlansActivity.ACTION_REVIEW) })
         return ScrollView(this).apply { addView(root) }
     }
@@ -166,9 +200,17 @@ class FloorPlanEditorActivity : AppCompatActivity() {
             if (plan.jobsiteId.isNotBlank()) add("cantiere")
             if (plan.estimateId.isNotBlank() || linkedEstimateIds().isNotEmpty()) add("preventivo")
         }
-        statusView.text = if (links.isEmpty()) "Rilievo indipendente · non collegato" else "Collegato a ${links.joinToString(" + ")}"
-        statusView.setTextColor(if (links.isEmpty()) Ge360Brand.Accent else Ge360Brand.Success)
         val profiles = rooms.associate { it.ge360Id to store.walls(it.ge360Id) }
+        if (rooms.isEmpty()) showCanvas = false
+        statusView.text = listOf(plan.clientName, plan.kind, "${rooms.size} ambienti",
+            links.joinToString(" + ")).filter { it.isNotBlank() }.joinToString(" · ")
+        statusView.setTextColor(Ge360Brand.TextSecondary)
+        overview.visibility = if (showCanvas) View.GONE else View.VISIBLE
+        canvasButton.visibility = if (rooms.isEmpty()) View.GONE else View.VISIBLE
+        canvasButton.text = if (showCanvas) "Torna alla vista 2D / 3D" else "Modifica disposizione"
+        canvas.visibility = if (showCanvas) View.VISIBLE else View.GONE
+        editHint.visibility = canvas.visibility
+        overview.display(rooms, profiles)
         totalView.text = SmartSurveyMetrics.summary(rooms, profiles)
         canvas.rooms = rooms
         canvas.wallProfiles = profiles

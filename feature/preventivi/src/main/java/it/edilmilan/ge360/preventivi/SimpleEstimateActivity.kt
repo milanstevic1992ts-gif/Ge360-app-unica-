@@ -124,6 +124,10 @@ class SimpleEstimateActivity : BaseGeActivity() {
             override fun handleOnBackPressed() = goBack()
         })
         render()
+        if (!restored && record.id == 0L && record.surveyId.isNotBlank() &&
+            intent.hasExtra(SurveyEstimateContract.INITIAL_ROOMS)) {
+            openSurvey(fromEditor = true)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -202,6 +206,13 @@ class SimpleEstimateActivity : BaseGeActivity() {
                     applyJobsite(job)
                     if (record.clientName.isNotBlank()) step = STEP_WORKS
                 }
+            }
+            val planId = intent.getStringExtra(SurveyEstimateContract.PLAN_ID).orEmpty()
+            if (planId.isNotBlank() && intent.hasExtra(SurveyEstimateContract.INITIAL_ROOMS)) {
+                record.surveyId = planId
+                record.surveyTitle = intent.getStringExtra(SurveyEstimateContract.PLAN_TITLE).orEmpty()
+                record.title = record.title.ifBlank { record.surveyTitle }
+                step = STEP_WORKS
             }
         }
         startStep = step
@@ -493,12 +504,20 @@ class SimpleEstimateActivity : BaseGeActivity() {
         renderWorksFooter()
     }
 
-    private fun openSurvey(pickOnly: Boolean = false) {
+    private fun openSurvey(pickOnly: Boolean = false, fromEditor: Boolean = false) {
         hideKeyboard()
         val intent = Intent().setClassName(this, SurveyEstimateContract.PICKER_CLASS)
             .putExtra(SurveyEstimateContract.PICK_PLAN, pickOnly)
             .putExtra(SurveyEstimateContract.PLAN_ID, record.surveyId)
             .putExtra(SurveyEstimateContract.PLAN_SITE, record.jobsiteId)
+        if (fromEditor) {
+            intent.putStringArrayListExtra(SurveyEstimateContract.INITIAL_ROOMS,
+                this.intent.getStringArrayListExtra(SurveyEstimateContract.INITIAL_ROOMS))
+            intent.putExtra(SurveyEstimateContract.INITIAL_SURFACE,
+                this.intent.getStringExtra(SurveyEstimateContract.INITIAL_SURFACE))
+            intent.putExtra(SurveyEstimateContract.INITIAL_3D,
+                this.intent.getBooleanExtra(SurveyEstimateContract.INITIAL_3D, false))
+        }
         runCatching { surveyLauncher.launch(intent) }
             .onFailure { toast("Il rilievo non è disponibile in questa versione dell'app") }
     }

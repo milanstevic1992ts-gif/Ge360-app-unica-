@@ -1,16 +1,11 @@
 package it.edilmilan.ge360.planimetrie
 
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
-import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.Typeface
-import android.graphics.RectF
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -43,9 +38,6 @@ import it.edilmilan.ge360.preventivi.SurveyEstimateContract
 import it.edilmilan.ge360.preventivi.SurveyEstimateLine
 import it.edilmilan.ge360.preventivi.SurveyLineBuilder
 import it.edilmilan.ge360.preventivi.SurveySurfaceRef
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
 
 /**
  * Dal rilievo al preventivo: scegli le superfici sulla pianta (o nell'elenco),
@@ -62,6 +54,9 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
     private lateinit var scroll: ScrollView
 
     private var screen = SCREEN_PLANS
+    private val camera = SurveyCamera()
+    private var initialRooms = emptyList<String>()
+    private var focusId: String? = null
     private var hasManyPlans = false
     private var plan: FloorPlanRecord? = null
     private var planMode = SurveyEstimateContract.SURFACE_FLOOR
@@ -104,7 +99,13 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         }
         if (!pickOnly && (preferred != null || plans.size == 1)) {
             plan = preferred ?: plans.first()
-            if (preferred != null) hasManyPlans = false
+            if (preferred != null) {
+                hasManyPlans = false
+                initialRooms = intent.getStringArrayListExtra(SurveyEstimateContract.INITIAL_ROOMS).orEmpty()
+                camera.spatial = intent.getBooleanExtra(SurveyEstimateContract.INITIAL_3D, false)
+                val requestedMode = intent.getStringExtra(SurveyEstimateContract.INITIAL_SURFACE)
+                planMode = PLAN_MODES.firstOrNull { it.first == requestedMode }?.first ?: planMode
+            }
             screen = SCREEN_SURFACES
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -166,6 +167,8 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         when (screen) {
             SCREEN_WORK -> { screen = SCREEN_SURFACES; render() }
             SCREEN_SURFACES -> if (hasManyPlans) {
+                focusId = null
+                camera.fit()
                 plan = null
                 selected.clear()
                 screen = SCREEN_PLANS
@@ -252,17 +255,64 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         rowsByKey.clear()
         val rooms = store.rooms(current.ge360Id)
         wallsByRoom = rooms.associate { it.ge360Id to store.walls(it.ge360Id) }
-        if (rooms.isEmpty()) {
-            body.addView(label("Questo rilievo non ha stanze.", GeType.BODY, color = Ge360Brand.TextSecondary),
-                lp(top = GeSpace.MD))
-        } else {
-            body.addView(modeChips(), lp(top = GeSpace.SM))
-            body.addView(planView(rooms), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(PLAN_HEIGHT_DP))
-                .apply { topMargin = dp(GeSpace.SM) })
-            body.addView(label("Tocca una superficie sulla pianta, oppure scegli dall'elenco qui sotto.",
-                GeType.BODY_SM, color = Ge360Brand.TextSecondary), lp(top = GeSpace.XS))
+        val focus = rooms.firstOrNull { it.ge360Id == focusId }
+        val visibleRooms = focus?.let { listOf(it) } ?: rooms
+        for (r in rooms) roomRows(current, r, wallsByRoom[r.ge360Id].orEmpty()).forEach { rowsByKey[it.key] = it }
+        if (initialRooms.isNotEmpty()) {
+            val keys = initialRooms.map { keyOf(it, planMode, "") }
+            if (keys.all { rowsByKey[it]?.ref != null }) keys.forEach(::addSelection)
+            else toast("Misure incomplete. Controlla gli ambienti prima di scegliere il lavoro.")
+            initialRooms = emptyList()
         }
-        rooms.forEach { room -> renderRoom(current, room) }
+        if (rooms.isEmpty()) {
+            body.addView(label("Questo rilievo non ha stanze.", GeType.BODY_SM))
+        } else {
+            fun controls(vararg actions: Pair<String, () -> Unit>) {
+                body.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    actions.forEach { (text, action) ->
+                        addView(geSecondaryButton(text, action).apply { textSize = GeType.BODY_SM },
+                            LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd = dp(3) })
+                    }
+                }, lp(top = GeSpace.XS))
+            }
+            if (rooms.size > 1) body.addView(geSecondaryButton(
+                focus?.let { "Solo " + roomTitle(it) + " · Cambia" } ?: "Appartamento · ${rooms.size} ambienti"
+            ) {
+                AlertDialog.Builder(this).setTitle("Inquadra un ambiente")
+                    .setItems((listOf("Tutto l’appartamento") + rooms.map(::roomTitle)).toTypedArray()) { _, index ->
+                        focusId = rooms.getOrNull(index-1)?.ge360Id
+                        camera.fit()
+                        render()
+                    }.show()
+            }, lp(top = GeSpace.SM))
+            body.addView(modeChips(), lp(top = GeSpace.SM))
+            body.addView(surveyTabs(camera) { render(false) }, lp(top = GeSpace.SM))
+            controls("Ruota" to {
+                camera.spatial = true; camera.angle += Math.PI/2; camera.fit(); render(false)
+            }, (if (camera.zoom == 1f) "Zoom +" else "Adatta") to {
+                if (camera.zoom == 1f) camera.zoom = 2f else camera.fit()
+                render(false)
+            })
+            body.addView(SurveyRoomView(this,visibleRooms,wallsByRoom,camera,planMode,
+                { room,wall -> keyOf(room.ge360Id, pickSurface(wall),wall?.ge360Id.orEmpty()) in selected },
+                ::pickOnPlan),
+                LinearLayout.LayoutParams(-1, dp(PLAN_HEIGHT_DP)).apply { topMargin=dp(8) })
+            val hint = when {
+                camera.zoom > 1 -> "Trascina per spostarti. Adatta per tornare alla vista completa."
+                camera.spatial -> "Trascina per ruotare. Vista schematica con pareti ribassate nell’insieme."
+                else -> "Tocca più stanze per sommare le misure."
+            }
+            body.addView(label(hint,GeType.BODY_SM),lp(top=GeSpace.XS))
+            if (planMode == SurveyEstimateContract.SURFACE_WALLS || planMode == SurveyEstimateContract.SURFACE_SKIRTING)
+                body.addView(label("Bordo quotato per un muro, centro per tutto il perimetro.",GeType.BODY_SM))
+            controls((if (focus != null || rooms.size == 1) "Seleziona" else "Seleziona tutti") to {
+                val keys = visibleRooms.map { keyOf(it.ge360Id,planMode,"") }
+                if (keys.any { rowsByKey[it]?.ref == null }) toast("Misure mancanti o non valide. Verifica gli ambienti.")
+                else { keys.forEach { addSelection(it) }; render(false) }
+            }, "Azzera scelte" to { selected.clear(); render(false) })
+        }
+        visibleRooms.forEach { room -> renderRoom(current, room) }
         renderSurfacesFooter()
     }
 
@@ -289,32 +339,17 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         }
     }
 
-    private fun planView(rooms: List<FloorPlanRoom>): PlanSurfaceView =
-        PlanSurfaceView(this).apply {
-            setBackgroundColor(Ge360Brand.Surface)
-            this.rooms = rooms
-            this.walls = wallsByRoom
-            this.mode = planMode
-            this.isRoomHighlighted = { room ->
-                keyOf(room.ge360Id, planSurface(), "") in selected
-            }
-            this.isEdgeHighlighted = { wall ->
-                keyOf(wall.roomId, SurveyEstimateContract.SURFACE_SINGLE_WALL, wall.ge360Id) in selected
-            }
-            this.onPick = { room, wall -> pickOnPlan(room, wall) }
-        }
-
-    /** La superficie che la modalità della pianta sceglie, quando si tocca una stanza. */
-    private fun planSurface(): String = planMode
+    private fun pickSurface(wall: FloorPlanWall?): String = when {
+        wall == null -> planMode
+        planMode == SurveyEstimateContract.SURFACE_SKIRTING -> SurveyEstimateContract.WALL_LENGTH
+        else -> SurveyEstimateContract.SURFACE_SINGLE_WALL
+    }
 
     private fun pickOnPlan(room: FloorPlanRoom, wall: FloorPlanWall?) {
         val current = plan ?: return
-        val surface = when {
-            planMode == SurveyEstimateContract.SURFACE_WALLS && wall != null -> SurveyEstimateContract.SURFACE_SINGLE_WALL
-            else -> planMode
-        }
-        val wallId = if (surface == SurveyEstimateContract.SURFACE_SINGLE_WALL) wall?.ge360Id.orEmpty() else ""
-        val row = surfaceRow(current, room, wallsByRoom[room.ge360Id].orEmpty(), surface, wallId, "")
+        val surface = pickSurface(wall)
+        val wallId = wall?.ge360Id.orEmpty()
+        val row = rowsByKey[keyOf(room.ge360Id,surface,wallId)] ?: surfaceRow(current, room, wallsByRoom[room.ge360Id].orEmpty(), surface, wallId, "")
         rowsByKey[row.key] = row
         val ref = row.ref
         if (ref == null) {
@@ -351,6 +386,8 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         walls.forEachIndexed { index, wall ->
             rows += surfaceRow(current, room, walls, SurveyEstimateContract.SURFACE_SINGLE_WALL, wall.ge360Id,
                 "Parete ${index + 1}", "Parete ${index + 1}")
+            rows += surfaceRow(current, room, walls, SurveyEstimateContract.WALL_LENGTH, wall.ge360Id,
+                "Parete ${index + 1} · lunghezza", "Parete ${index + 1}")
         }
         if (walls.isEmpty() && room.mode == FloorPlanRoomModes.RECTANGULAR && room.length > 0.0 && room.width > 0.0) {
             rows += RoomRow(
@@ -368,7 +405,11 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
                            surface: String, wallId: String, title: String, wallLabel: String = ""): RoomRow {
         val key = keyOf(room.ge360Id, surface, wallId)
         return runCatching {
-            val (quantity, fingerprint) = if (surface == SurveyEstimateContract.SURFACE_SKIRTING) {
+            val (quantity, fingerprint) = if (surface == SurveyEstimateContract.WALL_LENGTH) {
+                val wall = walls.single { it.ge360Id == wallId }
+                require(wall.length.isFinite() && wall.length > 0) { "Lunghezza mancante" }
+                wall.length to PlanGeometryQuantitiesV2.fingerprint(room,walls)
+            } else if (surface == SurveyEstimateContract.SURFACE_SKIRTING) {
                 require(room.perimeter() > 0.0) { "Perimetro non disponibile" }
                 room.perimeter() to PlanGeometryQuantitiesV2.fingerprint(room, walls)
             } else {
@@ -418,8 +459,25 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         )
     }
 
+    private fun addSelection(key: String) {
+        val ref = rowsByKey[key]?.ref ?: return
+        // Never bill the complete perimeter and one of its edges twice.
+        val opposite = when (ref.surface) {
+            SurveyEstimateContract.SURFACE_WALLS -> SurveyEstimateContract.SURFACE_SINGLE_WALL
+            SurveyEstimateContract.SURFACE_SINGLE_WALL -> SurveyEstimateContract.SURFACE_WALLS
+            SurveyEstimateContract.SURFACE_SKIRTING -> SurveyEstimateContract.WALL_LENGTH
+            SurveyEstimateContract.WALL_LENGTH -> SurveyEstimateContract.SURFACE_SKIRTING
+            else -> null
+        }
+        if (opposite != null) selected.removeAll { k ->
+            val other = rowsByKey[k]?.ref
+            other?.roomId == ref.roomId && other.surface == opposite
+        }
+        selected.add(key)
+    }
+
     private fun toggle(key: String) {
-        if (!selected.add(key)) selected.remove(key)
+        if (!selected.remove(key)) addSelection(key)
         render(scrollTop = false)
     }
 
@@ -656,130 +714,6 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
     }
 
     // ---------------------------------------------------------------------
-    // Pianta 2D
-    // ---------------------------------------------------------------------
-
-    /**
-     * Disegna le stanze del rilievo. Un tocco su una stanza sceglie la superficie
-     * della modalità attiva; in «Muri», un tocco vicino a un bordo sceglie quella parete.
-     * Le pareti si associano al bordo dalla loro direzione: vale per stanze rettangolari.
-     */
-    private inner class PlanSurfaceView(context: Context) : View(context) {
-        var rooms: List<FloorPlanRoom> = emptyList()
-        var walls: Map<String, List<FloorPlanWall>> = emptyMap()
-        var mode: String = SurveyEstimateContract.SURFACE_FLOOR
-        var isRoomHighlighted: (FloorPlanRoom) -> Boolean = { false }
-        var isEdgeHighlighted: (FloorPlanWall) -> Boolean = { false }
-        var onPick: ((FloorPlanRoom, FloorPlanWall?) -> Unit)? = null
-
-        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Ge360Brand.Text; style = Paint.Style.STROKE; strokeWidth = dp(2).toFloat()
-        }
-        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Ge360Brand.TextSecondary; style = Paint.Style.STROKE; strokeWidth = dp(3).toFloat()
-        }
-        private val edgeOn = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Ge360Brand.Accent; style = Paint.Style.STROKE; strokeWidth = dp(6).toFloat()
-        }
-        private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Ge360Brand.Text; textSize = dp(13).toFloat(); textAlign = Paint.Align.CENTER
-            typeface = Typeface.DEFAULT_BOLD
-        }
-
-        private var minX = 0.0
-        private var minY = 0.0
-        private var scale = 1f
-        private var offX = 0f
-        private var offY = 0f
-        private val pad = dp(12).toFloat()
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            if (rooms.isEmpty()) return
-            minX = rooms.minOf { it.drawX }
-            minY = rooms.minOf { it.drawY }
-            val maxX = rooms.maxOf { it.drawX + it.footprintWidth() }
-            val maxY = rooms.maxOf { it.drawY + it.footprintHeight() }
-            val worldW = max(maxX - minX, 1.0)
-            val worldH = max(maxY - minY, 1.0)
-            scale = min((width - 2 * pad) / worldW.toFloat(), (height - 2 * pad) / worldH.toFloat())
-            offX = pad + (width - 2 * pad - worldW.toFloat() * scale) / 2f
-            offY = pad + (height - 2 * pad - worldH.toFloat() * scale) / 2f
-
-            rooms.forEach { room ->
-                val r = roomRect(room)
-                fill.color = if (isRoomHighlighted(room)) Ge360Brand.Accent else Ge360Brand.SurfaceWarm
-                fill.alpha = if (isRoomHighlighted(room)) 110 else 255
-                canvas.drawRect(r, fill)
-                canvas.drawRect(r, outline)
-                canvas.drawText(room.name.ifBlank { "Stanza" }, r.centerX(), r.centerY(), label)
-                if (mode == SurveyEstimateContract.SURFACE_WALLS) {
-                    walls[room.ge360Id].orEmpty().forEach { wall ->
-                        val seg = edgeSegment(room, wall.direction) ?: return@forEach
-                        canvas.drawLine(seg[0], seg[1], seg[2], seg[3],
-                            if (isEdgeHighlighted(wall)) edgeOn else edge)
-                    }
-                }
-            }
-        }
-
-        private fun roomRect(room: FloorPlanRoom): RectF {
-            val left = offX + (room.drawX - minX).toFloat() * scale
-            val top = offY + (room.drawY - minY).toFloat() * scale
-            return RectF(left, top, left + room.footprintWidth().toFloat() * scale,
-                top + room.footprintHeight().toFloat() * scale)
-        }
-
-        /** Il bordo della stanza corrispondente alla direzione del muro, in pixel. */
-        private fun edgeSegment(room: FloorPlanRoom, direction: Int): FloatArray? {
-            val r = roomRect(room)
-            return when (direction) {
-                WallDirections.EAST -> floatArrayOf(r.right, r.top, r.right, r.bottom)
-                WallDirections.SOUTH -> floatArrayOf(r.left, r.bottom, r.right, r.bottom)
-                WallDirections.WEST -> floatArrayOf(r.left, r.top, r.left, r.bottom)
-                WallDirections.NORTH -> floatArrayOf(r.left, r.top, r.right, r.top)
-                else -> null
-            }
-        }
-
-        override fun onTouchEvent(event: MotionEvent): Boolean {
-            if (event.action != MotionEvent.ACTION_UP) return event.action == MotionEvent.ACTION_DOWN
-            performClick()
-            val x = event.x
-            val y = event.y
-            val room = rooms.firstOrNull { roomRect(it).contains(x, y) } ?: return true
-            val wall = if (mode == SurveyEstimateContract.SURFACE_WALLS) nearestWall(room, x, y) else null
-            onPick?.invoke(room, wall)
-            return true
-        }
-
-        override fun performClick(): Boolean = super.performClick()
-
-        private fun nearestWall(room: FloorPlanRoom, x: Float, y: Float): FloorPlanWall? {
-            val threshold = dp(22).toFloat()
-            return walls[room.ge360Id].orEmpty()
-                .mapNotNull { wall ->
-                    val seg = edgeSegment(room, wall.direction) ?: return@mapNotNull null
-                    distanceToSegment(x, y, seg) to wall
-                }
-                .filter { it.first <= threshold }
-                .minByOrNull { it.first }
-                ?.second
-        }
-
-        private fun distanceToSegment(px: Float, py: Float, s: FloatArray): Float {
-            val dx = s[2] - s[0]
-            val dy = s[3] - s[1]
-            val len2 = dx * dx + dy * dy
-            val t = if (len2 == 0f) 0f else (((px - s[0]) * dx + (py - s[1]) * dy) / len2).coerceIn(0f, 1f)
-            val cx = s[0] + t * dx
-            val cy = s[1] + t * dy
-            return abs(px - cx) + abs(py - cy)
-        }
-    }
-
-    // ---------------------------------------------------------------------
     // Helper
     // ---------------------------------------------------------------------
 
@@ -898,7 +832,7 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
             SurveyEstimateContract.SURFACE_FLOOR to "Pavimenti",
             SurveyEstimateContract.SURFACE_CEILING to "Soffitti",
             SurveyEstimateContract.SURFACE_WALLS to "Muri",
-            SurveyEstimateContract.SURFACE_SKIRTING to "Battiscopa"
+            SurveyEstimateContract.SURFACE_SKIRTING to "Bordi · ml"
         )
     }
 }

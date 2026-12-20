@@ -351,6 +351,8 @@ class MainSectionFragment : Fragment() {
 
     private fun renderMore() {
         title("Altro", "Strumenti e gestione aziendale")
+        secondaryButton("Conti e previsioni") { (activity as? MainActivity)?.openConti() }
+        secondaryButton("Rilievi 2D e 3D") { open(FloorPlansActivity::class.java) }
         secondaryButton("Cerca in GE360") { (activity as? MainActivity)?.showUniversalSearch() }
         primaryButton("Personale e paghe") { open(it.edilmilan.ge360.giornata.CompensationActivity::class.java) }
         sectionTitle("Lavoro e organizzazione")

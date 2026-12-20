@@ -405,16 +405,32 @@ class TodayFragment : Fragment() {
         ).forEach { (filter, label) ->
             val count = index.count(filter)
             val total = if (board.warnings.isEmpty()) "$count" else "$count verificate · dati parziali"
-            operationsBody.addView(context.geSecondaryButton("$label · $total") {
-                boardSite = null
-                boardPerson = null
-                selectBoard(filter)
-            }.apply {
-                contentDescription = "$label, $total" + if (boardFilter == filter && boardSite == null && boardPerson == null) ", selezionato" else ""
-            })
+            val active = boardFilter == filter && boardSite == null && boardPerson == null
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = context.dp(GeTouch.COMFORTABLE)
+                setPadding(context.dp(14),context.dp(8),context.dp(14),context.dp(8))
+                isFocusable = true
+                isSelected = active
+                background = context.brandRounded(if (active) Ge360Brand.Forest else Ge360Brand.ForestSoft,
+                    strokeDp = 0, radiusDp = GeRadius.CONTROL)
+                val ink = if (active) Ge360Brand.OnSecondary else Ge360Brand.Forest
+                addView(context.geSignatureText(label,GeType.BODY,true).apply { setTextColor(ink) },
+                    LinearLayout.LayoutParams(0,-2,1f))
+                addView(context.geSignatureText(count.toString(),GeType.H2,true).apply { setTextColor(ink) })
+                contentDescription = "$label, $total" + if (active) ", selezionato" else ""
+                setOnClickListener {
+                    boardSite = null
+                    boardPerson = null
+                    selectBoard(filter)
+                }
+            }
+            operationsBody.addView(row, LinearLayout.LayoutParams(-1,-2).apply { topMargin = context.dp(8) })
         }
-        operationsBody.addView(context.geSignatureText("Una lavorazione può comparire in più categorie.", GeType.BODY_SM))
-        operationsBody.addView(context.geSecondaryButton("Presenze di oggi") {
+        operationsBody.addView(context.geSignatureText("Una lavorazione può comparire in più categorie.", GeType.BODY_SM)
+            .apply { setPadding(0, context.dp(8), 0, 0) })
+        val attendance = context.geSecondaryButton("Presenze di oggi") {
             val sites = read.jobs.filter { it.ge360Id.isNotBlank() && it.status != JobsiteStore.STATUS_ARCHIVED && it.status != JobsiteStore.STATUS_COMPLETED }
             fun openSite(job: JobsiteRecord) {
                 startActivity(SmartNavigation.jobsiteIntent(context, SmartNavigation.Route.JOBSITE_LABOR, job.ge360Id))
@@ -426,8 +442,9 @@ class TodayFragment : Fragment() {
                 sites.size == 1 -> openSite(sites.single())
                 else -> context.geSearchChoice("Dove ha lavorato?", sites.map { it.displayTitle() + " · " + it.code }) { openSite(sites[it]) }
             }
-        })
-        operationsBody.addView(context.gePrimaryButton("+ Registra") { openRegister(read,boardSite) }.apply { isEnabled=!operationsBusy })
+        }
+        operationsBody.addView(context.geActionBar(attendance,
+            context.gePrimaryButton("+ Registra") { openRegister(read,boardSite) }.apply { isEnabled = !operationsBusy }))
         operationsBody.addView(context.geSignatureText("Piano di oggi: ${board.plannedTodayDone}/${board.plannedTodayTotal} completate"+if(board.warnings.isNotEmpty()) " · conteggio parziale" else "",GeType.BODY_SM))
         if(board.plannedTodayTotal>0) operationsBody.addView(android.widget.ProgressBar(context,null,android.R.attr.progressBarStyleHorizontal).apply {
             max=board.plannedTodayTotal;progress=board.plannedTodayDone;contentDescription="Completate ${board.plannedTodayDone} di ${board.plannedTodayTotal}"
