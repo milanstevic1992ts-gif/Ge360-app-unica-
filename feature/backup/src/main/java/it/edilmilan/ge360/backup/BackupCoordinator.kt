@@ -37,6 +37,7 @@ import it.edilmilan.ge360.preventivi.EstimateLifecycleStore
 import it.edilmilan.ge360.preventivi.EstimateRoomStore
 import it.edilmilan.ge360.preventivi.PreventiviCustomizationStore
 import it.edilmilan.ge360.scanner.DocumentStore
+import it.edilmilan.ge360.scanner.InvoiceAllocationStore
 import it.edilmilan.ge360.scanner.FirStore
 import it.edilmilan.ge360.scanner.ScannerDocument
 import it.edilmilan.ge360.scanner.ToolWarrantyArchive
@@ -110,6 +111,7 @@ class BackupCoordinator(private val context: Context) {
                 "modules/messaggi.json" to messages.exportJson(),
                 "modules/spese.json" to finances.exportJson(),
                 "modules/scanner.json" to documents.exportJson(),
+                InvoiceAllocationStore.BACKUP_PATH to InvoiceAllocationStore(context).use { it.exportJson() },
                 "modules/fir.json" to fir.exportJson(),
                 "modules/preventivi.json" to estimates.exportJson(),
                 "modules/preventivi-rooms.json" to estimateRooms.exportJson(),
@@ -475,6 +477,12 @@ class BackupCoordinator(private val context: Context) {
 
             val scannerRestored = restoreScanner(file, manifest, documents, replaceAll)
             counts["Scanner"] = scannerRestored.first
+            val allocations = readOptionalModule(file, InvoiceAllocationStore.BACKUP_PATH)
+            if (allocations != null) {
+                counts["Ripartizioni fatture"] = InvoiceAllocationStore(context).use {
+                    it.restoreJson(allocations, replaceAll)
+                }
+            } else warnings += "Backup senza ripartizioni fatture. Le ripartizioni locali sono state conservate."
             if (scannerRestored.second < scannerRestored.first) warnings += "Alcuni record Scanner non avevano il PDF nel pacchetto."
             optionalModule("modules/material-evidence-v13.json")?.let {
                 counts["Fatture DDT materiali"] = materialEvidence.importJson(it, replaceAll)

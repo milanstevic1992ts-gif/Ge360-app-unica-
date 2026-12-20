@@ -10,6 +10,8 @@ import it.edilmilan.ge360.core.common.ui.geScreen
 import it.edilmilan.ge360.core.common.ui.gePrimaryButton
 import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.core.common.ui.geActionBar
+import it.edilmilan.ge360.core.common.ui.geFilterRow
+import it.edilmilan.ge360.core.common.ui.geDateButton
 import it.edilmilan.ge360.core.common.ui.geSearchChoice
 import it.edilmilan.ge360.core.common.ui.geSignatureText
 import it.edilmilan.ge360.core.common.ui.GeType
@@ -51,8 +53,8 @@ import it.edilmilan.ge360.core.common.JobsiteContextPolicy
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
 import it.edilmilan.ge360.core.common.ui.applyGe360Input
 import it.edilmilan.ge360.core.common.economy.EconomicEngine
+import it.edilmilan.ge360.core.common.economy.MoneyInput
 import it.edilmilan.ge360.spese.InvoicePaymentLink
-import it.edilmilan.ge360.spese.FinanceRecord
 import it.edilmilan.ge360.spese.FinanceScope
 import it.edilmilan.ge360.spese.FinanceStore
 import it.edilmilan.ge360.spese.FinanceType
@@ -401,7 +403,8 @@ class ScannerActivity : AppCompatActivity() {
             category = parsed.category.orEmpty(),
             taxableAmount = parsed.taxableAmount,
             vatAmount = parsed.vatAmount,
-            totalAmount = parsed.totalAmount,
+            // On a FIR or a DDT a number is often a weight or a quantity: the amount is confirmed by hand.
+            totalAmount = parsed.totalAmount.takeUnless { classification.type in setOf("FIR", "DDT") || requestedType in setOf("FIR", "DDT") },
             confidence = parsed.confidence,
             ocrText = ocrText,
             pdfPath = draft.pdfPath,
@@ -420,7 +423,9 @@ class ScannerActivity : AppCompatActivity() {
         }
         val mismatch = if (requestedType.isNotBlank() && classification.type != requestedType)
             "\nTipo selezionato: $requestedType. Nessun campo precompilato da un tipo discordante." else ""
-        showReview(record, draft, report.summary() + "\n" + classification.summary() + mismatch,
+        val printed = parsed.totalAmount?.takeIf { record.totalAmount == null }?.let {
+            "\nTotale letto sul PDF: " + euro(it) + ". Se è giusto scrivilo nell'importo." }.orEmpty()
+        showReview(record, draft, report.summary() + "\n" + classification.summary() + mismatch + printed,
             classification, reviewRequired)
     }
 
@@ -475,16 +480,20 @@ class ScannerActivity : AppCompatActivity() {
         }
         content.addView(verifiedType)
 
-        content.addView(label("Fornitore / soggetto")); val supplier = field(record.supplier)
+        val archive = store.list()
+        // The VAT number printed on the PDF finds the supplier already known, with the name used until now.
+        val known = if (draft == null) null else SupplierIntelligence.suggestions(SupplierIntelligence.profiles(archive),
+            record.supplier, SupplierIntelligence.vatCandidates(record.ocrText)).singleOrNull()
+        content.addView(label("Fornitore")); val supplier = field(known?.displayName ?: record.supplier)
         val supplierVat = field(record.supplierVat, "Partita IVA fornitore (facoltativa)")
         val verifyVat = CheckBox(this).apply { text = "Ho verificato che questa P.IVA appartiene al fornitore sul PDF" }
         content.addView(verifyVat)
-        content.addView(geSecondaryButton("Suggerimenti fornitori") {
+        val supplierChoice = geSecondaryButton("Scegli fornitore già usato") {
             if (typeSpinner.selectedItem.toString() !in setOf("FATTURA","DDT","SCONTRINO","RICEVUTA")) {
                 Toast.makeText(this,"Non è un documento di acquisto",Toast.LENGTH_SHORT).show()
             } else {
                 val candidates = SupplierIntelligence.vatCandidates(record.ocrText)
-                val profiles = SupplierIntelligence.profiles(store.list())
+                val profiles = SupplierIntelligence.profiles(archive)
                 val suggested = SupplierIntelligence.suggestions(profiles,supplier.text.toString(),candidates)
                 val options = (suggested + profiles).distinctBy { it.key }
                 val labels = candidates.map { "P.IVA OCR da verificare · " + it } +
@@ -501,14 +510,30 @@ class ScannerActivity : AppCompatActivity() {
                     verifyVat.isChecked = false
                 }
             }
-        })
-        content.addView(label("Numero documento")); val number = field(record.documentNumber)
-        content.addView(label("Data (AAAA-MM-GG)")); val date = field(record.documentDate, LocalDate.now().toString())
-        content.addView(label("Totale €")); val total = field(record.totalAmount?.toString()?.replace('.', ',').orEmpty()).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
         }
+        content.addView(supplierChoice)
+        content.addView(label("Numero documento")); val number = field(record.documentNumber)
+        val date = field(record.documentDate)
+        content.removeView(date)
+        val printedDate = runCatching { LocalDate.parse(record.documentDate) }.getOrNull()
+        content.addView(geDateButton("Data: ", printedDate ?: LocalDate.now()) { date.setText(it.toString()) }
+            .apply { if (printedDate == null) text = "Scegli la data del documento" })
+        content.addView(label("Importo in euro")); val total = field(record.totalAmount?.toString()?.replace('.', ',').orEmpty()).apply {
+            val value = text.toString()
+            keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789.,")
+            setRawInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+            setText(value)
+        }
+        val rates = InvoiceSquare.rateChoices
+        var vatRate: Int? = if (record.totalAmount != null) null else InvoiceSquare.usualRate(record.copy(supplier = supplier.text.toString()), archive)
+        val vatRow = geFilterRow(rates.map { it.first }, rates.first { it.second == vatRate }.first) { choice ->
+            vatRate = rates.first { it.first == choice }.second
+        }
+        vatRow.visibility = if (record.type == "DDT" && linkedExpense == null) View.VISIBLE else View.GONE
+        content.addView(vatRow)
         content.addView(label("Categoria Spesa"))
-        val categories = FinanceStore.EXPENSE_CATEGORIES
+        // Purchase documents are company costs: personal expenses are typed in Spese.
+        val categories = (listOf(record.category).filter { it.isNotBlank() } + FinanceStore.BUSINESS_EXPENSE_CATEGORIES).distinct()
         val categorySpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@ScannerActivity, android.R.layout.simple_spinner_dropdown_item, categories)
             val idx = categories.indexOf(record.category)
@@ -528,7 +553,7 @@ class ScannerActivity : AppCompatActivity() {
             setSelection(if (idx >= 0) idx + fixedLabels.size else if (missingJob) 1 else 0)
         }
         content.addView(jobsiteSpinner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
-        content.addView(geSecondaryButton("FIR / pesa: scegli numero dal registro") {
+        val firChoice = geSecondaryButton("FIR / pesa: scegli numero dal registro") {
             if (typeSpinner.selectedItem.toString() != "FIR") {
                 Toast.makeText(this, "Seleziona prima il tipo FIR", Toast.LENGTH_SHORT).show()
             } else {
@@ -543,21 +568,41 @@ class ScannerActivity : AppCompatActivity() {
                     }
                 }
             }
-        })
+        }
 
         val createExpense = CheckBox(this).apply {
             text = when {
                 linkedExpense != null -> "Aggiorna anche la voce Uscita collegata in Spese"
                 staleExpenseLink -> "Ricrea la voce Uscita mancante in Spese"
-                else -> "Crea anche una voce Uscita in Spese"
+                else -> "Registra il costo nelle Spese aziendali"
             }
-            isChecked = linkedExpense != null && DocumentAuditPolicy.mayUpdateExpense(record.type,record.type,reviewClassification?.type)
+            // A new scan goes to Spese by itself; an old document only on request.
+            isChecked = if (linkedExpense == null) draft != null && record.type != "ALTRO" else DocumentAuditPolicy.mayUpdateExpense(record.type,record.type,reviewClassification?.type)
             setPadding(0, dp(10), 0, dp(4))
         }
         content.addView(createExpense)
-        if (record.type in setOf("FIR","DDT","FATTURA")) createExpense.isEnabled = false
-        if (record.type == "FATTURA") content.addView(geSignatureText(
-            "La fattura non è un pagamento. Verifica e collega i pagamenti effettivi dalla scheda fattura.", GeType.BODY_SM))
+        if (linkedExpense != null && record.type in setOf("FIR","DDT","FATTURA")) createExpense.isEnabled = false
+        val expenseHint = geSignatureText("", GeType.BODY_SM)
+        content.addView(expenseHint)
+        if (linkedExpense == null) {
+            var chosenByHand = false
+            createExpense.setOnClickListener { chosenByHand = true }
+            typeSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    val type = types[position]
+                    if (draft != null && !chosenByHand) createExpense.isChecked = type != "ALTRO"
+                    createExpense.text = if (type == "FATTURA") "Già pagata: registrala nelle Spese aziendali" else "Registra il costo nelle Spese aziendali"
+                    vatRow.visibility = if (type == "DDT") View.VISIBLE else View.GONE
+                    expenseHint.text = when (type) {
+                        "FATTURA" -> "Se riguarda DDT già registrati, li controlla e non aggiunge spese. Altrimenti togli la spunta se non è ancora pagata."
+                        "DDT" -> "La spesa è di oggi, dal DDT. I prezzi di solito sono senza IVA: scegli l'aliquota. La fattura mensile controllerà soltanto."
+                        "FIR" -> "Scrivi il costo dello smaltimento, se c'è. Altrimenti lo completi dopo da Spese."
+                        else -> ""
+                    }
+                }
+            }
+        }
         if (record.type == "FIR") content.addView(TextView(this).apply {
             text = "♻ Per EER, quantità, trasportatore, destinatario e stato usa il modulo FIR / Smaltimento ruderi. Qui resta archiviato il PDF/scansione."
             textSize = 12f
@@ -566,6 +611,12 @@ class ScannerActivity : AppCompatActivity() {
             text = "⚠ La Spesa precedentemente collegata non esiste più. Puoi ricrearla oppure lasciare la casella vuota per rimuovere il collegamento non valido."
             textSize = 12f
         })
+        // Everything that is not needed every day stays one tap away.
+        val extra = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        listOf<View>(supplierVat, verifyVat).forEach { content.removeView(it); extra.addView(it) }
+        extra.addView(firChoice)
+        geAdvancedSection(content, extra, false, "Partita IVA e registro FIR")
+        fun reveal() { if (extra.visibility != View.VISIBLE) content.getChildAt(content.indexOfChild(extra) - 1).performClick() }
         content.addView(TextView(this).apply {
             text = "Stima riconoscimento campi: ${(record.confidence * 100).toInt()}% · Non è una misura di accuratezza. Controlla il PDF."
             textSize = 12f
@@ -597,8 +648,9 @@ class ScannerActivity : AppCompatActivity() {
                 }
                 val chosenType = typeSpinner.selectedItem.toString()
                 val typeChanged = chosenType != source.type
-                if (createExpense.isChecked && !DocumentAuditPolicy.mayUpdateExpense(source.type,chosenType,reviewClassification?.type)) {
-                    Toast.makeText(this, "FIR, DDT e fatture: verifica i pagamenti separatamente in Spese", Toast.LENGTH_LONG).show()
+                val updating = linkedExpense != null
+                if (updating && createExpense.isChecked && !DocumentAuditPolicy.mayUpdateExpense(source.type,chosenType,reviewClassification?.type)) {
+                    Toast.makeText(this, "Il documento ha già una spesa: correggila in Spese", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
                 if (reviewClassification != null && (draft != null || source.type == "ALTRO" || typeChanged) &&
@@ -611,35 +663,38 @@ class ScannerActivity : AppCompatActivity() {
                     verifiedType.error = "Conferma dopo aver verificato il PDF"
                     return@setOnClickListener
                 }
-                if (createExpense.isChecked && linkedExpense == null &&
-                    (reviewClassification?.state == DocumentClassificationEngine.State.MIXED || reviewClassification?.creditNote == true)) {
-                    Toast.makeText(this, "Verifica contabile separata: nessuna nuova uscita da questo fascicolo", Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
-                if (createExpense.isChecked && !ScanQualityPolicy.mayCreateExpense(chosenType, linkedExpense != null)) {
-                    Toast.makeText(this, "FIR e DDT non creano una nuova spesa. Deseleziona la casella.", Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
+                // A credit note or a mixed file is archived, but its amount is not a new cost.
+                val register = createExpense.isChecked && !updating &&
+                    reviewClassification?.state != DocumentClassificationEngine.State.MIXED && reviewClassification?.creditNote != true
                 val parsedDate = date.text.toString().trim()
                 if (parsedDate.isNotBlank() && runCatching { LocalDate.parse(parsedDate) }.isFailure) {
-                    date.error = "Usa AAAA-MM-GG"
+                    Toast.makeText(this, "Scegli la data del documento", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
+                }
+                if (draft != null && chosenType in setOf("DDT","FATTURA")) {
+                    // Supplier, number and date are what lets the monthly invoice find its DDT.
+                    if (supplier.text.isBlank()) { supplier.error = "Serve per quadrare DDT e fatture"; return@setOnClickListener }
+                    if (number.text.isBlank()) { number.error = "Serve per quadrare DDT e fatture"; return@setOnClickListener }
+                    if (parsedDate.isBlank()) {
+                        Toast.makeText(this, "Scegli la data del documento", Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
                 }
                 val rawAmount = total.text.toString().trim()
                 val unchangedLegacyAmount = source.id > 0 && rawAmount == source.totalAmount?.toString()?.replace('.', ',')
                     && source.totalAmount?.isFinite() == true && !createExpense.isChecked
-                val amount = if(unchangedLegacyAmount) source.totalAmount else DocumentAuditPolicy.amount(rawAmount)
+                val typed = if(unchangedLegacyAmount) source.totalAmount
+                    else MoneyInput.cents(rawAmount)?.let { runCatching { EconomicEngine.euroDouble(it) }.getOrNull() }
+                val addedRate = vatRate?.takeIf { chosenType == "DDT" && linkedExpense == null && typed != null && !unchangedLegacyAmount }
+                val amount = if (addedRate == null || typed == null) typed
+                    else EconomicEngine.cents(typed).let { net -> EconomicEngine.euroDouble(Math.addExact(net, InvoiceSquare.vat(net, addedRate))) }
                 if (rawAmount.isNotBlank() && (amount == null || !amount.isFinite())) {
                     total.error = "Importo non leggibile: correggi o lascia vuoto"
                     return@setOnClickListener
                 }
-                if (createExpense.isChecked && (amount == null || !amount.isFinite() || amount <= 0.0 ||
+                if (createExpense.isChecked && (updating || amount != null) && (amount == null || !amount.isFinite() || amount <= 0.0 ||
                         !runCatching { EconomicEngine.euroDouble(EconomicEngine.cents(amount)) == amount }.getOrDefault(false))) {
                     total.error = "Serve un totale valido per creare/aggiornare la Spesa"
-                    return@setOnClickListener
-                }
-                if (draft != null && chosenType in setOf("FIR","DDT") && rawAmount.isNotBlank()) {
-                    total.error = "FIR/DDT: lascia vuoto l'importo contabile"
                     return@setOnClickListener
                 }
                 record.type = chosenType
@@ -651,16 +706,16 @@ class ScannerActivity : AppCompatActivity() {
                 val rawVat = supplierVat.text.toString().trim()
                 val newVat = if (rawVat.isBlank()) "" else SupplierIntelligence.vat(rawVat)
                 if (newVat == null) {
-                    supplierVat.error = "Partita IVA italiana non valida"
+                    reveal(); supplierVat.error = "Partita IVA italiana non valida"
                     return@setOnClickListener
                 }
                 if (newVat.isNotBlank() && (record.supplier.isBlank() ||
                     chosenType !in setOf("FATTURA","DDT","SCONTRINO","RICEVUTA"))) {
-                    supplierVat.error = "Indica il fornitore e un documento di acquisto"
+                    reveal(); supplierVat.error = "Indica il fornitore e un documento di acquisto"
                     return@setOnClickListener
                 }
                 if (newVat.isNotBlank() && (newVat != source.supplierVat || record.supplier != source.supplier) && !verifyVat.isChecked) {
-                    verifyVat.error = "Conferma la partita IVA sul PDF"
+                    reveal(); verifyVat.error = "Conferma la partita IVA sul PDF"
                     return@setOnClickListener
                 }
                 record.supplierVat = newVat
@@ -673,6 +728,10 @@ class ScannerActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
                 record.totalAmount = amount
+                if (addedRate != null && typed != null && amount != null) {
+                    record.taxableAmount = typed
+                    record.vatAmount = EconomicEngine.euroDouble(EconomicEngine.cents(amount) - EconomicEngine.cents(typed))
+                }
                 record.category = categorySpinner.selectedItem.toString()
                 val position = jobsiteSpinner.selectedItemPosition
                 if (position == 0) clearJobsite(record)
@@ -712,10 +771,12 @@ class ScannerActivity : AppCompatActivity() {
                 documentSaved = true
                 draft?.let { drafts.complete(it) }
 
-                if (createExpense.isChecked && amount != null && amount > 0.0) {
-                    val stableId = ReceiptExpenseIdentity.forDocument(record.ge360Id)
-                    val recovered = if (linkedExpense == null) financeStore.getByGe360Id(stableId) else null
-                    val tx = linkedExpense?.copy() ?: FinanceRecord(ge360Id = stableId, type = FinanceType.EXPENSE)
+                val newInvoice = draft != null && chosenType == "FATTURA" &&
+                    reviewClassification?.state != DocumentClassificationEngine.State.MIXED && reviewClassification?.creditNote != true
+                val outcome = if (!register && !newInvoice) null
+                    else DocumentExpenses.registerAutomatically(applicationContext, record.ge360Id, invoicePaid = register)
+                if (linkedExpense != null && createExpense.isChecked && amount != null && amount > 0.0) {
+                    val tx = linkedExpense.copy()
                     tx.type = FinanceType.EXPENSE
                     tx.amount = amount
                     tx.category = record.category.ifBlank { "Altro" }
@@ -725,26 +786,22 @@ class ScannerActivity : AppCompatActivity() {
                     tx.jobsiteId = record.jobsiteId
                     tx.jobsiteCode = record.jobsiteCode
                     tx.jobsiteTitle = record.jobsiteTitle
-                    if (recovered != null) {
-                        require(ReceiptExpenseIdentity.sameMovement(recovered, tx)) {
-                            "Spesa già presente con dati diversi: verifica il registro"
-                        }
-                        movementSaved = true
-                        store.markExpenseCreated(record.id, recovered.ge360Id)
-                    } else {
-                        financeStore.save(tx)
-                        movementSaved = true
-                        store.markExpenseCreated(record.id, tx.ge360Id)
-                    }
+                    financeStore.save(tx)
+                    movementSaved = true
+                    store.markExpenseCreated(record.id, tx.ge360Id)
                 }
                 dialog.dismiss()
                 loadDocuments()
-                Toast.makeText(this, if (createExpense.isChecked) "Documento e spesa salvati" else "Documento salvato", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, when {
+                    outcome != null -> outcome.message
+                    movementSaved -> "Documento e spesa salvati"
+                    else -> "Documento salvato"
+                }, Toast.LENGTH_LONG).show()
                 if (record.type == "FIR") offerFirReview(record)
-                else if (record.type == "FATTURA") MaterialAlertDialogBuilder(this).setTitle("Fattura archiviata")
-                    .setMessage("Verifica importi e pagamenti effettivi. Nessuna uscita creata dalla scansione.")
+                else if (record.type == "FATTURA" && outcome?.cents == null && outcome?.squared != true) MaterialAlertDialogBuilder(this).setTitle("Fattura archiviata")
+                    .setMessage("Non è ancora nelle Spese: controlla importi e pagamento.")
                     .setNegativeButton("Più tardi", null)
-                    .setPositiveButton("Verifica fattura") { _, _ -> openInvoiceReview(record) }.show()
+                    .setPositiveButton("Apri") { _, _ -> openInvoiceReview(record) }.show()
                 else if (record.type == "DDT") MaterialAlertDialogBuilder(this).setTitle("DDT archiviato")
                     .setMessage("Verifica le righe dei materiali prima di un eventuale carico.")
                     .setNegativeButton("Più tardi", null)
@@ -754,7 +811,7 @@ class ScannerActivity : AppCompatActivity() {
                         dialog.dismiss()
                         loadDocuments()
                         val message = if (movementSaved) "Spesa registrata, collegamento da riprovare riaprendo il documento."
-                            else "Documento archiviato. Spesa non registrata: " + (error.message ?: "controlla i dati")
+                            else "Documento archiviato. Da completare in Spese: " + (error.message ?: "controlla i dati")
                         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
                     } else Toast.makeText(this, "Documento non salvato: " + (error.message ?: "riprova"), Toast.LENGTH_LONG).show()
                 }
@@ -803,7 +860,8 @@ class ScannerActivity : AppCompatActivity() {
             info("Spese", when {
                 linkedExists -> "Movimento collegato"
                 record.expenseGe360Id.isNotBlank() -> "Collegamento non valido · Spesa mancante"
-                else -> "Non creata"
+                record.status == ScannerDocument.STATUS_NO_EXPENSE -> "Nessun costo proprio"
+                else -> "Non registrata"
             })
         }
         info("Totale", record.totalAmount?.let(::euro).orEmpty())
@@ -836,7 +894,7 @@ class ScannerActivity : AppCompatActivity() {
             setOnClickListener { openPdf(record) }
         })
         body.addView(MaterialButton(this).apply {
-            text = if (warrantyReceipt) "Modifica dati garanzia" else "Modifica / crea Spesa"
+            text = if (warrantyReceipt) "Modifica dati garanzia" else "Modifica / registra in Spese"
             setOnClickListener {
                 if (warrantyReceipt) {
                     startActivity(Intent(this@ScannerActivity, ToolWarrantyActivity::class.java).apply {

@@ -62,6 +62,18 @@ separata nel menu Dati, con una conferma che spiega il rischio.
 **Questa seconda difesa funziona anche se il server ignora la chiave**, ed è
 quella che protegge oggi.
 
+### 3. Prima si chiede, poi si invia
+
+Prima di ogni invio l'app legge `GET /api/v1/integrations/firefly/status`. Se il
+server non risponde, o Firefly non è attivo o non raggiungibile, **non parte
+nulla**: il movimento resta `PENDING` e si può modificare. Prima diventava
+`UNCERTAIN` e restava bloccato anche se Firefly non era mai stato configurato.
+
+- Un movimento corretto mentre l'invio è in corso torna `PENDING` e viene rimandato.
+- Un movimento eliminato viene tolto anche da Firefly (`DELETE`), con una coda
+  che riprova finché il server conferma.
+- Gli `UNCERTAIN` si sbloccano da Spese dopo aver guardato Firefly.
+
 ## Cosa deve fare il server
 
 Il bridge, su `POST /api/v1/integrations/firefly/transactions`:

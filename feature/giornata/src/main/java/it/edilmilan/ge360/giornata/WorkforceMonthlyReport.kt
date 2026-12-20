@@ -130,7 +130,8 @@ internal object WorkforceMonthlyReport {
         val byAccrual = accruals.associateBy { it.ge360Id }
         require(allocations.all { byAccrual[it.accrualGe360Id]?.status == CompensationAccrualStatus.CONFIRMED &&
             it.amountCents > 0 && !it.jobsiteGe360Id.isNullOrBlank() })
-        require(payments.all { byAccrual[it.accrualGe360Id]?.status == CompensationAccrualStatus.CONFIRMED })
+        // A voided accrual keeps only reversed payments: no cost, but still part of the history.
+        require(payments.all { (byAccrual[it.accrualGe360Id]?.status ?: CompensationAccrualStatus.DRAFT) != CompensationAccrualStatus.DRAFT })
         val parts = allocations.groupBy { it.accrualGe360Id }
         val events = payments.groupBy { it.accrualGe360Id }
         var accrued = 0L; var paid = 0L; var unattributed = 0L; var badQty = 0; var multipleQty = 0

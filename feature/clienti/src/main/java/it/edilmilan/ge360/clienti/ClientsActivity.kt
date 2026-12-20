@@ -725,7 +725,7 @@ class ClientsActivity : AppCompatActivity() {
         labels.forEach { label ->
             row.addView(MaterialButton(this).apply {
                 text = label
-                textSize = 11f
+                textSize = 12f
                 setOnClickListener { onClick(label) }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(5) })
         }

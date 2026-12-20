@@ -7,6 +7,9 @@ import java.util.UUID
 
 internal enum class PersonnelPayType(val label: String, val mode: CompensationMode) {
     WEEKLY("Fisso settimanale", CompensationMode.WEEKLY),
+    /** Paid from Collaboratori, month by month: it never creates accruals. The mode only keeps
+     * the archive format unchanged, so backups stay readable by the previous versions. */
+    MONTHLY("Fisso mensile", CompensationMode.PIECEWORK),
     SQUARE_METRE("Cottimo al m²", CompensationMode.PIECEWORK),
     BODY("A corpo", CompensationMode.PIECEWORK)
 }
@@ -34,6 +37,12 @@ internal object PersonnelPayRules {
                     a.ge360Id to PersonnelPayDefault(personId, type, a.agreedAmountCents, parts[2].toLong())
                 }.getOrNull()
             }.maxWithOrNull(compareBy<Pair<String, PersonnelPayDefault>> { it.second.revision }.thenBy { it.first })?.second
+
+    /** Day from which the person is paid this way: earlier periods are not requested. */
+    fun since(agreements: List<CompensationAgreementV1>, personId: String, type: PersonnelPayType): LocalDate? =
+        agreements.filter { it.collaboratorGe360Id == personId && it.description.startsWith("$PREFIX${type.name}|") }
+            .mapNotNull { it.description.substringAfterLast('|').toLongOrNull() }.minOrNull()
+            ?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.of("Europe/Rome")).toLocalDate() }
 
     fun amount(type: PersonnelPayType, rateCents: Long, quantity: BigDecimal? = null): Long {
         require(rateCents > 0)

@@ -132,7 +132,7 @@ class MaterialsActivity : AppCompatActivity() {
         ).forEach { (value, label) ->
             modeRow.addView(MaterialButton(this).apply {
                 text = label
-                textSize = 11.5f
+                textSize = 12f
                 applyGe360Secondary()
                 setOnClickListener {
                     mode = value
@@ -286,7 +286,7 @@ class MaterialsActivity : AppCompatActivity() {
             ).joinToString(" · ")
             if (details.isNotBlank()) addView(TextView(this@MaterialsActivity).apply {
                 text = details
-                textSize = 11f
+                textSize = 12f
                 setTextColor(Ge360Brand.TextSecondary)
                 setPadding(0, dp(4), 0, 0)
             })
@@ -430,7 +430,7 @@ class MaterialsActivity : AppCompatActivity() {
                 })
                 addView(TextView(this@MaterialsActivity).apply {
                     text = "In stock ${clean(item.stockQty)} ${item.unit} · suggerito acquistare ${clean(item.targetShortage)} ${item.unit}"
-                    textSize = 11.5f
+                    textSize = 12f
                     setTextColor(Ge360Brand.PrimaryDark)
                     setPadding(0, dp(3), 0, 0)
                 })
@@ -488,7 +488,7 @@ class MaterialsActivity : AppCompatActivity() {
             }
             if (movement.note.isNotBlank()) addView(TextView(this@MaterialsActivity).apply {
                 text = movement.note
-                textSize = 11f
+                textSize = 12f
                 setTextColor(Ge360Brand.TextSecondary)
                 setPadding(0, dp(3), 0, 0)
             })
@@ -764,7 +764,7 @@ class MaterialsActivity : AppCompatActivity() {
             })
             addView(TextView(this@MaterialsActivity).apply {
                 text = subtitle
-                textSize = 11f
+                textSize = 12f
                 setTextColor(Ge360Brand.TextSecondary)
                 setPadding(0, dp(2), 0, 0)
             })
@@ -786,7 +786,7 @@ class MaterialsActivity : AppCompatActivity() {
                 })
                 addView(TextView(this@MaterialsActivity).apply {
                     text = subtitle
-                    textSize = 11f
+                    textSize = 12f
                     setTextColor(Ge360Brand.TextSecondary)
                     setPadding(0, dp(3), 0, 0)
                 })
@@ -802,7 +802,7 @@ class MaterialsActivity : AppCompatActivity() {
     private fun addLabeled(box: LinearLayout, label: String, view: View, height: Int = 54) {
         box.addView(TextView(this).apply {
             text = label
-            textSize = 11f
+            textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(dp(2), dp(7), dp(2), dp(3))

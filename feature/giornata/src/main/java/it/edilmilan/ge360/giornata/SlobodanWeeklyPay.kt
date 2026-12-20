@@ -26,18 +26,25 @@ import java.util.Locale
 
 object SlobodanWeeklyPay {
     const val PERSON_NAME = "Slobodan"
-    const val WEEKLY_AMOUNT = 550.0
     const val CATEGORY = "Collaboratori"
     private const val PAYMENT_PREFIX = "weekly-pay"
 
-    fun ensurePersonnel(dailyStore: DailyStore): PersonnelRecord {
+    /** First setup only: a person renamed or removed later must not come back by itself. */
+    fun ensurePersonnel(dailyStore: DailyStore) {
         dailyStore.ensurePersonnelCatalog()
-        return dailyStore.personnelByName(PERSON_NAME) ?: PersonnelRecord(
-            name = PERSON_NAME,
-            role = "Collaboratore",
-            note = "Compenso settimanale €550"
-        ).also { dailyStore.savePersonnel(it) }
+        val present = dailyStore.personnelByName(PERSON_NAME) != null
+        if (dailyStore.claimWeeklySeed() && !present && dailyStore.personnel(false).size <= 1) dailyStore.savePersonnel(
+            PersonnelRecord(name = PERSON_NAME, role = "Collaboratore", note = "Compenso settimanale €550"))
     }
+
+    fun ownedBy(record: FinanceRecord, person: PersonnelRecord): Boolean =
+        person.ge360Id.isNotBlank() && record.ge360Id.startsWith("$PAYMENT_PREFIX:${person.ge360Id}:")
+
+    fun weekOf(record: FinanceRecord): LocalDate? = record.ge360Id.takeIf { it.startsWith("$PAYMENT_PREFIX:") }
+        ?.substringAfterLast(':')?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+    /** The generated note is "name · paga settimanale · period[ · typed note]". */
+    fun userNote(record: FinanceRecord): String = record.note.split(" · ", limit = 4).getOrElse(3) { "" }
 
     fun weekStart(date: LocalDate = LocalDate.now()): LocalDate =
         date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -65,38 +72,31 @@ object SlobodanWeeklyPay {
         amount: Double,
         note: String = "",
         paidDate: LocalDate = LocalDate.now(),
-        weekStart: LocalDate = weekStart(paidDate)
+        weekStart: LocalDate = weekStart(paidDate),
+        expected: FinanceRecord? = null,
+        duplicateReason: String? = null
     ): FinanceRecord {
         require(amount > 0.0) { "Importo non valido" }
         val existing = paymentForWeek(financeStore, personnel, weekStart)
+        // Never overwrite a payment the operator has not seen.
+        require(existing?.updatedAt == expected?.updatedAt) { "Pagamento di questa settimana già registrato o cambiato: ricontrolla" }
         val record = existing ?: FinanceRecord(
             ge360Id = paymentId(personnel, weekStart),
             type = FinanceType.EXPENSE,
             scope = FinanceScope.BUSINESS,
-            category = CATEGORY
+            category = CollaboratorPolicy.category(personnel)
         )
         record.type = FinanceType.EXPENSE
         record.scope = FinanceScope.BUSINESS
         record.amount = amount
-        record.category = CATEGORY
         record.date = paidDate.toString()
         record.note = buildString {
             append("${personnel.name} · paga settimanale · ${periodLabel(weekStart)}")
             if (note.isNotBlank()) append(" · ${note.trim()}")
         }
-        record.jobsiteId = ""
-        record.jobsiteCode = ""
-        record.jobsiteTitle = ""
-        financeStore.save(record)
+        // The jobsite may have been chosen in Spese: keep it when correcting.
+        financeStore.save(record, duplicateReason)
         return record
-    }
-
-    fun history(financeStore: FinanceStore, personnel: PersonnelRecord, limit: Int = 12): List<FinanceRecord> {
-        val prefix = "$PAYMENT_PREFIX:${personnel.ge360Id}:"
-        return financeStore.all()
-            .filter { it.ge360Id.startsWith(prefix) && it.type == FinanceType.EXPENSE }
-            .sortedWith(compareByDescending<FinanceRecord> { it.date }.thenByDescending { it.updatedAt })
-            .take(limit)
     }
 
     fun periodLabel(start: LocalDate = weekStart()): String {
@@ -109,6 +109,16 @@ object CollaboratorPaymentReminderScheduler {
     const val ACTION_REMINDER = "it.edilmilan.ge360.giornata.action.SLOBODAN_WEEKLY_PAY_REMINDER"
     private const val REQUEST_CODE = 55019
 
+    /** Every Saturday and every last day of the month, at 19:00. */
+    internal fun nextReminder(now: ZonedDateTime): ZonedDateTime {
+        val evening = now.withHour(19).withMinute(0).withSecond(0).withNano(0)
+        var saturday = evening.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+        if (!saturday.isAfter(now)) saturday = saturday.plusWeeks(1)
+        var monthEnd = evening.with(TemporalAdjusters.lastDayOfMonth())
+        if (!monthEnd.isAfter(now)) monthEnd = evening.plusDays(1).with(TemporalAdjusters.lastDayOfMonth())
+        return if (monthEnd.isBefore(saturday)) monthEnd else saturday
+    }
+
     fun schedule(context: Context) {
         val app = context.applicationContext
         val alarmManager = app.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -118,14 +128,7 @@ object CollaboratorPaymentReminderScheduler {
             Intent(app, WeeklyPaymentReminderReceiver::class.java).setAction(ACTION_REMINDER),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val now = ZonedDateTime.now()
-        var next = now
-            .with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
-            .withHour(19)
-            .withMinute(0)
-            .withSecond(0)
-            .withNano(0)
-        if (!next.isAfter(now)) next = next.plusWeeks(1)
+        val next = nextReminder(ZonedDateTime.now())
         alarmManager.setAndAllowWhileIdle(
             AlarmManager.RTC_WAKEUP,
             next.toInstant().toEpochMilli(),
@@ -151,10 +154,17 @@ class WeeklyPaymentReminderReceiver : BroadcastReceiver() {
         val dailyStore = DailyStore(context.applicationContext)
         val financeStore = FinanceStore(context.applicationContext)
         try {
-            val personnel = SlobodanWeeklyPay.ensurePersonnel(dailyStore)
-            if (!SlobodanWeeklyPay.isPaid(financeStore, personnel)) {
-                showNotification(context)
+            val today = LocalDate.now()
+            val people = dailyStore.personnel(activeOnly = true)
+            val unpaid = CompensationStore(context.applicationContext).use { ledger ->
+                // The end of the month can fall midweek, when the week is not over yet.
+                val weeks = if (today.dayOfWeek < DayOfWeek.SATURDAY) emptyList()
+                    else WeeklyPayReader.unpaid(people, SlobodanWeeklyPay.weekStart(today), financeStore, ledger)
+                        .map { it.person.name to "settimana " + SlobodanWeeklyPay.periodLabel(it.monday) }
+                weeks + WeeklyPayReader.unpaidMonths(people, ledger.agreements(), financeStore.all(), today)
+                    .map { (person, month) -> person.name to MonthlyPay.label(month.month) }
             }
+            if (unpaid.isNotEmpty()) showNotification(context, unpaid)
         } finally {
             dailyStore.close()
             financeStore.close()
@@ -162,7 +172,7 @@ class WeeklyPaymentReminderReceiver : BroadcastReceiver() {
         CollaboratorPaymentReminderScheduler.schedule(context)
     }
 
-    private fun showNotification(context: Context) {
+    private fun showNotification(context: Context, unpaid: List<Pair<String, String>>) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
@@ -175,7 +185,7 @@ class WeeklyPaymentReminderReceiver : BroadcastReceiver() {
                     "Pagamenti collaboratori",
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "Promemoria settimanali per pagamenti collaboratori"
+                    description = "Promemoria settimanali e mensili per pagamenti collaboratori"
                 }
             )
         }
@@ -189,16 +199,17 @@ class WeeklyPaymentReminderReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val amount = String.format(Locale.ITALY, "%.0f €", SlobodanWeeklyPay.WEEKLY_AMOUNT)
+        val title = if (unpaid.size == 1) "${unpaid.first().first} non risulta pagato" else "${unpaid.size} paghe da registrare"
+        val detail = unpaid.joinToString(", ") { (name, period) -> "$name ($period)" } + "."
         manager.notify(
             NOTIFICATION_ID,
             NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_payment_reminder)
-                .setContentTitle("Slobodan non risulta pagato")
-                .setContentText("Settimana ${SlobodanWeeklyPay.periodLabel()}: registra il pagamento di $amount.")
+                .setContentTitle(title)
+                .setContentText(detail)
                 .setStyle(
                     NotificationCompat.BigTextStyle().bigText(
-                        "Non risulta registrato il pagamento settimanale di Slobodan. Apri Collaboratori e premi PAGATO per registrare l'importo."
+                        "$detail Apri Collaboratori per registrare il pagamento."
                     )
                 )
                 .setPriority(NotificationCompat.PRIORITY_HIGH)

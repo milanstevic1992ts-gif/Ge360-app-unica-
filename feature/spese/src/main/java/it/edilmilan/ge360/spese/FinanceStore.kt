@@ -8,6 +8,7 @@ import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
 import it.edilmilan.ge360.core.common.db.atomicWrite
 import it.edilmilan.ge360.core.common.db.requireSingleUpdate
 import it.edilmilan.ge360.core.common.economy.EconomicEngine
+import it.edilmilan.ge360.core.common.economy.MoneyInput
 import it.edilmilan.ge360.core.common.economy.ExpenseControlPolicy
 import org.json.JSONArray
 import org.json.JSONObject
@@ -190,12 +191,16 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
 
     fun all(): List<FinanceRecord> = queryInternal(null, null)
 
+    /** Everything from [day] on, for trends that need more than the month on screen. */
+    fun since(day: java.time.LocalDate): List<FinanceRecord> = queryInternal("date>=?", arrayOf(day.toString()))
+
     fun businessBetween(start: java.time.LocalDate, end: java.time.LocalDate): List<FinanceRecord> {
         require(!end.isBefore(start))
         return queryInternal("scope=? AND date>=? AND date<=?", arrayOf(FinanceScope.BUSINESS.name,start.toString(),end.toString()))
     }
 
-    fun search(query: String = "", filter: String = "Tutti", jobsiteId: String = ""): List<FinanceRecord> {
+    /** [month] as yyyy-MM; blank for every month. */
+    fun search(query: String = "", filter: String = "Tutti", jobsiteId: String = "", month: String = ""): List<FinanceRecord> {
         val clauses = mutableListOf<String>()
         val args = mutableListOf<String>()
         if (jobsiteId.isNotBlank()) {
@@ -203,11 +208,19 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
             args += jobsiteId
             args += FinanceScope.BUSINESS.name
         }
+        if (month.isNotBlank()) {
+            clauses += "date LIKE ?"
+            args += "$month%"
+        }
         val q = query.trim()
         if (q.isNotEmpty()) {
-            val like = "%$q%"
-            clauses += "(category LIKE ? OR note LIKE ? OR jobsite_code LIKE ? OR jobsite_title LIKE ? OR date LIKE ?)"
+            val like = "%" + ExpenseSearch.escape(q) + "%"
+            val options = mutableListOf("category", "note", "jobsite_code", "jobsite_title", "date")
+                .map { "$it LIKE ? ESCAPE '\\'" }.toMutableList()
             repeat(5) { args += like }
+            ExpenseSearch.datePattern(q)?.let { options += "date LIKE ?"; args += it }
+            MoneyInput.cents(q)?.let { options += "ABS(amount*100-?)<0.5"; args += it.toString() }
+            clauses += options.joinToString(" OR ", "(", ")")
         }
         when (filter) {
             "Azienda" -> { clauses += "scope=?"; args += FinanceScope.BUSINESS.name }
@@ -251,6 +264,11 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         }
     }
 
+    /** How many recorded movements look the same as a new one. */
+    fun possibleDuplicates(record: FinanceRecord): Int = queryInternal("date=? AND scope=? AND type=?",
+        arrayOf(record.date, record.scope.name, record.type.name))
+        .count { it.ge360Id != record.ge360Id && ExpenseControlPolicy.possibleDuplicate(key(it), key(record)) }
+
     fun save(record: FinanceRecord, duplicateReason: String? = null): Long =
         saveInternal(record, duplicateReason, false)
 
@@ -290,7 +308,10 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         if (matches > 0 && !ExpenseControlPolicy.validOverride(duplicateReason)) throw PossibleDuplicateExpense(matches)
         val now = maxOf(System.currentTimeMillis(), (previous?.updatedAt ?: 0L) + 1)
         if (record.ge360Id.isBlank()) record.ge360Id = UUID.randomUUID().toString()
-        require(previous != null || auditHistory(record.ge360Id).isEmpty()) { "UUID storico già utilizzato" }
+        // A payment or a receipt deleted by mistake keeps its identifier: it may be recorded again.
+        require(previous != null || auditHistory(record.ge360Id).firstOrNull().let { it == null || it.type == "DELETE" }) {
+            "UUID storico già utilizzato"
+        }
         val persisted = record.copy(createdAt = previous?.createdAt ?: record.createdAt.takeIf { it > 0 } ?: now,
             updatedAt = now, fireflyStatus = FireflySyncStatus.PENDING, fireflyLastError = "",
             fireflyId = previous?.fireflyId ?: record.fireflyId,
@@ -312,6 +333,26 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         record.fireflyStatus = persisted.fireflyStatus; record.fireflyLastError = ""
         record.fireflyId = persisted.fireflyId; record.fireflySyncedAt = persisted.fireflySyncedAt
         id
+    }
+
+    /** Categories by how often they were used since [from] (yyyy-MM-dd), most used first. */
+    fun categoryUsage(type: FinanceType, scope: FinanceScope, from: String): List<String> = readableDatabase.rawQuery(
+        "SELECT category FROM $TABLE WHERE type=? AND scope=? AND date>=? GROUP BY category ORDER BY COUNT(*) DESC, category",
+        arrayOf(type.name, scope.name, from)).use { c ->
+        val out = mutableListOf<String>()
+        while (c.moveToNext()) out += c.getString(0)
+        out
+    }
+
+    /** True when only the module that created the movement may change it. */
+    fun managedElsewhere(record: FinanceRecord): Boolean =
+        ExpenseControlPolicy.generatedCompensation(record.ge360Id) || guarded(record.ge360Id)
+
+    /** Records one payment of an invoice and links it, or does neither. */
+    fun payInvoice(record: FinanceRecord, ref: InvoicePaymentLink.Ref, totalCents: Long,
+                   duplicateReason: String? = null): Unit = writableDatabase.atomicWrite {
+        save(record, duplicateReason)
+        linkInvoicePayment(record.ge360Id, ref, totalCents, record.jobsiteId, record.updatedAt)
     }
 
     /** Attach a confirmed existing expense, never insert a new one. */
@@ -353,16 +394,44 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         requireSingleUpdate(writableDatabase.delete(TABLE, "id=?", arrayOf(id.toString())))
     }
 
-    fun markFireflySynced(ge360Id: String, fireflyId: String) {
-        if (ge360Id.isBlank() || fireflyId.isBlank()) return
-        val values = ContentValues().apply {
+    /** Removes the expense generated by a Compensi payment, after that payment has been reversed there.
+     * The audit history keeps it. Repeating the call is harmless. */
+    fun deleteReversedCompensation(paymentUuid: String) = writableDatabase.atomicWrite {
+        require(paymentUuid.isNotBlank())
+        val uuid = ExpenseControlPolicy.COMPENSATION_PREFIX + paymentUuid
+        val current = getByGe360Id(uuid) ?: return@atomicWrite
+        require(current.fireflyStatus != FireflySyncStatus.UNCERTAIN) { "Esito Firefly incerto: riconcilia prima di annullare" }
+        require(!InvoicePaymentLink.hasMarker(current.note)) { "Scollega prima il pagamento dalla fattura" }
+        audit(writableDatabase, current, null, "DELETE", "Pagamento stornato in Compensi")
+        writableDatabase.delete("finance_compensation_guard", "finance_uuid=? AND payment_uuid=?", arrayOf(uuid, paymentUuid))
+        requireSingleUpdate(writableDatabase.delete(TABLE, "ge360_id=?", arrayOf(uuid)))
+    }
+
+    /** [sentUpdatedAt] is the version that was sent: a movement corrected meanwhile must be sent again. */
+    fun markFireflySynced(ge360Id: String, fireflyId: String, sentUpdatedAt: Long): Unit = writableDatabase.atomicWrite {
+        if (ge360Id.isBlank() || fireflyId.isBlank()) return@atomicWrite
+        writableDatabase.update(TABLE, ContentValues().apply {
             put("firefly_id", fireflyId.trim())
-            put("firefly_status", FireflySyncStatus.SYNCED.name)
             put("firefly_last_error", "")
             put("firefly_synced_at", System.currentTimeMillis())
-        }
-        writableDatabase.update(TABLE, values, "ge360_id=?", arrayOf(ge360Id.trim()))
+        }, "ge360_id=?", arrayOf(ge360Id.trim()))
+        writableDatabase.update(TABLE, ContentValues().apply { put("firefly_status", FireflySyncStatus.SYNCED.name) },
+            "ge360_id=? AND updated_at=?", arrayOf(ge360Id.trim(), sentUpdatedAt.toString()))
+        writableDatabase.update(TABLE, ContentValues().apply { put("firefly_status", FireflySyncStatus.PENDING.name) },
+            "ge360_id=? AND updated_at<>?", arrayOf(ge360Id.trim(), sentUpdatedAt.toString()))
+        Unit
     }
+
+    /** The operator checked Firefly and the movement is not there: it can be edited and sent again.
+     * A blank identifier releases every movement waiting for that check. */
+    fun releaseUncertain(ge360Id: String = ""): Int = writableDatabase.update(TABLE, ContentValues().apply {
+        put("firefly_status", FireflySyncStatus.PENDING.name)
+        put("firefly_last_error", "")
+    }, "firefly_status=?" + if (ge360Id.isBlank()) "" else " AND ge360_id=?",
+        if (ge360Id.isBlank()) arrayOf(FireflySyncStatus.UNCERTAIN.name) else arrayOf(FireflySyncStatus.UNCERTAIN.name, ge360Id))
+
+    fun uncertainCount(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM $TABLE WHERE firefly_status=?",
+        arrayOf(FireflySyncStatus.UNCERTAIN.name)).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
     fun markFireflyError(ge360Id: String, message: String) {
         if (ge360Id.isBlank()) return
@@ -412,14 +481,14 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
     fun monthSummary(yearMonth: String, jobsiteId: String = ""): MonthFinanceSummary {
         var summary = MonthFinanceSummary()
         readableDatabase.rawQuery(
-            "SELECT type, scope, SUM(amount) FROM $TABLE WHERE date LIKE ?" +
+            "SELECT type, scope, SUM(CAST(ROUND(amount*100) AS INTEGER)) FROM $TABLE WHERE date LIKE ?" +
                 (if (jobsiteId.isBlank()) "" else " AND jobsite_id=? AND scope=?") + " GROUP BY type, scope",
             if (jobsiteId.isBlank()) arrayOf("$yearMonth%") else arrayOf("$yearMonth%", jobsiteId, FinanceScope.BUSINESS.name)
         ).use { c ->
             while (c.moveToNext()) {
                 val income = parseType(c.getString(0)) == FinanceType.INCOME
                 val business = parseScope(c.getString(1)) == FinanceScope.BUSINESS
-                val total = c.getDouble(2)
+                val total = EconomicEngine.euros(c.getLong(2)).toDouble()
                 summary = when {
                     income && business -> summary.copy(
                         income = summary.income + total,
@@ -464,12 +533,14 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         return root.toString(2)
     }
 
+    /** Semicolons, decimal comma and byte order mark: the format an Italian spreadsheet opens correctly. */
     fun exportCsv(): String = buildString {
+        append('\uFEFF')
         appendLine("id;ge360_id;tipo;importo;categoria;nota;data;ambito;jobsite_id;codice_cantiere;cantiere;firefly_id;firefly_status")
         all().forEach { r ->
             appendLine(
                 listOf(
-                    r.id.toString(), q(r.ge360Id), r.type.name, r.amount.toString(), q(r.category), q(r.note),
+                    r.id.toString(), q(r.ge360Id), r.type.name, MoneyInput.format(EconomicEngine.cents(r.amount)), q(r.category), q(r.note),
                     r.date, r.scope.name, q(r.jobsiteId), q(r.jobsiteCode), q(r.jobsiteTitle),
                     q(r.fireflyId), r.fireflyStatus.name
                 ).joinToString(";")
@@ -660,7 +731,11 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
     private fun parseFireflyStatus(value: String) = runCatching {
         FireflySyncStatus.valueOf(value.trim().uppercase(Locale.ROOT))
     }.getOrDefault(FireflySyncStatus.PENDING)
-    private fun q(value: String) = "\"${value.replace("\"", "\"\"")}\""
+    /** Text starting like a formula would be executed by a spreadsheet: keep it text. */
+    private fun q(value: String): String {
+        val safe = if (value.firstOrNull() in setOf('=', '+', '-', '@')) "'$value" else value
+        return "\"" + safe.replace("\"", "\"\"") + "\""
+    }
 
     companion object {
         const val FILTER_ALL = "Tutti"
@@ -678,7 +753,7 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         )
 
         val BUSINESS_EXPENSE_CATEGORIES = listOf(
-            "Materiali", "Carburante", "Attrezzi", "Collaboratori", "Subappalti",
+            "Materiali", "Carburante", "Attrezzi", "Collaboratori", "Collaboratori esterni", "Subappalti",
             "Smaltimenti", "Trasporti", "Noleggi", "Assicurazioni", "Commercialista",
             "Telefono / Internet", "Altro"
         )

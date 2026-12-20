@@ -350,14 +350,14 @@ class WeeklySitePlannerActivity : AppCompatActivity() {
         actions.addView(MaterialButton(this).apply {
             text = "＋ Assegna squadra"
             isAllCaps = false
-            textSize = 11f
+            textSize = 12f
             isEnabled = model.people.isNotEmpty() && model.jobs.isNotEmpty()
             setOnClickListener { assignmentDialog(day.date, model) }
         }, LinearLayout.LayoutParams(0, dp(48), 1f))
         actions.addView(MaterialButton(this).apply {
             text = "＋ Sopralluogo"
             isAllCaps = false
-            textSize = 11f
+            textSize = 12f
             setOnClickListener { createVisit(day.date) }
         }, LinearLayout.LayoutParams(0, dp(48), 1f))
         items.addView(actions)
@@ -616,7 +616,7 @@ class WeeklySitePlannerActivity : AppCompatActivity() {
                 addView(MaterialButton(this@WeeklySitePlannerActivity).apply {
                     text = secondaryLabel
                     isAllCaps = false
-                    textSize = 11f
+                    textSize = 12f
                     setOnClickListener { onSecondary() }
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
             }
@@ -624,7 +624,7 @@ class WeeklySitePlannerActivity : AppCompatActivity() {
                 addView(MaterialButton(this@WeeklySitePlannerActivity).apply {
                     text = tertiaryLabel
                     isAllCaps = false
-                    textSize = 11f
+                    textSize = 12f
                     setOnClickListener { onTertiary() }
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
             }

@@ -37,6 +37,7 @@ import it.edilmilan.ge360.preventivi.EstimateLifecycleStore
 import it.edilmilan.ge360.preventivi.EstimateRoomStore
 import it.edilmilan.ge360.preventivi.PreventiviCustomizationStore
 import it.edilmilan.ge360.scanner.DocumentStore
+import it.edilmilan.ge360.scanner.InvoiceAllocationStore
 import it.edilmilan.ge360.scanner.FirStore
 import it.edilmilan.ge360.scanner.ScannerDocument
 import it.edilmilan.ge360.scanner.ToolWarrantyArchive
@@ -398,6 +399,11 @@ internal class BackupRestorePreflight(private val context: Context, private val 
     }
 
     fun preflightRestore(file: File) {
+        java.util.zip.ZipFile(file).use { zip ->
+            if (zip.getEntry(InvoiceAllocationStore.BACKUP_PATH) != null) {
+                InvoiceAllocationStore.decode(archive.readText(file, InvoiceAllocationStore.BACKUP_PATH))
+            }
+        }
         val required = listOf(
             "modules/clienti.json",
             "modules/cantieri.json",

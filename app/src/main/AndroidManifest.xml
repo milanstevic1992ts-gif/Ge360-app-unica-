@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Foto e documenti partono da soli solo con una rete senza limiti di dati. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -21,6 +23,8 @@
         <activity android:name=".LogisticsActivity" android:exported="false" />
         <activity android:name=".DailyReportEngineActivity" android:exported="false" />
         <activity android:name=".JarvisOperationsActivity" android:exported="false" />
+        <activity android:name=".AgentInboxActivity" android:exported="false" />
+        <activity android:name=".UltronConnectActivity" android:exported="false" />
 
         <activity
             android:name=".DiagnosticsActivity"

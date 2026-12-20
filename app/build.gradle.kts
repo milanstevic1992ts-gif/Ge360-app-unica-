@@ -17,7 +17,17 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    if (providers.gradleProperty("ge360Collaudo").orNull == "true") {
+        sourceSets.getByName("debug").res.srcDir("src/collaudo/res")
+    }
+
     buildTypes {
+        if (providers.gradleProperty("ge360Collaudo").orNull == "true") {
+            getByName("debug") {
+                applicationIdSuffix = ".collaudo"
+                versionNameSuffix = "-collaudo"
+            }
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -60,6 +70,7 @@ dependencies {
     implementation(project(":feature:agenda"))
 
     implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("com.google.android.material:material:1.12.0")

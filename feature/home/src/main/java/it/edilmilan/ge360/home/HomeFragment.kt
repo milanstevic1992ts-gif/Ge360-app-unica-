@@ -25,6 +25,7 @@ import it.edilmilan.ge360.agenda.AgendaEntry
 import it.edilmilan.ge360.agenda.AgendaStore
 import it.edilmilan.ge360.agenda.OperationalDayActivity
 import it.edilmilan.ge360.agenda.WeeklySitePlannerActivity
+import it.edilmilan.ge360.attrezzi.TomorrowActivity
 import it.edilmilan.ge360.attrezzi.ToolsHubActivity
 import it.edilmilan.ge360.backup.BackupActivity
 import it.edilmilan.ge360.cantieri.JobsiteRecord
@@ -64,6 +65,7 @@ import kotlin.math.roundToInt
 class HomeFragment : Fragment(R.layout.fragment_home) {
 
     private val dashboardLoader = GeReadLoader<DashboardData>()
+    private val syncLoader = GeReadLoader<FieldSync.Status>()
     private data class DashboardData(
         val jobsites: List<JobsiteRecord>, val counts: Map<String,Int>,
         val businessRows: List<FinanceRecord>, val monthRows: List<FinanceRecord>,
@@ -127,6 +129,16 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         view.findViewById<TextView>(R.id.openJobsites).setOnClickListener { openModule("cantieri") }
         view.findViewById<TextView>(R.id.openExpenses).setOnClickListener { openModule("spese") }
         view.findViewById<TextView>(R.id.openOperationalDay).setOnClickListener { openModule("piano-giornata") }
+        view.findViewById<TextView>(R.id.openTomorrow).setOnClickListener {
+            startActivity(Intent(requireContext(), TomorrowActivity::class.java))
+        }
+        // Ogni giorno servono le cose di oggi; conti e andamento restano a un tocco.
+        val weekly = view.findViewById<View>(R.id.weeklySection)
+        view.findViewById<TextView>(R.id.toggleWeekly).setOnClickListener { toggle ->
+            val open = weekly.visibility != View.VISIBLE
+            weekly.visibility = if (open) View.VISIBLE else View.GONE
+            (toggle as TextView).text = if (open) "Conti e andamento  ▴" else "Conti e andamento  ▾"
+        }
 
         renderModules(view)
     }
@@ -138,6 +150,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
 
     override fun onDestroyView() {
         dashboardLoader.cancel()
+        syncLoader.cancel()
         super.onDestroyView()
     }
 
@@ -147,6 +160,14 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         val status = root.findViewById<TextView>(R.id.homeStatus)
         status.text = "Aggiornamento dati…"
         status.setOnClickListener(null)
+        renderInsights(root)
+        root.findViewById<LinearLayout>(R.id.dailySitesContainer)?.let { slot ->
+            val sites = (slot.getChildAt(0) as? DailySitesView) ?: DailySitesView(requireContext()).also { slot.addView(it) }
+            sites.refresh()
+        }
+        syncLoader.submit(work = { FieldSync.run(context) }) { outcome ->
+            if (view === root) outcome.onSuccess { renderInsights(root, it) }
+        }
         dashboardLoader.submit(work = { loadDashboard(context) }) { outcome ->
             if (view === root) outcome.onSuccess { renderDashboard(root,it) }.onFailure {
                 status.text = "Dati non aggiornati · tocca per riprovare"
@@ -926,6 +947,77 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
                     textSize = GeType.BODY_SM
                     setTextColor((Ge360Brand.TextSecondary))
                     setPadding(0, dp(4), 0, 0)
+                })
+            })
+        }
+    }
+
+    /** Consigli preparati dalle IA sul server, con risposta che torna indietro (due vie). */
+    private fun renderInsights(root: View, status: FieldSync.Status? = null) {
+        val container = root.findViewById<LinearLayout>(R.id.agentInsightsContainer) ?: return
+        val context = requireContext()
+        val cache = AgentInsightCache(context.applicationContext)
+        val now = System.currentTimeMillis()
+        val rows = AgentInsight.forToday(cache.insights(), cache.handled(), now)
+        container.removeAllViews()
+        container.addView(sectionLead("DAL SERVER",
+            when {
+                status != null && status.error.isNotBlank() -> status.error
+                cache.lastSync() > 0 -> "Aggiornato alle " + SimpleDateFormat("HH:mm", Locale.ITALY).format(Date(cache.lastSync())) +
+                    (status?.pendingEvents?.takeIf { it > 0 }?.let { " · $it dati in coda" } ?: "")
+                else -> "Le IA locali preparano qui i consigli del giorno"
+            }))
+        if (rows.isEmpty()) {
+            container.addView(emptyState("Nessun consiglio per ora", "Quando le IA trovano qualcosa da fare o da comprare, compare qui."))
+            return
+        }
+        rows.forEach { insight ->
+            val color = when (insight.priority) { 1 -> Ge360Brand.DangerSoft; 2 -> Ge360Brand.WarningSoft; else -> Ge360Brand.SurfaceWarm }
+            container.addView(MaterialCardView(context).apply {
+                radius = dp(15).toFloat()
+                cardElevation = 0f
+                strokeWidth = 0
+                setCardBackgroundColor(color)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(9) }
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(14))
+                    addView(TextView(context).apply {
+                        text = insight.title
+                        textSize = 14f
+                        setTextColor(Ge360Brand.Text)
+                        setTypeface(typeface, Typeface.BOLD)
+                    })
+                    if (insight.detail.isNotBlank()) addView(TextView(context).apply {
+                        text = insight.detail
+                        textSize = GeType.BODY_SM
+                        setTextColor(Ge360Brand.TextSecondary)
+                        setPadding(0, dp(4), 0, 0)
+                    })
+                    addView(LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        setPadding(0, dp(8), 0, 0)
+                        fun action(label: String, outcome: String) = TextView(context).apply {
+                            text = label
+                            textSize = 14f
+                            minHeight = dp(48)
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(0, 0, dp(22), 0)
+                            setTextColor(Ge360Brand.PrimaryDark)
+                            setTypeface(typeface, Typeface.BOLD)
+                            setOnClickListener {
+                                cache.answer(insight.id, outcome)
+                                renderInsights(root, status)
+                                com.google.android.material.snackbar.Snackbar
+                                    .make(root, if (outcome == InsightFeedback.DONE) "Segnato come fatto" else "Consiglio nascosto",
+                                        com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
+                                    .setAction("Annulla") { cache.undo(insight.id); renderInsights(root, status) }
+                                    .show()
+                            }
+                        }
+                        addView(action("✓ Fatto", InsightFeedback.DONE))
+                        addView(action("Non serve", InsightFeedback.DISMISSED))
+                    })
                 })
             })
         }

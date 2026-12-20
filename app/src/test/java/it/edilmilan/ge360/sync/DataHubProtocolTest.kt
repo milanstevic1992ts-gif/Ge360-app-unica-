@@ -17,6 +17,13 @@ class DataHubProtocolTest {
         assertTrue(runCatching { validate(response, expected) }.isFailure)
     }
 
+    @Test fun newContractsAreIsolatedFromLegacyBatches() {
+        assertEquals(listOf(listOf("clienti", "spese"), listOf("compensi"), listOf("agenda")),
+            DataHubProtocol.pushBatches(listOf("clienti", "agenda", "spese", "compensi")))
+        assertEquals(listOf(listOf("agenda")), DataHubProtocol.pushBatches(listOf("agenda")))
+        assertTrue(DataHubProtocol.pushBatches(emptyList()).isEmpty())
+    }
+
     @Test fun validCreatedUpdatedAndUnchanged() {
         assertTrue(validate(reply(row())).single().accepted)
         assertTrue(validate(reply(row(status = "updated", revision = 3)), mapOf("clienti" to 2)).single().accepted)

@@ -161,7 +161,7 @@ class DailyWorkActivity : AppCompatActivity() {
         rates.addView(hourlyCostInput, full(-2))
         rates.addView(TextView(this).apply {
             text = "La tariffa viene fotografata all'avvio del timer: cambiarla in futuro non modifica il costo delle ore già lavorate. 0/vuoto = tariffa non configurata."
-            textSize = 11f
+            textSize = 12f
             setPadding(dp(4), 0, dp(4), dp(7))
         })
 

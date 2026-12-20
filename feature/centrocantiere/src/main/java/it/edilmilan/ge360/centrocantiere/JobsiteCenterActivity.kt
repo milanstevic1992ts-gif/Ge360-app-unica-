@@ -276,7 +276,7 @@ class JobsiteCenterActivity : AppCompatActivity() {
                 lastPhase = task.phase
                 checklistContainer.addView(TextView(this).apply {
                     text = task.phase.uppercase(Locale.ITALY)
-                    textSize = 11f
+                    textSize = 12f
                     setTextColor(Ge360Brand.TextSecondary)
                     setTypeface(typeface, Typeface.BOLD)
                     setPadding(dp(4), dp(12), dp(4), dp(5))
@@ -337,7 +337,7 @@ class JobsiteCenterActivity : AppCompatActivity() {
                     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                     addView(TextView(this@JobsiteCenterActivity).apply {
                         text = task.status
-                        textSize = 10f
+                        textSize = 12f
                         setTextColor(statusColor)
                         setTypeface(typeface, Typeface.BOLD)
                     })
@@ -354,7 +354,7 @@ class JobsiteCenterActivity : AppCompatActivity() {
                 if (task.detail.isNotBlank() || meta.isNotBlank()) {
                     addView(TextView(this@JobsiteCenterActivity).apply {
                         text = listOf(task.detail, meta).filter { it.isNotBlank() }.joinToString("\n")
-                        textSize = 11f
+                        textSize = 12f
                         setTextColor(Ge360Brand.TextSecondary)
                         setPadding(dp(32), dp(4), 0, 0)
                     })
@@ -431,7 +431,7 @@ class JobsiteCenterActivity : AppCompatActivity() {
                 })
                 addView(TextView(this@JobsiteCenterActivity).apply {
                     text = "${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.ITALY).format(Date(row.timestamp))}${if (row.detail.isBlank()) "" else " · ${row.detail}"}"
-                    textSize = 11f
+                    textSize = 12f
                     setTextColor(Ge360Brand.TextSecondary)
                     setPadding(0, dp(3), 0, 0)
                 })
@@ -576,7 +576,7 @@ class JobsiteCenterActivity : AppCompatActivity() {
         })
         addView(TextView(this@JobsiteCenterActivity).apply {
             text = subtitle
-            textSize = 11f
+            textSize = 12f
             setTextColor(Ge360Brand.TextSecondary)
             setPadding(0, dp(2), 0, 0)
         })
@@ -589,7 +589,7 @@ class JobsiteCenterActivity : AppCompatActivity() {
         orientation = LinearLayout.VERTICAL
         addView(TextView(this@JobsiteCenterActivity).apply {
             text = label
-            textSize = 9f
+            textSize = 12f
             setTextColor(Ge360Brand.TextSecondary)
             setTypeface(typeface, Typeface.BOLD)
         })
@@ -604,7 +604,7 @@ class JobsiteCenterActivity : AppCompatActivity() {
 
     private fun actionButton(label: String, action: () -> Unit) = MaterialButton(this).apply {
         text = label
-        textSize = 11f
+        textSize = 12f
         setOnClickListener { action() }
     }
 

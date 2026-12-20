@@ -53,14 +53,14 @@ object GeType {
     /** 13sp - testo secondario, didascalie di riga. */
     const val BODY_SM = 13f
 
-    /** 11.5sp - etichette, metadati. */
-    const val CAPTION = 11.5f
+    /** 12sp - etichette, metadati. Sotto i 12sp in cantiere non si legge. */
+    const val CAPTION = 12f
 
-    /** 11.5sp - etichetta maiuscoletta sopra un titolo. */
-    const val EYEBROW = 11.5f
+    /** 12sp - etichetta maiuscoletta sopra un titolo. */
+    const val EYEBROW = 12f
 
-    /** 10.5sp - badge e microtesto. Non scendere sotto. */
-    const val MICRO = 10.5f
+    /** 11.5sp - badge e microtesto. Non scendere sotto. */
+    const val MICRO = 11.5f
 }
 
 /** Raggi degli angoli, in dp. */

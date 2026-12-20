@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.giornata
 
+import it.edilmilan.ge360.core.common.economy.MoneyInput
 import android.graphics.Color
 import android.os.Bundle
 import android.text.InputType
@@ -150,7 +151,7 @@ class CompensationActivity : AppCompatActivity() {
         }
         viewMode = savedInstanceState?.getString("workforce_view")?.takeIf { it in listOf("Personale", "Compensi") }
             ?: if (requestedJobId.isNotBlank()) "Compensi" else "Personale"
-        personFilter = savedInstanceState?.getString("workforce_person").orEmpty()
+        personFilter = savedInstanceState?.getString("workforce_person") ?: intent.getStringExtra(EXTRA_PERSON_ID).orEmpty()
         scopeToJob = savedInstanceState?.getBoolean("workforce_site_scope") ?: requestedJobId.isNotBlank()
         pendingInvoiceAccrualId = savedInstanceState?.getString("pending_invoice_accrual_id")
         pendingProofPaymentId = savedInstanceState?.getString("pending_proof_payment_id")
@@ -233,6 +234,17 @@ class CompensationActivity : AppCompatActivity() {
             }
         })
         if (unresolvedGuards > 0) body.addView(text("$unresolvedGuards collegamenti Spese riservati ma non completati: riprova il collegamento allo stesso pagamento.",13f,true))
+        val outside = PieceworkPay.unregistered(payEvents).size
+        if (outside > 0) body.addView(gePrimaryButton("Pagamenti non ancora in Spese: $outside · registra") {
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Registrare in Spese?")
+                .setMessage("Sono pagamenti già segnati qui ma mai arrivati nelle Spese. Quelli che somigliano a un'uscita già presente restano da controllare.")
+                .setNegativeButton("Annulla", null).setPositiveButton("Registra") { _, _ ->
+                    runCatching { PieceworkPay.registerMissing(applicationContext) }
+                        .onSuccess { toast(PieceworkPay.recoveryMessage(it)) }
+                        .onFailure { toast(it.message ?: "Registrazione non riuscita") }
+                    refresh()
+                }.show()
+        })
         if (viewMode == "Personale") {
         if (requestedJobId.isNotBlank()) body.addView(text("Anagrafica generale. Le assegnazioni propongono il cantiere di partenza.", 13f, false))
         body.addView(gePrimaryButton("+ Registra persona") { registerPayPerson() })
@@ -241,11 +253,7 @@ class CompensationActivity : AppCompatActivity() {
             geSecondaryButton("Paghe settimanali") { reviewWeeklyPay() }
         ))
         body.addView(geSecondaryButton("Statistiche mensili") { showMonthlyIntelligence() })
-        val legacy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
-            addView(geSecondaryButton("Collaboratori · storico") { startActivity(Intent(this@CompensationActivity, CollaboratorsActivity::class.java)) })
-            addView(geSecondaryButton("Esterni · storico") { startActivity(Intent(this@CompensationActivity, ExternalCollaboratorsActivity::class.java)) })
-        }
-        geAdvancedSection(body, legacy, false, "Registri precedenti")
+        body.addView(geSecondaryButton("Collaboratori ed esterni") { startActivity(Intent(this, CollaboratorsActivity::class.java)) })
         body.addView(text("Ore, maturato e pagamenti sono registrazioni distinte.", 13f, false))
         val activePeople = people.filter { it.active && (personFilter.isBlank() || it.ge360Id == personFilter) }
         if (activePeople.isEmpty()) body.addView(text("Nessuna persona attiva per questo filtro.", 13f, false))
@@ -258,7 +266,11 @@ class CompensationActivity : AppCompatActivity() {
             }
             box.addView(text(person.name + " · " + person.role, 18f, true))
             box.addView(text(profile?.let { "${it.type.label} · ${money(it.rateCents)}" +
-                if (it.type == PersonnelPayType.SQUARE_METRE) "/m²" else "" }
+                when (it.type) {
+                    PersonnelPayType.SQUARE_METRE -> "/m²"
+                    PersonnelPayType.MONTHLY -> "/mese"
+                    else -> ""
+                } }
                 ?: "Paga predefinita da impostare", 13f, false))
             val week = CompensationLedgerRulesV1.currentWeekStart()
             val actual = daily.sessionsForPersonnel(person, week, week.plusDays(6)).sumOf { it.durationMinutes() }
@@ -275,8 +287,18 @@ class CompensationActivity : AppCompatActivity() {
                     .setMessage(plans.joinToString("\n") { "${it.workDate} · ${it.jobsiteTitle} · ${it.plannedMinutes / 60}h ${it.plannedMinutes % 60}m" })
                     .setPositiveButton("Chiudi", null).show()
             })
-            box.addView(gePrimaryButton(if (profile == null) "Imposta paga" else "Registra maturato") {
-                if (profile == null) editPayProfile(person) else accrueFromProfile(person, profile)
+            box.addView(gePrimaryButton(when (profile?.type) {
+                null -> "Imposta paga"
+                PersonnelPayType.MONTHLY -> "Apri paga mensile"
+                else -> "Registra maturato"
+            }) {
+                when {
+                    profile == null -> editPayProfile(person)
+                    // Monthly pay lives in one place only, or it would be counted twice.
+                    profile.type == PersonnelPayType.MONTHLY ->
+                        startActivity(Intent(this, CollaboratorsActivity::class.java).putExtra(EXTRA_PERSON_ID, person.ge360Id))
+                    else -> accrueFromProfile(person, profile)
+                }
             })
             if (profile != null) details.addView(action("Modifica paga predefinita") { editPayProfile(person) })
             box.addView(geSecondaryButton("Assegna a cantiere") { planPerson(person) })
@@ -310,7 +332,7 @@ class CompensationActivity : AppCompatActivity() {
         ))
         body.addView(text(
             "Le ore e i pagamenti storici restano negli archivi precedenti. " +
-                "Le registrazioni in questa schermata non eseguono bonifici e non creano Spese.",
+                "Ogni pagamento registrato qui diventa anche un'uscita in Spese. Non viene eseguito nessun bonifico.",
             12f, false
         ))
         if (scopeToJob && requestedJobId.isNotBlank()) body.addView(text(
@@ -337,7 +359,7 @@ class CompensationActivity : AppCompatActivity() {
                 val balance = ledger.balance(row)
                 card.addView(text("Pagato registrato: ${money(balance.paidCents)} · Residuo: ${money(balance.remainingCents)}", 14f, true))
                 if (balance.remainingCents > 0L) card.addView(gePrimaryButton("Registra pagamento") { recordPayment(row) })
-            } else card.addView(text("Stato: ${row.status.name}", 12f, false))
+            } else card.addView(text("Stato: " + if (row.status == CompensationAccrualStatus.VOIDED) "annullato" else "bozza", 12f, false))
             val allocated = allocationRows[row.ge360Id].orEmpty()
             val residualAllocation = ExpenseControlPolicy
                 .remainingAllocation(row.amountCents, allocated.map { it.cents })
@@ -407,6 +429,14 @@ class CompensationActivity : AppCompatActivity() {
                             else "ATTENZIONE: movimento Spese assente o difforme; riconciliazione da verificare",
                             12f, verified
                         ))
+                        if (PieceworkPay.paymentOf(linkedId) == payment.ge360Id) details.addView(action("ANNULLA PAGAMENTO") {
+                            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Annullare il pagamento?")
+                                .setMessage("${money(payment.amountCents)} del ${payment.recordedAt}: viene tolto dalle Spese e torna da pagare. Lo storico resta in archivio.")
+                                .setNegativeButton("Indietro", null).setPositiveButton("Annulla pagamento") { _, _ ->
+                                    runCatching { PieceworkPay.cancel(applicationContext, payment.ge360Id) }
+                                        .onSuccess { refresh() }.onFailure { toast(it.message ?: "Pagamento non annullato") }
+                                }.show()
+                        })
                         if (verified && guards.none { it.financeUuid == linkedId && it.paymentUuid == payment.ge360Id }) {
                             details.addView(action("VERIFICA E PROTEGGI COLLEGAMENTO") {
                                 runCatching {
@@ -650,7 +680,7 @@ class CompensationActivity : AppCompatActivity() {
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(text("Tipo di paga", 13f, true)); addView(mode)
-            addView(text("Importo settimanale, tariffa al m² o importo a corpo", 13f, false)); addView(rate)
+            addView(text("Importo a settimana, importo al mese, tariffa al m² o importo a corpo", 13f, false)); addView(rate)
         }
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Paga di ${person.name}")
             .setMessage("Valore gestionale predefinito per le prossime registrazioni. Non crea un debito, un pagamento o una busta paga. I compensi storici restano invariati.")
@@ -685,7 +715,7 @@ class CompensationActivity : AppCompatActivity() {
             val amount = runCatching {
                 val cents = parseMoney(rate.text.toString())
                 val qty = if (profile.type == PersonnelPayType.SQUARE_METRE)
-                    BigDecimal(quantity.text.toString().trim().replace(',', '.')) else null
+                    requireNotNull(SquareMetres.parse(quantity.text.toString())) { "Scrivi i m², per esempio 42,5" } else null
                 PersonnelPayRules.amount(profile.type, cents, qty)
             }.getOrNull()
             preview.text = if (amount == null) "Maturato: completa i dati" else "Maturato proposto: " + money(amount)
@@ -708,7 +738,7 @@ class CompensationActivity : AppCompatActivity() {
                 runCatching {
                     val cents = parseMoney(rate.text.toString())
                     val qty = if (profile.type == PersonnelPayType.SQUARE_METRE)
-                        BigDecimal(quantity.text.toString().trim().replace(',', '.')) else null
+                        requireNotNull(SquareMetres.parse(quantity.text.toString())) { "Scrivi i m², per esempio 42,5" } else null
                     val amount = PersonnelPayRules.amount(profile.type, cents, qty)
                     val day = LocalDate.parse(date.text.toString().trim())
                     val start = if (profile.type == PersonnelPayType.WEEKLY) CompensationLedgerRulesV1.isoWeekStart(day) else day
@@ -722,6 +752,7 @@ class CompensationActivity : AppCompatActivity() {
                         PersonnelPayType.WEEKLY -> "Fisso settimanale"
                         PersonnelPayType.SQUARE_METRE -> "${qty!!.stripTrailingZeros().toPlainString()} m² × ${money(cents)}/m²"
                         PersonnelPayType.BODY -> "A corpo"
+                        PersonnelPayType.MONTHLY -> error("La paga mensile si registra da Collaboratori")
                     } + if (note.isBlank()) "" else " · $note"
                     val agreementDescription = if (profile.type == PersonnelPayType.SQUARE_METRE)
                         WorkforceMonthlyReport.quantityDescription(requireNotNull(qty), cents, label) else label
@@ -1143,7 +1174,7 @@ class CompensationActivity : AppCompatActivity() {
         val balance = ledger.balance(row)
         if (balance.remainingCents <= 0L) return
         val input = edit("Pagamento registrato €", true).apply {
-            setText(BigDecimal(balance.remainingCents).movePointLeft(2).toPlainString())
+            setText(MoneyInput.format(balance.remainingCents))
         }
         val paymentDate = edit("Data pagamento (AAAA-MM-GG)").apply {
             setText(LocalDate.now().toString())
@@ -1155,31 +1186,38 @@ class CompensationActivity : AppCompatActivity() {
             addView(paymentDate)
         }
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("Registra pagamento dichiarato")
-            .setMessage("Registra soltanto un pagamento già effettuato. Questa azione non crea una Spesa e non invia un bonifico.")
+            .setTitle("Registra pagamento")
+            .setMessage("Registra soltanto un pagamento già fatto. L'uscita viene scritta anche in Spese. Non viene eseguito nessun bonifico.")
             .setView(form)
             .setNegativeButton("Annulla", null)
             .setPositiveButton("CONFERMA", null)
             .create()
-        dialog.setOnShowListener {
-            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                runCatching {
-                    val cents = parseMoney(input.text.toString())
-                    require(cents > 0L && cents <= balance.remainingCents) {
-                        "Importo superiore al residuo o non valido"
-                    }
-                    ledger.recordPayment(CompensationPaymentEventV1(
-                        ge360Id = UUID.randomUUID().toString(),
-                        accrualGe360Id = row.ge360Id,
-                        kind = CompensationPaymentKind.PAYMENT,
-                        amountCents = cents,
-                        recordedAt = LocalDate.parse(paymentDate.text.toString().trim())
-                    ))
-                }.onSuccess {
-                    dialog.dismiss()
-                    refresh()
-                }.onFailure { toast(it.message ?: "Pagamento non registrato") }
+        // One identifier for the whole form: confirming twice cannot pay twice.
+        val paymentId = UUID.randomUUID().toString()
+        fun attempt(reason: String?) {
+            runCatching {
+                val cents = parseMoney(input.text.toString())
+                require(cents > 0L && cents <= balance.remainingCents) { "Importo superiore al residuo o non valido" }
+                val paidOn = LocalDate.parse(paymentDate.text.toString().trim())
+                require(!paidOn.isAfter(LocalDate.now())) { "La data del pagamento è nel futuro" }
+                val owner = ledger.agreements().single { it.ge360Id == row.agreementGe360Id }.collaboratorGe360Id
+                PieceworkPay.pay(applicationContext, daily.getPersonnel(owner) ?: PersonnelRecord(name = "Collaboratore"),
+                    row, cents, paidOn, "", paymentId, reason)
+            }.onSuccess {
+                dialog.dismiss()
+                refresh()
+                toast("Pagamento registrato anche in Spese")
+            }.onFailure { error ->
+                if (error is it.edilmilan.ge360.spese.PossibleDuplicateExpense)
+                    androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Pagamento già presente?")
+                        .setMessage("In Spese c'è già un'uscita con stessa data, importo, categoria e cantiere.")
+                        .setNegativeButton("Controllo prima", null)
+                        .setPositiveButton("È un altro pagamento") { _, _ -> attempt("Pagamento distinto confermato da Compensi") }.show()
+                else toast(error.message ?: "Pagamento non registrato")
             }
+        }
+        dialog.setOnShowListener {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener { attempt(null) }
         }
         dialog.show()
     }
@@ -1189,14 +1227,18 @@ class CompensationActivity : AppCompatActivity() {
             .format(BigDecimal(cents).movePointLeft(2))
 
     private fun parseMoney(raw: String): Long {
-        val cleaned = raw.trim().replace("€", "").replace(" ", "").replace(',', '.')
-        return BigDecimal(cleaned).movePointRight(2)
-            .setScale(0, RoundingMode.UNNECESSARY).longValueExact()
+        return requireNotNull(MoneyInput.cents(raw)) { "Importo non valido: scrivi per esempio 1.250,50" }
     }
 
     private fun edit(hintText: String, numeric: Boolean = false) = geInput(hint = hintText,
         inputType = if (numeric) InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            else InputType.TYPE_CLASS_TEXT)
+            else InputType.TYPE_CLASS_TEXT).apply {
+        // Some phones drop the separator they do not expect, even from a prefilled amount: accept both.
+        if (numeric) {
+            keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789.,")
+            setRawInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        }
+    }
     private fun text(value: String, size: Float, bold: Boolean) = TextView(this).apply {
         text = value
         textSize = size
@@ -1207,4 +1249,6 @@ class CompensationActivity : AppCompatActivity() {
     private fun action(label: String, pressed: () -> Unit) = geSecondaryButton(label, pressed)
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    companion object { const val EXTRA_PERSON_ID = "ge360.compensation.person_id" }
 }

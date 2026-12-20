@@ -126,3 +126,14 @@ Prima di considerare il sync verificato end-to-end servono:
 ## Fase successiva
 
 Il passo successivo del Sync Engine è il **pull sicuro Linux → Android**. Prima di abilitarlo occorre definire merge/deletion semantics per ogni modulo; non va implementato come semplice `replaceAll` automatico perché potrebbe sovrascrivere modifiche locali offline.
+
+## Aggiornamento del ponte (19 dicembre 2026)
+
+Codice non ancora compilato. Server di riferimento: `GE360-Backend`, ramo `feature/ge360-unificato`.
+
+- L'app legge `syncModules` da `/api/v1/capabilities` e invia solo i moduli che il server dichiara. Gli altri restano in coda, con un messaggio chiaro.
+- L'Agenda viene inviata solo con le voci di lavoro. Gli impegni privati restano sul telefono.
+- Sincronizzazione automatica ogni ora circa, attiva se server e token sono configurati. Si spegne da Altro > Sincronizzazione automatica. I conflitti sono segnalati, mai sovrascritti.
+- Foto e PDF dello scanner vengono copiati nel File Vault, in automatico solo con rete senza limiti di dati. Cancellare una foto sul telefono non cancella la copia sul server.
+- Un modulo intero si può rileggere fino a 32 MB (prima 2 MB).
+- Non ancora presente: il ripristino di tutti i moduli dal server su un telefono nuovo. Per quello resta il backup di GE360.

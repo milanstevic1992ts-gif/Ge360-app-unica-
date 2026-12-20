@@ -681,6 +681,33 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         return note
     }
 
+    fun setNotePinned(note: JobsiteNote, pinned: Boolean): JobsiteNote {
+        val now = maxOf(System.currentTimeMillis(), note.updatedAt + 1L)
+        check(writableDatabase.update(NOTES, ContentValues().apply { put("pinned", if (pinned) 1 else 0); put("updated_at", now) },
+            "id=? AND ge360_id=?", arrayOf(note.id.toString(), note.ge360Id)) == 1) { "Nota non più presente" }
+        return note.copy(pinned = pinned, updatedAt = now)
+    }
+
+    /** Cosa da fare del cantiere (burocrazia o pratica), con una scadenza facoltativa. */
+    fun addTodo(jobsite: JobsiteRecord, title: String, phase: String, due: java.time.LocalDate?): WorkflowTask {
+        val cleaned = title.trim()
+        require(cleaned.isNotBlank()) { "Scrivi cosa c'è da fare" }
+        require(phase in JobsiteTodoPolicy.PHASES) { "Tipo non valido" }
+        val task = WorkflowTask(
+            jobsiteId = jobsite.ge360Id,
+            workType = jobsite.workType,
+            phase = phase,
+            sortOrder = maxOrder(jobsite.ge360Id) + 10,
+            title = cleaned,
+            normalizedTitle = normalize(cleaned),
+            source = WorkflowSources.MANUAL,
+            operationsDate = due?.toString()
+        )
+        saveTask(task)
+        signalReminderChange()
+        return task
+    }
+
     fun deleteNote(note: JobsiteNote) {
         writableDatabase.delete(NOTES, "id=?", arrayOf(note.id.toString()))
         recordEvent(note.jobsiteId, "NOTE_DELETE", "Nota rimossa", note.text.take(120), note.ge360Id)

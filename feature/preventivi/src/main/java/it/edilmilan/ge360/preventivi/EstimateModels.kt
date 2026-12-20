@@ -85,7 +85,12 @@ data class EstimateRecord(
     var createdAt: Long = System.currentTimeMillis(),
     var updatedAt: Long = System.currentTimeMillis(),
     var items: MutableList<EstimateItem> = mutableListOf(),
-    var calculationVersion: Int = 2
+    var calculationVersion: Int = 2,
+    // Dati facoltativi: restano vuoti nei preventivi creati prima della v9.
+    var clientFirstName: String = "",
+    var clientLastName: String = "",
+    var workAddress: String = "",
+    var workFloor: String = ""
 )
 
 data class EstimateTotals(val subtotal: Double, val discount: Double, val surcharge: Double, val rounding: Double, val finalTotal: Double)

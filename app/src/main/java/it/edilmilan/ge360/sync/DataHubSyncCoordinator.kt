@@ -10,6 +10,7 @@ import java.net.SocketTimeoutException
 import java.io.IOException
 import it.edilmilan.ge360.core.backup.BackupOperationGate
 import it.edilmilan.ge360.core.backup.RestoreRecoveryState
+import it.edilmilan.ge360.agenda.AgendaStore
 import it.edilmilan.ge360.attrezzi.ToolsStore
 import it.edilmilan.ge360.attrezzi.CustomWorkPackStore
 import it.edilmilan.ge360.attrezzi.VanPreparationPlan
@@ -192,7 +193,8 @@ object DataHubSyncCoordinator {
         }.keys.sorted()
         val remoteState = state[PULL_MODULE] ?: error("Messaggi non presenti sul server")
         val remote = MessagePullProtocol.parse(http.request(config, "/api/v1/sync/module/messaggi",
-            timeoutMs = STATE_TIMEOUT_MS, followRedirects = false).jsonObject(), remoteState)
+            timeoutMs = MODULE_TIMEOUT_MS, followRedirects = false,
+            maxResponseChars = JsonHttpClient.MAX_MODULE_CHARS).jsonObject(), remoteState)
         val store = TemplateStore(context)
         val local = try { JSONObject(store.exportJson()).apply { remove("exportedAt") } }
             finally { store.close() }
@@ -281,7 +283,8 @@ object DataHubSyncCoordinator {
         val remote = c.server[name] ?: error("Modulo assente sul server: nessuna sostituzione consentita")
         // Name is taken only from the known local module list.
         val wire = JsonHttpClient().request(c.config, "/api/v1/sync/module/$name",
-            timeoutMs = STATE_TIMEOUT_MS, followRedirects = false).jsonObject()
+            timeoutMs = MODULE_TIMEOUT_MS, followRedirects = false,
+            maxResponseChars = JsonHttpClient.MAX_MODULE_CHARS).jsonObject()
         require(wire.get("name") == name && wire.get("schema") == local.schema &&
             wire.get("serverRevision") is Number &&
             wire.get("serverRevision").toString() == remote.revision.toString() &&
@@ -350,6 +353,7 @@ object DataHubSyncCoordinator {
 
     private const val MIN_INTERVAL_MS = 15_000L
     private const val STATE_TIMEOUT_MS = 10_000
+    private const val MODULE_TIMEOUT_MS = 30_000
     private const val PUSH_TIMEOUT_MS = 30_000
     private val running = AtomicBoolean(false)
     @Volatile private var lastAttemptElapsed: Long? = null
@@ -381,7 +385,6 @@ object DataHubSyncCoordinator {
         callback: ((SyncSummary) -> Unit)? = null
     ) {
         val app = context.applicationContext
-        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (persistenceUncertain) {
             deliver(callback, skipped("Salvataggio revisioni non confermato: riavvia GE360 prima di riprovare"))
             return
@@ -400,30 +403,43 @@ object DataHubSyncCoordinator {
         lastAttemptElapsed = elapsed
         try {
             thread(name = "ge360-datahub-sync", isDaemon = true) {
-                var result = SyncSummary(true, 0, 0, 0, 1, "Sincronizzazione non completata")
-                try {
-                    prefs.edit().putLong(KEY_LAST_ATTEMPT, System.currentTimeMillis()).apply()
-                    result = try {
-                        BackupOperationGate.runExclusive {
-                            RestoreRecoveryState.journal(app).requireIdle()
-                            syncNow(app)
-                        }
-                    } catch (error: Exception) {
-                        SyncSummary(true, 0, 0, 0, 1, failureMessage(error, false))
-                    }
-                    val editor = prefs.edit().putString(KEY_LAST_STATUS, result.message)
-                    if (result.ok) editor.putLong(KEY_LAST_SUCCESS, System.currentTimeMillis())
-                    editor.apply()
-                } catch (_: Exception) {
-                    result = SyncSummary(true, 0, 0, 0, 1, "Errore salvataggio stato sincronizzazione")
-                } finally {
-                    running.set(false)
-                    deliver(callback, result)
-                }
+                deliver(callback, runClaimed(app))
             }
         } catch (_: Exception) {
             running.set(false)
             deliver(callback, SyncSummary(true, 0, 0, 0, 1, "Impossibile avviare sincronizzazione"))
+        }
+    }
+
+    /** Background entry point: same rules as [syncAsync], on the caller's worker thread. */
+    fun syncBlocking(context: Context): SyncSummary {
+        if (persistenceUncertain) return skipped("Salvataggio revisioni non confermato: riavvia GE360 prima di riprovare")
+        if (!running.compareAndSet(false, true)) return skipped("Sincronizzazione già in corso")
+        lastAttemptElapsed = SystemClock.elapsedRealtime()
+        return runClaimed(context.applicationContext)
+    }
+
+    /** The caller already owns [running]; it is always released here. */
+    private fun runClaimed(app: Context): SyncSummary {
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return try {
+            prefs.edit().putLong(KEY_LAST_ATTEMPT, System.currentTimeMillis()).apply()
+            val result = try {
+                BackupOperationGate.runExclusive {
+                    RestoreRecoveryState.journal(app).requireIdle()
+                    syncNow(app)
+                }
+            } catch (error: Exception) {
+                SyncSummary(true, 0, 0, 0, 1, failureMessage(error, false))
+            }
+            val editor = prefs.edit().putString(KEY_LAST_STATUS, result.message)
+            if (result.ok) editor.putLong(KEY_LAST_SUCCESS, System.currentTimeMillis())
+            editor.apply()
+            result
+        } catch (_: Exception) {
+            SyncSummary(true, 0, 0, 0, 1, "Errore salvataggio stato sincronizzazione")
+        } finally {
+            running.set(false)
         }
     }
 
@@ -505,6 +521,12 @@ object DataHubSyncCoordinator {
                 pending = pendingCount(context), offline = offline)
         }
 
+        // Ask what this server accepts: one unknown module would reject the whole request.
+        val supported = DataHubProtocol.supported(
+            runCatching { http.request(config, "/api/v1/capabilities", timeoutMs = STATE_TIMEOUT_MS,
+                followRedirects = false).jsonObject() }.getOrNull(), fingerprints.keys)
+        val unsupported = fingerprints.keys.filter { it !in supported && it !in server }.sorted()
+
         val ready = linkedMapOf<String, JSONObject>()
         val bases = linkedMapOf<String, Int>()
         val conflictNames = linkedSetOf<String>()
@@ -513,7 +535,7 @@ object DataHubSyncCoordinator {
         var pushed = 0
         var failed = 0
         var uncertain = 0
-        snapshots.forEach { snapshot ->
+        snapshots.filter { it.name !in unsupported }.forEach { snapshot ->
             val name = snapshot.name
             val current = server[name]
             val revision = current?.revision ?: 0
@@ -551,9 +573,8 @@ object DataHubSyncCoordinator {
 
         if (ready.isNotEmpty() && !persistenceUncertain) {
             val device = deviceId(prefs)
-            // Keep compensi isolated for compatibility with older backends.
-            val batches = listOf(ready.keys.filter { it != "compensi" }, ready.keys.filter { it == "compensi" })
-                .filter { it.isNotEmpty() }
+            // Older backends may reject either new module. Do not lose legacy acknowledgements.
+            val batches = DataHubProtocol.pushBatches(ready.keys)
             for (names in batches) {
                 if (persistenceUncertain || Thread.currentThread().isInterrupted) {
                     failed += names.size
@@ -634,11 +655,12 @@ object DataHubSyncCoordinator {
             issues += "Invio sospeso: persistenza non confermata"
         }
 
-        check(pushed + unchanged + failed + uncertain + conflictNames.size == snapshots.size)
+        check(pushed + unchanged + failed + uncertain + conflictNames.size + unsupported.size == snapshots.size)
         val pending = pendingCount(context)
         val message = buildString {
             append("Data Hub: $pushed aggiornati, $unchanged invariati · $pending in coda")
             if (conflictNames.isNotEmpty()) append(" · ${conflictNames.size} conflitti [${conflictNames.sorted().joinToString(", ")}]")
+            if (unsupported.isNotEmpty()) append(" · server da aggiornare per: ${unsupported.joinToString(", ")}")
             if (failed > 0) append(" · $failed errori")
             if (uncertain > 0) append(" · $uncertain esiti non confermati")
             if (retired.isNotEmpty()) append(" · moduli in coda non più disponibili")
@@ -687,7 +709,9 @@ object DataHubSyncCoordinator {
                 snapshot("attrezzi", toolsPayload(tools.exportJson(forSync = true), VanPreparationStore(context).list())),
                 snapshot("attrezzi_custom_packs", customWorkPacks.exportJson()),
                 snapshot("galleria", gallery.exportJson()),
-                snapshot("fisco_settings", fiscalSettingsJson(context))
+                snapshot("fisco_settings", fiscalSettingsJson(context)),
+                // Only WORK entries: private ones never leave the phone.
+                snapshot("agenda", AgendaStore(context).exportForSyncJson())
             )
         } finally {
             clients.close()

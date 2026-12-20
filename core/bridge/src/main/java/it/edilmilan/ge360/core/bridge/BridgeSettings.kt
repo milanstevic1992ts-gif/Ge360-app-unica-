@@ -12,7 +12,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-enum class BridgeService(val key: String) { MARKETING("marketing"), JARVIS("jarvis") }
+enum class BridgeService(val key: String) { MARKETING("marketing"), JARVIS("jarvis"), ULTRON("ultron") }
 
 data class BridgeServiceConfig(
     val baseUrl: String = "",
@@ -94,7 +94,7 @@ class SecureBridgeSettings(private val context: Context) {
             // Retain the live endpoint and consent when any local token exists.
             if (current.token.isNotBlank() ||
                 prefs.getString("${service.key}_token", "").orEmpty().isNotBlank() ||
-                service == BridgeService.JARVIS) return@forEach
+                service == BridgeService.JARVIS || service == BridgeService.ULTRON) return@forEach
             save(service, source.optString("baseUrl", current.baseUrl), "", false)
         }
     }

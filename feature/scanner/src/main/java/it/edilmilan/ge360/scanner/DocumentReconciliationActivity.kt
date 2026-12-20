@@ -69,7 +69,7 @@ class DocumentReconciliationActivity : AppCompatActivity() {
                 line("Nessuna fattura collegata")
                 val candidates=all.filter { DocumentReconciliation.compatible(it,doc) }
                 body.addView(geSecondaryButton("Scegli fattura compatibile") {
-                    if(candidates.isEmpty()) toast("Nessuna fattura compatibile nello stesso cantiere")
+                    if(candidates.isEmpty()) toast("Nessuna fattura compatibile dello stesso fornitore")
                     else geSearchChoice("Fatture",candidates.map(::title)) { i -> uuid=candidates[i].ge360Id; reload() }
                 })
             }
@@ -102,9 +102,9 @@ class DocumentReconciliationActivity : AppCompatActivity() {
                     .sortedWith(compareByDescending<ScannerDocument> { DocumentReconciliation.number(it.documentNumber) in refs }
                         .thenByDescending { it.documentDate })
             }.getOrElse { toast("Collegamenti non leggibili: verifica archivio"); return@geSecondaryButton }
-            if(pending.size>=DocumentReconciliation.MAX_DDTS) toast("Massimo 20 DDT per fattura")
+            if(pending.size>=DocumentReconciliation.MAX_DDTS) toast("Massimo ${DocumentReconciliation.MAX_DDTS} DDT per fattura")
             else if(candidates.isEmpty()) toast("Nessun DDT compatibile disponibile")
-            else geSearchChoice("DDT stesso fornitore e cantiere",candidates.map {
+            else geSearchChoice("DDT dello stesso fornitore",candidates.map {
                 (if(DocumentReconciliation.number(it.documentNumber) in refs) "Riferimento OCR · " else "")+title(it)
             }) { i -> pending += candidates[i].ge360Id; render() }
         })
@@ -129,10 +129,11 @@ class DocumentReconciliationActivity : AppCompatActivity() {
             val missing=refs-selected.map { DocumentReconciliation.number(it.documentNumber) }.toSet()
             if(missing.isNotEmpty()) line("Riferimenti non selezionati: "+missing.sorted().joinToString(", "))
         }
+        allocationSection(doc,all)
         body.addView(gePrimaryButton("Conferma collegamenti") {
             if(selected.isEmpty() || selected.size!=pending.size) { toast("Seleziona DDT validi oppure scollega tutti"); return@gePrimaryButton }
             MaterialAlertDialogBuilder(this).setTitle("Confermi la riconciliazione?")
-                .setMessage("Ho confrontato i PDF completi, i riferimenti, il fornitore e il cantiere. Le differenze OCR non attestano una consegna né un debito. Confermando sostituisco i collegamenti con quelli selezionati; nessuna spesa, giacenza o quantità registrata verrà modificata.")
+                .setMessage("Ho confrontato i PDF completi, i riferimenti e il fornitore. Le differenze OCR non attestano una consegna né un debito. Confermando sostituisco i collegamenti con quelli selezionati; nessuna spesa, giacenza o quantità registrata verrà modificata.")
                 .setNegativeButton("Annulla",null).setPositiveButton("Conferma") { _,_ ->
                     runCatching { DocumentStore(this).use { it.confirmDdtLinks(doc,selected) } }
                         .onSuccess { toast("Collegamenti confermati"); reload() }
@@ -140,11 +141,54 @@ class DocumentReconciliationActivity : AppCompatActivity() {
                 }.show()
         })
         if(doc.ddtReconciliation.isNotBlank()) clearButton(doc)
+        body.addView(geSecondaryButton("Quadra gli importi") {
+            startActivity(Intent(this,InvoiceSquareActivity::class.java).putExtra(InvoiceSquareActivity.EXTRA_INVOICE_ID,doc.ge360Id))
+        })
         body.addView(geSecondaryButton("Importi e pagamenti fattura") {
             startActivity(Intent(this,InvoiceReviewActivity::class.java).putExtra(InvoiceReviewActivity.EXTRA_DOCUMENT_ID,doc.ge360Id))
         })
-        line("Una fattura può collegare fino a 20 DDT. Un DDT non può essere attribuito a più fatture da questo flusso. Il confronto non modifica magazzino o Spese.")
+        line("Qui confronti le quantità. Per gli importi usa la quadratura. Un DDT può stare in una sola fattura.")
     }
+    private fun euro(cents: Long) = "€ %,.2f".format(java.util.Locale.ITALY, cents / 100.0)
+
+    /** Fattura di fine mese: anteprima della ripartizione sui cantieri tramite i DDT richiamati. */
+    private fun allocationSection(doc: ScannerDocument, all: List<ScannerDocument>) {
+        val result = runCatching { MonthlyInvoiceAllocation.allocate(doc, all) }.getOrElse {
+            line("Ripartizione non disponibile: archivio collegamenti non leggibile"); return
+        }
+        body.addView(geSignatureText("Ripartizione sui cantieri",GeType.H3,true))
+        if (result.shares.isEmpty()) line("Nessuna ripartizione possibile per ora.")
+        result.shares.forEach { share ->
+            line(share.jobsiteTitle.ifBlank { "Senza cantiere" } + " · " + euro(share.taxableCents) +
+                " imponibile · DDT " + share.ddtNumbers.joinToString(", "))
+        }
+        if (result.estimated) line("Stima per numero di DDT: i prodotti non coincidono riga per riga.")
+        if (result.missingDdtNumbers.isNotEmpty())
+            line("Richiamati in fattura ma non caricati: " + result.missingDdtNumbers.joinToString(", "))
+        if (result.unbilled.isNotEmpty())
+            line("DDT del periodo non fatturati: " + result.unbilled.joinToString(", ") { it.documentNumber + " del " + it.documentDate })
+        result.warnings.forEach(::line)
+        val saved = runCatching { InvoiceAllocationStore(this).use { it.forInvoice(doc.ge360Id) } }.getOrDefault(emptyList())
+        val stale = saved.isNotEmpty() && saved.first().invoiceFingerprint != DocumentReconciliation.fingerprint(doc)
+        when {
+            saved.isEmpty() -> line("Non ancora confermata.")
+            stale -> line("Confermata, ma la fattura è cambiata dopo: riconferma la ripartizione.")
+            else -> line("Confermata il " + java.text.DateFormat.getDateInstance().format(java.util.Date(saved.first().confirmedAt)) +
+                " · IVA a credito per cantiere: " + saved.joinToString(" · ") { it.jobsiteTitle.ifBlank { "Senza cantiere" } + " " + euro(it.vatCents) })
+        }
+        if (result.shares.isNotEmpty()) body.addView(gePrimaryButton(if (saved.isEmpty()) "Conferma ripartizione sui cantieri" else "Riconferma ripartizione") {
+            MaterialAlertDialogBuilder(this).setTitle("Confermi la ripartizione?")
+                .setMessage(result.shares.joinToString("\n") { (it.jobsiteTitle.ifBlank { "Senza cantiere" }) + ": " + euro(it.taxableCents) } +
+                    "\n\nIl costo va sui cantieri per margine e statistiche. Non crea uscite di cassa: i pagamenti della fattura restano a parte.")
+                .setNegativeButton("Annulla", null)
+                .setPositiveButton("Conferma") { _, _ ->
+                    runCatching { InvoiceAllocationStore(this).use { it.confirm(doc, result) } }
+                        .onSuccess { toast("Ripartizione salvata su ${it.size} cantieri"); render() }
+                        .onFailure { toast(it.message ?: "Ripartizione non salvata") }
+                }.show()
+        })
+    }
+
     private fun clearButton(doc: ScannerDocument) {
         body.addView(geSecondaryButton("Scollega tutti i DDT") {
             MaterialAlertDialogBuilder(this).setTitle("Rimuovere tutti i collegamenti?")

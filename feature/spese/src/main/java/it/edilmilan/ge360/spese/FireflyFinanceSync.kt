@@ -3,6 +3,7 @@ package it.edilmilan.ge360.spese
 import android.content.Context
 import it.edilmilan.ge360.core.bridge.BridgeHttpException
 import it.edilmilan.ge360.core.bridge.BridgeService
+import it.edilmilan.ge360.core.bridge.BridgeServiceConfig
 import it.edilmilan.ge360.core.bridge.JsonHttpClient
 import it.edilmilan.ge360.core.bridge.SecureBridgeSettings
 import it.edilmilan.ge360.core.common.ui.GeLog
@@ -17,17 +18,21 @@ data class FireflySyncResult(
     val message: String,
     val fireflyId: String = "",
     /** True quando non si sa se la transazione e' stata creata. */
-    val uncertain: Boolean = false
+    val uncertain: Boolean = false,
+    /** True quando nulla e' partito: il movimento aspetta, senza errori. */
+    val deferred: Boolean = false
 )
 
 data class FireflyBatchResult(
     val synced: Int,
     val failed: Int,
     /** Movimenti saltati perche' il loro esito precedente e' ignoto. */
-    val skippedUncertain: Int = 0
+    val skippedUncertain: Int = 0,
+    /** Motivo per cui non e' partito nulla; vuoto se l'invio e' stato tentato. */
+    val unavailable: String = ""
 ) {
     val message: String
-        get() = buildString {
+        get() = if (unavailable.isNotBlank()) unavailable else buildString {
             append("Firefly: $synced sincronizzati")
             if (failed > 0) append(" · $failed errori")
             if (skippedUncertain > 0) append(" · $skippedUncertain da verificare")
@@ -57,24 +62,38 @@ data class FireflyBatchResult(
  *    ignora la chiave, ed e' quella che protegge oggi.
  */
 object FireflyFinanceSync {
+    private const val PREFS = "ge360_firefly"
+    private const val KEY_ENABLED = "enabled"
+    private const val KEY_DELETES = "deletes"
+    private const val MAX_DELETE_ATTEMPTS = 10
+    private const val OPENING_LIMIT = 30
+    private const val STATUS_TIMEOUT_MS = 6_000
 
-    fun syncAsync(
-        context: Context,
-        record: FinanceRecord,
-        callback: ((FireflySyncResult) -> Unit)? = null
-    ) {
+    /** One movement at a time: two parallel sends of the same one would create two transactions. */
+    private val lock = Any()
+
+    /**
+     * Nothing was sent, so the movement simply waits. Firefly switched off on the server, or the
+     * phone without Tailscale, must never lock a movement as "uncertain".
+     */
+    private class FireflyUnavailable(message: String) : Exception(message)
+
+    /** Last known answer of the server: when Firefly is off the screens do not mention it. */
+    fun enabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
+
+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun syncAsync(context: Context, record: FinanceRecord, callback: ((FireflySyncResult) -> Unit)? = null) {
         val app = context.applicationContext
         thread(name = "ge360-firefly-${record.ge360Id.take(8)}", isDaemon = true) {
-            val store = FinanceStore(app)
-            val result = runCatching { syncNow(app, record) }
-                .fold(
-                    onSuccess = { fireflyId ->
-                        store.markFireflySynced(record.ge360Id, fireflyId)
-                        FireflySyncResult(true, "Sincronizzato con Firefly", fireflyId)
-                    },
-                    onFailure = { error -> recordFailure(store, record, error) }
-                )
-            store.close()
+            val result = FinanceStore(app).use { store ->
+                try {
+                    val config = reachable(app)
+                    sendOne(store, config, record.ge360Id, includeUncertain = false)
+                } catch (error: FireflyUnavailable) {
+                    FireflySyncResult(false, error.message.orEmpty(), deferred = true)
+                }
+            }
             callback?.invoke(result)
         }
     }
@@ -104,26 +123,108 @@ object FireflyFinanceSync {
         thread(name = "ge360-firefly-retry", isDaemon = true) {
             var synced = 0
             var failed = 0
-            val store = FinanceStore(app)
-            pending.forEach { record ->
-                runCatching { syncNow(app, record) }
-                    .onSuccess { fireflyId ->
-                        store.markFireflySynced(record.ge360Id, fireflyId)
-                        synced++
+            var unavailable = ""
+            FinanceStore(app).use { store ->
+                try {
+                    val config = reachable(app)
+                    flushDeletes(app, config)
+                    for (record in pending) {
+                        val result = sendOne(store, config, record.ge360Id, includeUncertain)
+                        if (result.ok) synced++ else failed++
+                        // The connection broke: sending the others would only make them uncertain too.
+                        if (result.uncertain) break
                     }
-                    .onFailure { error ->
-                        recordFailure(store, record, error)
-                        failed++
-                    }
+                } catch (error: FireflyUnavailable) {
+                    unavailable = error.message.orEmpty()
+                }
             }
-            store.close()
-            callback?.invoke(
-                FireflyBatchResult(
-                    synced = synced,
-                    failed = failed,
-                    skippedUncertain = if (includeUncertain) 0 else uncertain.size
-                )
-            )
+            callback?.invoke(FireflyBatchResult(synced, failed, if (includeUncertain) 0 else uncertain.size, unavailable))
+        }
+    }
+
+    /** Quiet attempt when Spese opens: payments recorded in other sections reach Firefly too. */
+    fun syncOpening(context: Context, callback: (FireflyBatchResult) -> Unit) {
+        val app = context.applicationContext
+        if (!enabled(app)) {
+            // Firefly may have been switched on after the last check: only ask, send from the next time.
+            thread(name = "ge360-firefly-status", isDaemon = true) { runCatching { reachable(app) } }
+            return
+        }
+        thread(name = "ge360-firefly-opening", isDaemon = true) {
+            val waiting = runCatching { FinanceStore(app).use { it.all() } }.getOrDefault(emptyList())
+                .filter { it.fireflyStatus == FireflySyncStatus.PENDING || it.fireflyStatus == FireflySyncStatus.ERROR }
+                .take(OPENING_LIMIT)
+            if (waiting.isNotEmpty() || pendingDeletes(app).length() > 0) syncPendingAsync(app, waiting, callback = callback)
+        }
+    }
+
+    /** A movement deleted here must not stay in the Firefly balance. Kept in a queue until it is confirmed. */
+    fun deleteAsync(context: Context, fireflyId: String) {
+        if (fireflyId.isBlank()) return
+        val app = context.applicationContext
+        synchronized(lock) { saveDeletes(app, pendingDeletes(app).put(fireflyId.trim(), 0)) }
+        thread(name = "ge360-firefly-delete", isDaemon = true) {
+            runCatching { flushDeletes(app, reachable(app)) }
+        }
+    }
+
+    private fun pendingDeletes(context: Context): JSONObject =
+        runCatching { JSONObject(prefs(context).getString(KEY_DELETES, "{}").orEmpty()) }.getOrDefault(JSONObject())
+
+    private fun saveDeletes(context: Context, value: JSONObject) {
+        prefs(context).edit().putString(KEY_DELETES, value.toString()).commit()
+    }
+
+    private fun flushDeletes(context: Context, config: BridgeServiceConfig) = synchronized(lock) {
+        val queue = pendingDeletes(context)
+        for (id in queue.keys().asSequence().toList()) {
+            try {
+                JsonHttpClient().request(config, "/api/v1/integrations/firefly/transactions/$id", method = "DELETE")
+                queue.remove(id)
+            } catch (error: BridgeHttpException) {
+                // The server answers the same way when it was already removed by hand: do not insist forever.
+                val attempts = queue.optInt(id) + 1
+                if (attempts >= MAX_DELETE_ATTEMPTS) queue.remove(id) else queue.put(id, attempts)
+            } catch (_: IOException) {
+                break
+            }
+        }
+        saveDeletes(context, queue)
+    }
+
+    /** Asks the server before sending anything: a failure here proves that nothing was created. */
+    private fun reachable(context: Context): BridgeServiceConfig {
+        val config = SecureBridgeSettings(context).get(BridgeService.JARVIS)
+        if (!config.configured) {
+            prefs(context).edit().putBoolean(KEY_ENABLED, false).apply()
+            throw FireflyUnavailable("Server GE360 non configurato")
+        }
+        val status = try {
+            JsonHttpClient().request(config, "/api/v1/integrations/firefly/status", timeoutMs = STATUS_TIMEOUT_MS).jsonObject()
+        } catch (_: Exception) {
+            throw FireflyUnavailable("Server non raggiungibile: i movimenti restano in attesa")
+        }
+        val configured = status.optBoolean("configured")
+        prefs(context).edit().putBoolean(KEY_ENABLED, configured).apply()
+        if (!configured) throw FireflyUnavailable("Firefly non è attivo sul server")
+        if (!status.optBoolean("reachable")) throw FireflyUnavailable("Firefly non risponde: i movimenti restano in attesa")
+        return config
+    }
+
+    private fun sendOne(store: FinanceStore, config: BridgeServiceConfig, uuid: String,
+                        includeUncertain: Boolean): FireflySyncResult = synchronized(lock) {
+        // Read again inside the lock: it may have been corrected, deleted or already sent.
+        val record = store.getByGe360Id(uuid) ?: return@synchronized FireflySyncResult(true, "Movimento non più presente")
+        if (record.fireflyStatus == FireflySyncStatus.SYNCED)
+            return@synchronized FireflySyncResult(true, "Sincronizzato con Firefly", record.fireflyId)
+        if (record.fireflyStatus == FireflySyncStatus.UNCERTAIN && record.fireflyId.isBlank() && !includeUncertain)
+            return@synchronized FireflySyncResult(false, "Da verificare su Firefly", uncertain = true)
+        try {
+            val fireflyId = syncNow(config, record)
+            store.markFireflySynced(record.ge360Id, fireflyId, record.updatedAt)
+            FireflySyncResult(true, "Sincronizzato con Firefly", fireflyId)
+        } catch (error: Exception) {
+            recordFailure(store, record, error)
         }
     }
 
@@ -189,17 +290,12 @@ object FireflyFinanceSync {
         }
     }
 
-    private fun syncNow(context: Context, record: FinanceRecord): String {
-        val config = SecureBridgeSettings(context).get(BridgeService.JARVIS)
-        require(config.configured) {
-            "Backend GE360 non configurato: configura Jarvis/Data Hub nelle impostazioni"
-        }
-
+    private fun syncNow(config: BridgeServiceConfig, record: FinanceRecord): String {
         val body = JSONObject()
             .put("kind", if (record.type == FinanceType.INCOME) "income" else "expense")
             .put("amount_cents", amountCents(record.amount))
             .put("occurred_at", record.date)
-            .put("description", record.note.ifBlank { record.category })
+            .put("description", ExpenseOverview.readableNote(record.note).lines().first().ifBlank { record.category })
             .put("source_record_id", record.ge360Id)
             .put("category", record.category)
             .put("jobsite", jobsiteLabel(record))

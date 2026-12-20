@@ -4,9 +4,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SmartNavigationTest {
-    @Test fun tabsOpenOperationalArchivesDirectly() {
+    @Test fun estimateAndAccountsTabsStayInShell() {
         assertEquals(SmartNavigation.Route.JOBSITES, SmartNavigation.tabRoute(R.id.nav_cantieri))
-        assertEquals(SmartNavigation.Route.ESTIMATES, SmartNavigation.tabRoute(R.id.nav_preventivi))
+        assertNull(SmartNavigation.tabRoute(R.id.nav_preventivi))
+        assertNull(SmartNavigation.tabRoute(R.id.nav_conti))
         assertEquals(SmartNavigation.Route.FLOOR_PLANS, SmartNavigation.tabRoute(R.id.nav_rilievi))
         assertNull(SmartNavigation.tabRoute(R.id.nav_home))
         assertNull(SmartNavigation.tabRoute(R.id.nav_altro))

@@ -26,7 +26,9 @@ object CompensationCostReport {
         val confirmed=accruals.filter { it.status == CompensationAccrualStatus.CONFIRMED }
         val confirmedIds=confirmed.map { it.ge360Id }.toSet()
         require(allocations.all { it.accrualId in confirmedIds })
-        require(payments.all { it.accrualGe360Id in confirmedIds })
+        // A voided accrual keeps its reversed payments in the history: they carry no cost.
+        val accrualIds=accruals.map { it.ge360Id }.toSet()
+        require(payments.all { it.accrualGe360Id in accrualIds })
         val allocationsByAccrual=allocations.groupBy { it.accrualId }
         val paymentsByAccrual=payments.groupBy { it.accrualGe360Id }
         val byAgreement = agreements.associateBy { it.ge360Id }

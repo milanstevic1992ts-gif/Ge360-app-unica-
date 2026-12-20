@@ -83,7 +83,7 @@ class ToolsActivity : AppCompatActivity() {
         val modeBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(MODE_PREP to "Preparazione", MODE_CATALOG to "Catalogo", MODE_REQUESTS to "Richieste", MODE_TASKS to "Squadra").forEach { (id, label) ->
             modeBar.addView(MaterialButton(this).apply {
-                text = label; textSize = 11f
+                text = label; textSize = 12f
                 setOnClickListener { mode = id; refresh() }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(6) })
         }

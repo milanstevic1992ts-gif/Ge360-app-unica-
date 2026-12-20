@@ -196,7 +196,7 @@ class VanModeActivity : AppCompatActivity() {
 
     private fun dateButton(label: String, action: () -> Unit) = MaterialButton(this).apply {
         text = label
-        textSize = 11f
+        textSize = 12f
         minHeight = dp(44)
         setOnClickListener { action() }
         layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)

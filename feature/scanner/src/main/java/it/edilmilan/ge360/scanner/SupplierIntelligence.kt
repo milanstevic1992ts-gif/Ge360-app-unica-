@@ -13,6 +13,13 @@ object SupplierIntelligence {
         return n.takeIf { InvoiceIntelligence.validItalianVat(it) }
     }
     fun name(raw: String): String = raw.trim().uppercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+    private val legalForm = Regex("\\b(?:S ?R ?L ?S?|S ?P ?A|S ?N ?C|S ?A ?S|SOCIETA|SOC|UNIPERSONALE|COOP|C)\\b")
+    /** Name without legal form and punctuation: "Edilcasa S.r.l." on the invoice, "EDILCASA" on the DDT. */
+    fun coreName(raw: String): String {
+        val plain = java.text.Normalizer.normalize(name(raw), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+            .replace(Regex("[^A-Z0-9]+"), " ").trim()
+        return legalForm.replace(plain, " ").replace(Regex("\\s+"), " ").trim().ifBlank { plain }
+    }
     fun supported(doc: ScannerDocument): Boolean = doc.type in setOf("FATTURA","DDT","SCONTRINO","RICEVUTA")
     fun key(doc: ScannerDocument): String? {
         if (!supported(doc) || doc.supplier.isBlank()) return null
@@ -72,6 +79,11 @@ object SupplierIntelligence {
                 val ref = InvoicePaymentLink.identity(d.ge360Id,d.supplier,d.documentNumber,d.documentDate)
                 val rows = InvoicePaymentLink.linked(payments,ref)
                 require(d.expenseGe360Id.isBlank() || rows.any { it.ge360Id == d.expenseGe360Id })
+                if (rows.isEmpty() && InvoiceSquare.linkedIds(d).isNotEmpty()) {
+                    // Its cost is in the DDT: only the state of the invoice says whether it was paid.
+                    val settled = if (d.status == ScannerDocument.STATUS_INVOICE_PAID) total else 0L
+                    return@runCatching Triple(Math.addExact(billed,total),Math.addExact(paid,settled),Math.addExact(residual,total-settled))
+                }
                 val balance = InvoicePaymentLink.balance(total,rows,ref,d.jobsiteId)
                 require(balance.overpayment == 0L)
                 Triple(Math.addExact(billed,total),Math.addExact(paid,balance.paid),Math.addExact(residual,balance.remaining))

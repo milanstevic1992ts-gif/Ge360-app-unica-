@@ -14,7 +14,7 @@ class DocumentReconciliationTest {
         ocrText="DOCUMENTO DI TRASPORTO\nMalta SACCHI 15\nProfili PZ 5")
     @Test fun compatibleSupplierDateAndScope() {
         assertTrue(DocumentReconciliation.compatible(invoice,ddt))
-        assertFalse(DocumentReconciliation.compatible(invoice,ddt.copy(jobsiteId="other")))
+        assertTrue("la fattura mensile copre piu cantieri",DocumentReconciliation.compatible(invoice,ddt.copy(jobsiteId="other")))
         assertFalse(DocumentReconciliation.compatible(invoice,ddt.copy(documentDate="2026-12-11")))
         assertFalse(DocumentReconciliation.compatible(invoice,ddt.copy(supplierVat="",supplier="Other")))
         assertEquals(setOf("10/26","11/26"),DocumentReconciliation.references(invoice.ocrText))

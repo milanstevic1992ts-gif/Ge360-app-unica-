@@ -4,6 +4,13 @@
         <activity
             android:name=".EstimatesActivity"
             android:exported="false" />
+        <activity
+            android:name=".WorkChecklistActivity"
+            android:exported="false" />
+        <activity
+            android:name=".SimpleEstimateActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
         <provider
             android:name=".MetricAgreementFileProvider"
             android:authorities="${applicationId}.preventivi.evidence"

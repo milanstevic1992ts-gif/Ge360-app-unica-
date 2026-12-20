@@ -86,7 +86,7 @@ class VanPreparationDashboardView @JvmOverloads constructor(
 
                 addView(TextView(context).apply {
                     text = "APRI  ›"
-                    textSize = 11.5f
+                    textSize = 12f
                     setTextColor(Ge360Brand.PrimaryDark)
                     setTypeface(typeface, Typeface.BOLD)
                 })

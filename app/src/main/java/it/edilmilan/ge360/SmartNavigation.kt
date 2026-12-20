@@ -72,7 +72,7 @@ internal object SmartNavigation {
         Destination("Attrezzi e materiali", "magazzino furgone", Route.TOOLS),
         Destination("Jarvis", "assistente ia", Route.JARVIS),
         Destination("Backup", "ripristino sicurezza", Route.BACKUP),
-        Destination("Collaboratori", "storico pagamenti promemoria", Route.COLLABORATORS),
+        Destination("Collaboratori", "squadra dipendenti operai pagamenti settimana promemoria", Route.COLLABORATORS),
         Destination("Collaboratori esterni", "artigiani idraulici elettricisti subappalti", Route.EXTERNAL),
         Destination("Settimana cantieri", "calendario squadre pianificazione", Route.WEEK_PLAN),
         Destination("La mia giornata", "priorità oggi impegni", Route.DAY_PLAN),
@@ -107,7 +107,7 @@ internal object SmartNavigation {
 
     fun tabRoute(id: Int): Route? = when (id) {
         R.id.nav_cantieri -> Route.JOBSITES
-        R.id.nav_preventivi -> Route.ESTIMATES
+        R.id.nav_preventivi -> null // Dashboard interna. Archivio disponibile da Tutti i preventivi.
         R.id.nav_rilievi -> Route.FLOOR_PLANS
         else -> null
     }
@@ -140,8 +140,7 @@ internal object SmartNavigation {
         Route.FLOOR_PLANS -> Intent(context, FloorPlansActivity::class.java)
         Route.NEW_JOBSITE -> Intent(context, JobsitesActivity::class.java)
             .putExtra(JobsitesActivity.EXTRA_CREATE_NEW, true)
-        Route.NEW_ESTIMATE -> Intent(context, EstimatesActivity::class.java)
-            .putExtra(EstimatesActivity.EXTRA_CREATE_NEW, true)
+        Route.NEW_ESTIMATE -> it.edilmilan.ge360.preventivi.SimpleEstimateActivity.newIntent(context)
         Route.NEW_FLOOR_PLAN -> Intent(context, FloorPlansActivity::class.java)
             .putExtra(FloorPlansActivity.EXTRA_CREATE_NEW, true)
         Route.NEW_EXPENSE -> Intent(context, ExpensesActivity::class.java)

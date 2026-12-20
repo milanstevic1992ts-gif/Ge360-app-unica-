@@ -158,7 +158,7 @@ class SafeHomeFragment : Fragment() {
                 orientation = LinearLayout.VERTICAL
                 addView(TextView(context).apply {
                     text = "EDIL MILAN STEVIC"
-                    textSize = 11f
+                    textSize = 12f
                     letterSpacing = 0.08f
                     setTextColor(Ge360Brand.PrimaryDark)
                     setTypeface(typeface, Typeface.BOLD)
@@ -230,7 +230,7 @@ class SafeHomeFragment : Fragment() {
 
             addView(TextView(context).apply {
                 text = number
-                textSize = 10.5f
+                textSize = 12f
                 setTextColor(Ge360Brand.PrimaryDark)
                 setTypeface(typeface, Typeface.BOLD)
             })
@@ -243,7 +243,7 @@ class SafeHomeFragment : Fragment() {
             })
             addView(TextView(context).apply {
                 text = subtitle
-                textSize = 11.5f
+                textSize = 12f
                 setTextColor(Ge360Brand.TextSecondary)
                 setPadding(0, dp(3), 0, 0)
                 maxLines = 2
@@ -263,7 +263,7 @@ class SafeHomeFragment : Fragment() {
             orientation = LinearLayout.VERTICAL
             addView(TextView(context).apply {
                 text = "JARVIS PROATTIVO"
-                textSize = 10.5f
+                textSize = 12f
                 letterSpacing = 0.07f
                 setTextColor(Ge360Brand.PrimaryDark)
                 setTypeface(typeface, Typeface.BOLD)
@@ -277,7 +277,7 @@ class SafeHomeFragment : Fragment() {
             })
             addView(TextView(context).apply {
                 text = "Scadenze · materiali · attività · anomalie costi"
-                textSize = 11.5f
+                textSize = 12f
                 setTextColor(Ge360Brand.TextSecondary)
                 setPadding(0, dp(3), 0, 0)
             })
@@ -308,7 +308,7 @@ class SafeHomeFragment : Fragment() {
             orientation = LinearLayout.VERTICAL
             addView(TextView(context).apply {
                 text = "DASHBOARD COMPLETA"
-                textSize = 10.5f
+                textSize = 12f
                 letterSpacing = 0.07f
                 setTextColor(Ge360Brand.OnInverse)
                 setTypeface(typeface, Typeface.BOLD)
@@ -322,7 +322,7 @@ class SafeHomeFragment : Fragment() {
             })
             addView(TextView(context).apply {
                 text = "KPI · cantieri · economia · furgone · priorità"
-                textSize = 11.5f
+                textSize = 12f
                 setTextColor(Ge360Brand.OnInverse)
                 setPadding(0, dp(3), 0, 0)
             })
@@ -339,7 +339,7 @@ class SafeHomeFragment : Fragment() {
 
     private fun sectionTitle(textValue: String): View = TextView(requireContext()).apply {
         text = textValue
-        textSize = 11f
+        textSize = 12f
         letterSpacing = 0.08f
         setTextColor(Ge360Brand.PrimaryDark)
         setTypeface(typeface, Typeface.BOLD)
