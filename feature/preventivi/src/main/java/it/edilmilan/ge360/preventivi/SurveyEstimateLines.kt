@@ -212,7 +212,8 @@ object SurveyLineBuilder {
  */
 object SurveyEstimateLinks {
     fun planIdsOfItem(item: EstimateItem): Set<String> = runCatching {
-        val note = item.internalNote
+        // Il prezzo in sospeso aggiunge una riga prima della sorgente del rilievo.
+        val note = item.internalNote.removePrefix(SimpleEstimatePricing.TO_DEFINE_MARKER + "\n")
         if (!note.startsWith(SurveyEstimateContract.SOURCE_MARKER)) return@runCatching emptySet<String>()
         val array = JSONObject(note.removePrefix(SurveyEstimateContract.SOURCE_MARKER)).getJSONArray("surfaces")
         (0 until array.length())
