@@ -220,7 +220,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
         }
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(GeSpace.LG), dp(GeSpace.SM), dp(GeSpace.LG), dp(GeSpace.XL))
+            setPadding(dp(GeSpace.XL), dp(GeSpace.SM), dp(GeSpace.XL), dp(GeSpace.XL))
         }
         scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -451,14 +451,28 @@ class SimpleEstimateActivity : BaseGeActivity() {
     // ---------------------------------------------------------------------
 
     private fun renderWorks() {
-        header(record.title.ifBlank { "Nuovo preventivo" }, subtitleText())
+        header(if (record.id > 0) "Preventivo ${record.number}" else "Nuovo preventivo",
+            record.workAddress.ifBlank { record.jobsiteTitle })
         stepsBar(STEP_WORKS)
-        body.addView(choiceCard(
-            title = "Prendi le misure dal rilievo",
-            detail = record.surveyTitle.ifBlank { "Scegli pavimenti, soffitti e pareti sulla pianta" },
-            filled = record.surveyId.isNotBlank(),
-            onClick = { openSurvey() }
-        ), lp(top = GeSpace.SM))
+        body.addView(card(fill = Ge360Brand.Inverse, stroke = Ge360Brand.Inverse, onClick = {
+            hideKeyboard()
+            clientFromSummary = false
+            step = STEP_CLIENT
+            render()
+        }) {
+            addView(label("CLIENTE", GeType.CAPTION, true, Ge360Brand.OnInverse))
+            addView(label(record.clientName.ifBlank { "Scegli cliente" }, GeType.TITLE, true,
+                Ge360Brand.OnInverse), lp(top = GeSpace.XS))
+            addView(label(record.title.ifBlank { "Modifica i dati del preventivo" }, GeType.BODY,
+                color = Ge360Brand.OnInverse), lp(top = GeSpace.SM))
+        }, lp(top = GeSpace.MD))
+        body.addView(label("Misure dei lavori", GeType.H2, true), lp(top = GeSpace.XL))
+        body.addView(measureChoice("Da un rilievo",
+            record.surveyTitle.ifBlank { "Scegli stanza e superficie" }, "Apri", true) { openSurvey() },
+            lp(top = GeSpace.MD))
+        body.addView(measureChoice("Inserimento manuale", "Puoi aggiungere solo il nome",
+            "Aggiungi", false) { addCustomWork() }, lp(top = GeSpace.MD))
+        body.addView(sectionTitle("Catalogo lavori"), lp(top = GeSpace.XL))
         body.addView(geSearchInput("Cerca un lavoro, es. piastrelle").apply {
             setText(query)
             doAfterTextChanged {
@@ -530,18 +544,51 @@ class SimpleEstimateActivity : BaseGeActivity() {
             box.addView(workRow(choice.name, catalogDetail(choice), selected = false, warning = false,
                 action = "Tocca per aggiungere") { openItem(newItemFor(choice), isNew = true) }, lp(top = GeSpace.SM))
         }
-        box.addView(secondary("+ Lavoro non in elenco") {
-            openItem(EstimateItem(ge360Id = UUID.randomUUID().toString(), name = query.trim(),
-                category = "Personalizzate", unit = "m²", priceMode = "unit"), isNew = true)
-        }, lp(top = GeSpace.MD, height = dp(52)))
+        box.addView(secondary("+ Lavoro non in elenco") { addCustomWork() }, lp(top = GeSpace.MD))
     }
+
+    private fun addCustomWork() {
+        openItem(EstimateItem(ge360Id = UUID.randomUUID().toString(), name = query.trim(),
+            category = "Personalizzate", unit = "m²", priceMode = "unit"), isNew = true)
+    }
+
+    private fun measureChoice(title: String, detail: String, action: String, highlighted: Boolean,
+                              onClick: () -> Unit): View =
+        card(fill = if (highlighted) Ge360Brand.ForestSoft else Ge360Brand.Surface, onClick = onClick) {
+            val stacked = resources.configuration.screenWidthDp < 350 || resources.configuration.fontScale > 1.25f
+            addView(LinearLayout(context).apply {
+                orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(GeTouch.COMFORTABLE)
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(label(title, GeType.H3, true))
+                    addView(label(detail, GeType.BODY_SM, color = Ge360Brand.TextSecondary), lp(top = GeSpace.XS))
+                }, if (stacked) lp() else LinearLayout.LayoutParams(0, -2, 1f))
+                addView(label(action, GeType.BODY_SM, true,
+                    if (highlighted) Ge360Brand.OnSecondary else Ge360Brand.Text).apply {
+                    gravity = Gravity.CENTER
+                    minWidth = dp(90)
+                    setPadding(dp(12), dp(9), dp(12), dp(9))
+                    background = brandRounded(fill = if (highlighted) Ge360Brand.Forest else Ge360Brand.Background,
+                        radiusDp = GeRadius.CONTROL, strokeDp = 0)
+                }, LinearLayout.LayoutParams(-2, -2).apply {
+                    if (stacked) topMargin = dp(GeSpace.SM) else marginStart = dp(GeSpace.SM)
+                })
+            })
+        }
 
     private fun renderWorksFooter() {
         recalc()
         val count = record.items.size
         val pending = SimpleEstimatePricing.pendingItems(record).size
+        if (count == 0) {
+            footer.addView(primary("Scegli un rilievo") { openSurvey() }.apply {
+                minimumHeight = dp(GeTouch.COMFORTABLE)
+            }, lp())
+            return
+        }
         val counter = when (count) {
-            0 -> "Nessun lavoro scelto"
             1 -> "1 lavoro scelto"
             else -> "$count lavori scelti"
         }
@@ -1104,7 +1151,8 @@ class SimpleEstimateActivity : BaseGeActivity() {
             }, LinearLayout.LayoutParams(dp(GeTouch.MINIMUM), dp(GeTouch.MINIMUM)))
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(label(title, GeType.H2, bold = true, color = Ge360Brand.ForestDark).apply { maxLines = 2 })
+                addView(label("GE360  /  PREVENTIVI", GeType.CAPTION, true, Ge360Brand.Accent))
+                addView(label(title, GeType.DISPLAY, bold = true, color = Ge360Brand.ForestDark))
                 if (subtitle.isNotBlank()) addView(label(subtitle, GeType.BODY_SM, color = Ge360Brand.TextSecondary)
                     .apply { maxLines = 2 })
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(GeSpace.XS) })

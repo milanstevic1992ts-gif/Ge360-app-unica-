@@ -146,9 +146,9 @@ class TodayFragment : Fragment() {
         val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(
-                context.dp(GeSpace.LG),
-                context.dp(GeSpace.LG),
-                context.dp(GeSpace.LG),
+                context.dp(GeSpace.XL),
+                context.dp(GeSpace.SM),
+                context.dp(GeSpace.XL),
                 context.dp(104)
             )
         }
@@ -167,7 +167,6 @@ class TodayFragment : Fragment() {
             context.geSecondaryButton("Conti e previsioni") { (activity as? MainActivity)?.openConti() }
         ))
         body.addView(context.geActionBar(
-            context.geSecondaryButton("Cerca in GE360") { (activity as? MainActivity)?.showUniversalSearch() },
             context.geSecondaryButton("Personalizza") { customizeDashboard() }
         ))
         shortcutsBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -235,15 +234,16 @@ class TodayFragment : Fragment() {
         })
         addView(context.geSignatureText("Oggi", GeType.DISPLAY, true).apply {
             setTextColor(Ge360Brand.OnInverse)
+            setPadding(0, context.dp(GeSpace.SM), 0, 0)
         })
         dayHeader = context.geSignatureText(formattedDate(dashboardDate), GeType.BODY).apply {
             setTextColor(Ge360Brand.OnInverse)
-            setPadding(0, context.dp(GeSpace.XS), 0, context.dp(GeSpace.MD))
         }
         addView(dayHeader)
-        addView(context.geSecondaryButton("Riepilogo completo") {
-            (activity as? MainActivity)?.openFullDashboard()
-        })
+        addView(context.geActionBar(
+            context.geSecondaryButton("Cerca") { (activity as? MainActivity)?.showUniversalSearch() },
+            context.gePrimaryButton("Riepilogo completo") { (activity as? MainActivity)?.openFullDashboard() }
+        ))
     }.apply {
         setCardBackgroundColor(Ge360Brand.Inverse)
         strokeWidth = 0
@@ -334,8 +334,8 @@ class TodayFragment : Fragment() {
             applyGe360Card()
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(context.dp(GeSpace.MD), context.dp(GeSpace.MD),
-                    context.dp(GeSpace.MD), context.dp(GeSpace.MD))
+                setPadding(context.dp(GeSpace.LG), context.dp(GeSpace.LG),
+                    context.dp(GeSpace.LG), context.dp(GeSpace.LG))
                 content()
             })
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,

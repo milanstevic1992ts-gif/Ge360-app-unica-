@@ -184,6 +184,7 @@ class GeFilterRow internal constructor(context: Context) : HorizontalScrollView(
         buttons.forEach { (option, button) ->
             button.isSelected = option == value
             if (button.isSelected) button.applyGe360Primary() else button.applyGe360Secondary()
+            button.textSize = GeType.BODY_SM
             button.cornerRadius = context.dp(GeRadius.PILL)
         }
     }
@@ -293,7 +294,7 @@ fun EditText.applyGe360Input() {
             radiusDp = GeRadius.CONTROL))
     }
     setPadding(context.dp(GeSpace.MD), context.dp(GeSpace.SM), context.dp(GeSpace.MD), context.dp(GeSpace.SM))
-    minimumHeight = context.dp(GeTouch.MINIMUM)
+    minimumHeight = context.dp(GeTouch.COMFORTABLE)
     
 }
 

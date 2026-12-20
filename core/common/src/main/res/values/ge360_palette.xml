@@ -8,30 +8,30 @@
 -->
 <resources>
     <color name="ge360_primary">#E49A12</color>
-    <color name="ge360_primary_dark">#A36700</color>
+    <color name="ge360_primary_dark">#A55E00</color>
     <color name="ge360_primary_soft">#FFF4E0</color>
     <!-- Testo/icona sopra un riempimento primary_dark. -->
     <color name="ge360_on_primary">#FFFFFF</color>
     <color name="ge360_on_secondary">#FFFFFF</color>
     <!-- Ocra usato come TESTO o icona sopra surface/background. -->
-    <color name="ge360_accent">#9A6100</color>
+    <color name="ge360_accent">#985600</color>
 
-    <color name="ge360_forest">#204D40</color>
-    <color name="ge360_forest_dark">#173E32</color>
-    <color name="ge360_forest_soft">#E2EDE4</color>
+    <color name="ge360_forest">#143F35</color>
+    <color name="ge360_forest_dark">#182F29</color>
+    <color name="ge360_forest_soft">#DCEEE6</color>
     <color name="ge360_technical_blue">#2B84C6</color>
     <color name="ge360_action_blue_soft">#EEF5FF</color>
     <color name="ge360_action_blue_text">#244F86</color>
 
-    <color name="ge360_background">#F7F6F2</color>
+    <color name="ge360_background">#F6F6F2</color>
     <color name="ge360_surface">#FFFFFF</color>
-    <color name="ge360_surface_warm">#FBF8F1</color>
+    <color name="ge360_surface_warm">#F1F4EF</color>
 
-    <color name="ge360_text">#202C26</color>
-    <color name="ge360_text_secondary">#606D63</color>
+    <color name="ge360_text">#182F29</color>
+    <color name="ge360_text_secondary">#52665F</color>
 
-    <color name="ge360_border">#DFDDD5</color>
-    <color name="ge360_border_strong">#D3CDC2</color>
+    <color name="ge360_border">#DFE5E0</color>
+    <color name="ge360_border_strong">#B9CBC2</color>
 
     <color name="ge360_success">#277A49</color>
     <color name="ge360_success_soft">#EDF8F1</color>
@@ -46,6 +46,6 @@
       testo scuro. Senza questi token una card scura nel tema chiaro diventava
       chiara nel tema scuro tenendosi il testo bianco, quindi illeggibile.
     -->
-    <color name="ge360_inverse">#173E32</color>
-    <color name="ge360_on_inverse">#F7F6F2</color>
+    <color name="ge360_inverse">#143F35</color>
+    <color name="ge360_on_inverse">#FFFFFF</color>
 </resources>

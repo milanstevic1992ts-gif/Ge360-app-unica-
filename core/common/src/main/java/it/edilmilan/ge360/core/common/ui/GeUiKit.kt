@@ -50,10 +50,10 @@ fun buildScreenHeader(
     titleRow.addView(
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(context.ge360Eyebrow("EDIL MILAN STEVIC"))
+            addView(context.ge360Eyebrow("GE360  /  EDIL MILAN STEVIC"))
             addView(TextView(context).apply {
                 text = title
-                applyGe360Title(GeType.TITLE)
+                applyGe360Title(if (stacked) GeType.TITLE else GeType.DISPLAY)
                 gravity = Gravity.START
                 setPadding(0, context.dp(2), 0, 0)
             })
@@ -120,16 +120,16 @@ fun buildScreenHeaderWithSubtitle(
     titleRow.addView(
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(context.ge360Eyebrow("EDIL MILAN STEVIC"))
+            addView(context.ge360Eyebrow("GE360  /  EDIL MILAN STEVIC"))
             addView(TextView(context).apply {
                 text = title
-                applyGe360Title(GeType.TITLE)
+                applyGe360Title(if (stacked) GeType.TITLE else GeType.DISPLAY)
                 setPadding(0, context.dp(1), 0, 0)
             })
             if (!subtitle.isNullOrBlank()) {
                 addView(TextView(context).apply {
                     text = subtitle
-                    applyGe360Subtitle(GeType.CAPTION)
+                    applyGe360Subtitle(GeType.BODY_SM)
                     setPadding(0, context.dp(2), 0, 0)
                 })
             }
