@@ -17,7 +17,17 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    if (providers.gradleProperty("ge360Collaudo").orNull == "true") {
+        sourceSets.getByName("debug").res.srcDir("src/collaudo/res")
+    }
+
     buildTypes {
+        if (providers.gradleProperty("ge360Collaudo").orNull == "true") {
+            getByName("debug") {
+                applicationIdSuffix = ".collaudo"
+                versionNameSuffix = "-collaudo"
+            }
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
