@@ -71,27 +71,8 @@ class WeeklySitePlannerActivity : AppCompatActivity() {
             setPadding(dp(15), dp(15), dp(15), dp(12))
             setBackgroundColor(Ge360Brand.Background)
         }
-        root.addView(TextView(this).apply {
-            text = "‹  GE360 · ORGANIZZAZIONE"
-            textSize = 12f
-            setTextColor(Ge360Brand.PrimaryDark)
-            isClickable = true
-            isFocusable = true
-            setPadding(0, 0, 0, dp(13))
-            setOnClickListener { finish() }
-        })
-        root.addView(TextView(this).apply {
-            text = "Settimana cantieri"
-            textSize = 26f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Ge360Brand.ForestDark)
-        })
-        root.addView(TextView(this).apply {
-            text = "Squadra, appuntamenti, lavorazioni e materiali. Senza duplicare le informazioni."
-            textSize = 12f
-            setTextColor(Ge360Brand.TextSecondary)
-            setPadding(0, dp(4), 0, dp(10))
-        })
+        root.addView(it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle(
+            this, "Settimana cantieri", "Squadra, appuntamenti, lavori e materiali", { finish() }))
         val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(
             "‹" to { move(-1L) },

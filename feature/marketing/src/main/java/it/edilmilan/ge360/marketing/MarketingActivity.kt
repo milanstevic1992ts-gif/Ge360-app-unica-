@@ -52,16 +52,8 @@ class MarketingActivity : AppCompatActivity() {
         val scroll = ScrollView(this)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(24)) }
         scroll.addView(root)
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            addView(MaterialButton(this@MarketingActivity).apply { text = "←"; setOnClickListener { finish() } }, LinearLayout.LayoutParams(dp(54), dp(48)))
-            addView(LinearLayout(this@MarketingActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(TextView(this@MarketingActivity).apply { text = "Marketing"; textSize = 24f; setTypeface(typeface, Typeface.BOLD) })
-                addView(TextView(this@MarketingActivity).apply { text = "KPI · lead · SEO · tracking · approvazioni"; textSize = 13f })
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        })
-
+        root.addView(it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle(
+            this, "Marketing", "Contatti, SEO e approvazioni", { finish() }))
         root.addView(card().apply {
             addView(LinearLayout(this@MarketingActivity).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12))

@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.planimetrie
 
+import it.edilmilan.ge360.core.common.ui.brandRounded
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -125,7 +126,12 @@ class FloorPlansActivity : AppCompatActivity() {
             })
         }
         listRoot.addView(search)
-        count = geSignatureText("Caricamento rilievi…", GeType.BODY_SM)
+        count = geSignatureText("Caricamento rilievi…", GeType.BODY_SM).apply {
+            background = brandRounded(Ge360Brand.Inverse, strokeDp = 0)
+            setTextColor(Ge360Brand.OnInverse)
+            setPadding(dp(14),dp(12),dp(14),dp(12))
+            layoutParams = LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(8); bottomMargin = dp(6) }
+        }
         listRoot.addView(count)
         archiveAdapter = object : BaseAdapter() {
             override fun getCount() = visible.size

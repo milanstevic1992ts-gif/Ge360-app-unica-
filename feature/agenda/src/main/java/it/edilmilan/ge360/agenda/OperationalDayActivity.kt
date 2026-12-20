@@ -73,28 +73,8 @@ class OperationalDayActivity : AppCompatActivity() {
         }
         scroll.addView(root)
 
-        root.addView(TextView(this).apply {
-            text = "‹  GE360 · CENTRO OPERATIVO"
-            textSize = 12f
-            setTextColor(Ge360Brand.PrimaryDark)
-            contentDescription = "Torna alla schermata precedente"
-            isClickable = true
-            isFocusable = true
-            setPadding(0, 0, 0, dp(15))
-            setOnClickListener { finish() }
-        })
-        root.addView(TextView(this).apply {
-            text = "La mia giornata"
-            textSize = 27f
-            setTextColor(Ge360Brand.ForestDark)
-            setTypeface(typeface, Typeface.BOLD)
-        })
-        root.addView(TextView(this).apply {
-            text = "Impegni, cantieri e cose da ricordare. Ogni dato resta nel suo modulo."
-            textSize = 13f
-            setTextColor(Ge360Brand.TextSecondary)
-            setPadding(0, dp(4), 0, dp(12))
-        })
+        root.addView(it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle(
+            this, "La mia giornata", "Impegni, cantieri e promemoria", { finish() }))
         root.addView(buttonRow(listOf(
             "＋ Nota" to { create(AgendaEntry.NOTE) },
             "＋ Attività" to { create(AgendaEntry.TASK) },

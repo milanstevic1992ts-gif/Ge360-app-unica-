@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.spese
 
+import it.edilmilan.ge360.core.common.ui.brandRounded
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -156,7 +157,7 @@ class ExpensesActivity : BaseGeActivity() {
         }, LinearLayout.LayoutParams(-1, 0, 1f))
         addView(geCompactRow(
             gePrimaryButton("+ Aziendale") { newMovement(FinanceType.EXPENSE, FinanceScope.BUSINESS) },
-            gePrimaryButton("+ Personale") { newMovement(FinanceType.EXPENSE, FinanceScope.PRIVATE) }))
+            geSecondaryButton("+ Personale") { newMovement(FinanceType.EXPENSE, FinanceScope.PRIVATE) }))
         addView(geCompactRow(
             geSecondaryButton("Scansiona") { scanExpense() },
             geSecondaryButton("+ Entrata") { newMovement(FinanceType.INCOME, FinanceScope.BUSINESS) }))
@@ -238,8 +239,16 @@ class ExpensesActivity : BaseGeActivity() {
     /** One number first: what went out. Then who spent it, and how it compares with the month before. */
     private fun totalsCard(data: Screen): View = geSectionCard { box ->
         val totals = data.totals
-        box.addView(geSignatureText(if (month == null) "Uscite di sempre" else "Uscite del mese", GeType.BODY_SM))
-        box.addView(geSignatureText(euro(totals.expense), GeType.DISPLAY, true))
+        box.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = brandRounded(Ge360Brand.Inverse, strokeDp = 0)
+            val pad = dp(GeSpace.LG)
+            setPadding(pad,pad,pad,pad)
+            addView(geSignatureText(if (month == null) "Uscite di sempre" else "Uscite del mese", GeType.BODY_SM)
+                .apply { setTextColor(Ge360Brand.OnInverse) })
+            addView(geSignatureText(euro(totals.expense), GeType.DISPLAY, true)
+                .apply { setTextColor(Ge360Brand.OnInverse) })
+        }, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(GeSpace.SM) })
         data.previousCents?.takeIf { it > 0 }?.let { before ->
             val change = EconomicEngine.cents(totals.expense) - before
             val period = if (month == YearMonth.now()) "rispetto agli stessi giorni del mese scorso" else "rispetto al mese prima"

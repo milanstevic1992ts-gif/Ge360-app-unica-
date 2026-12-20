@@ -111,16 +111,8 @@ class BackupActivity : AppCompatActivity() {
         val scroll = ScrollView(this)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(24)) }
         scroll.addView(root)
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            addView(MaterialButton(this@BackupActivity).apply { text = "←"; setOnClickListener { finish() } }, LinearLayout.LayoutParams(dp(54), dp(48)))
-            addView(LinearLayout(this@BackupActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(TextView(this@BackupActivity).apply { text = "Backup & sincronizzazione"; textSize = 23f; setTypeface(typeface, Typeface.BOLD) })
-                addView(TextView(this@BackupActivity).apply { text = "GE360 · telefono + Drive · ultimi 10"; textSize = 13f })
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        })
-
+        root.addView(it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle(
+            this, "Backup e sincronizzazione", "Telefono e Drive · Ultime 10 copie", { finish() }))
         root.addView(card().apply {
             addView(LinearLayout(this@BackupActivity).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12))

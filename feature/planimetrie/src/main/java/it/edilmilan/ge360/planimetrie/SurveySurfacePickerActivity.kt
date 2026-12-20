@@ -736,26 +736,8 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
     private fun keyOf(roomId: String, surface: String, wallId: String): String = "$roomId|$surface|$wallId"
 
     private fun header(title: String, subtitle: String) {
-        body.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(label("‹", 30f, bold = true, color = Ge360Brand.ForestDark).apply {
-                gravity = Gravity.CENTER
-                contentDescription = "Indietro"
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { goBack() }
-            }, LinearLayout.LayoutParams(dp(GeTouch.MINIMUM), dp(GeTouch.MINIMUM)))
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(label(title, GeType.H2, bold = true, color = Ge360Brand.ForestDark).apply { maxLines = 2 })
-                if (subtitle.isNotBlank()) {
-                    addView(label(subtitle, GeType.BODY_SM, color = Ge360Brand.TextSecondary).apply { maxLines = 3 })
-                }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(GeSpace.XS)
-            })
-        })
+        body.addView(it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle(
+            this, title, subtitle, { goBack() }))
     }
 
     private fun label(value: String, size: Float = GeType.BODY, bold: Boolean = false,

@@ -179,16 +179,8 @@ class JarvisActivity : AppCompatActivity() {
         val scroll = ScrollView(this)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(24)) }
         scroll.addView(root)
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            addView(MaterialButton(this@JarvisActivity).apply { text = "←"; setOnClickListener { finish() } }, LinearLayout.LayoutParams(dp(54), dp(48)))
-            addView(LinearLayout(this@JarvisActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(TextView(this@JarvisActivity).apply { text = "Jarvis / IA"; textSize = 24f; setTypeface(typeface, Typeface.BOLD) })
-                addView(TextView(this@JarvisActivity).apply { text = if (contextRequested) "Analisi contestuale · sola lettura" else "Analizza → proponi → conferma → esegui"; textSize = 13f })
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        })
-
+        root.addView(it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle(
+            this, "Jarvis", if (contextRequested) "Analisi contestuale · sola lettura" else "Analisi e proposte da confermare", { finish() }))
         connectionCard = card().apply {
             visibility = View.GONE
             addView(LinearLayout(this@JarvisActivity).apply {

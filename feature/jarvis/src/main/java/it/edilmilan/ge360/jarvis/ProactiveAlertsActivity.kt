@@ -63,17 +63,8 @@ class ProactiveAlertsActivity : AppCompatActivity() {
         }
         scroll.addView(root)
 
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(button("←") { finish() }, LinearLayout.LayoutParams(dp(56), dp(48)))
-            addView(TextView(this@ProactiveAlertsActivity).apply {
-                text = "Jarvis · Avvisi proattivi"
-                textSize = 22f
-                setPadding(dp(8), 0, 0, 0)
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        })
-
+        root.addView(it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle(
+            this, "Avvisi di Jarvis", null, { finish() }))
         root.addView(TextView(this).apply {
             text = "Jarvis segnala problemi e, quando possibile, può preparare un'azione GE360. Preparare non significa eseguire: ogni azione resta ferma finché premi APPROVA."
             textSize = 13f

@@ -57,35 +57,8 @@ class FloorPlanWallEditorActivity : AppCompatActivity() {
             setPadding(dp(16), dp(14), dp(16), dp(30))
         }
 
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(MaterialButton(this@FloorPlanWallEditorActivity).apply {
-                text = "‹"
-                minWidth = dp(48)
-                setOnClickListener { finish() }
-            }, LinearLayout.LayoutParams(dp(54), dp(48)))
-            addView(LinearLayout(this@FloorPlanWallEditorActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(TextView(this@FloorPlanWallEditorActivity).apply {
-                    text = room.name
-                    textSize = 22f
-                    setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(Ge360Brand.Text)
-                })
-                addView(TextView(this@FloorPlanWallEditorActivity).apply {
-                    text = "Pareti quotate · snap 90°"
-                    textSize = 12f
-                    setTextColor(Ge360Brand.TextSecondary)
-                    setPadding(0, dp(2), 0, 0)
-                })
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
-            addView(MaterialButton(this@FloorPlanWallEditorActivity).apply {
-                text = "Fine"
-                setOnClickListener { finish() }
-            }, LinearLayout.LayoutParams(dp(78), dp(48)))
-        })
-
+        root.addView(it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle(
+            this, room.name, "Pareti quotate · Angoli a 90°", { finish() }, "Fine", { finish() }))
         preview = WallProfileView(this)
         root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(350)).apply { topMargin = dp(14) })
 

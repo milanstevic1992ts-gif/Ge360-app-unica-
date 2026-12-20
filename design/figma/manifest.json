@@ -1,0 +1,9 @@
+{
+  "name": "GE360 · Construction Pro",
+  "id": "1734478092790610241",
+  "api": "1.0.0",
+  "editorType": ["figma"],
+  "main": "code.js",
+  "documentAccess": "dynamic-page",
+  "networkAccess": { "allowedDomains": ["none"] }
+}

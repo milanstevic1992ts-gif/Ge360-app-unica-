@@ -39,6 +39,7 @@ import it.edilmilan.ge360.core.common.Ge360Contracts
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
+import it.edilmilan.ge360.core.common.ui.brandRounded
 import it.edilmilan.ge360.core.common.ui.GeSpace
 import it.edilmilan.ge360.core.common.ui.GeTouch
 import it.edilmilan.ge360.core.common.ui.GeType
@@ -196,11 +197,16 @@ class EstimatesActivity : AppCompatActivity() {
     private fun buildScreen(): View {
         val root = geScreen()
         root.addView(buildScreenHeaderWithSubtitle(
-            context = this, title = "Preventivi", subtitle = if (requestedJobId.isBlank()) "Cerca, apri, prepara."
+            context = this, title = "Preventivi", subtitle = if (requestedJobId.isBlank()) ""
                 else "Cantiere: " + (jobsites.getByGe360Id(requestedJobId)?.displayTitle() ?: "non disponibile"),
             onBack = { finish() }, trailingLabel = "Dati", onTrailingClick = { dataMenu() }
         ))
-        statusText = geSignatureText("Caricamento preventivi…", GeType.BODY_SM)
+        statusText = geSignatureText("Caricamento preventivi…", GeType.BODY_SM, true).apply {
+            background = brandRounded(Ge360Brand.Inverse, strokeDp = 0)
+            setTextColor(Ge360Brand.OnInverse)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
+        }
         root.addView(statusText)
         search = geSearchInput("Cerca cliente, lavoro, numero…").apply {
             addTextChangedListener(object : TextWatcher {
@@ -209,7 +215,7 @@ class EstimatesActivity : AppCompatActivity() {
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
-        root.addView(search, lp52())
+        root.addView(search)
         root.addView(geFilterRow(listOf("Tutti") + EstimateStatuses.ALL, filter) { selected ->
             filter = selected
             renderArchive()

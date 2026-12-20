@@ -1,5 +1,9 @@
 package it.edilmilan.ge360
 
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.geActionBar
+import it.edilmilan.ge360.core.common.ui.geStatRow
+import it.edilmilan.ge360.core.common.ui.gePageHeader
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Typeface
@@ -77,7 +81,7 @@ class MainSectionFragment : Fragment() {
     ): View {
         content = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(18), dp(18), dp(118))
+            setPadding(dp(20), dp(12), dp(20), dp(100))
         }
         return ScrollView(requireContext()).apply {
             setBackgroundColor(Ge360Brand.Background)
@@ -271,11 +275,8 @@ class MainSectionFragment : Fragment() {
     }
 
     private fun tileRow(left: View, right: View) {
-        val row = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) })
-        row.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(5) })
-        content.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            .apply { bottomMargin = dp(10) })
+        content.addView(requireContext().geStatRow(left,right),
+            LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(12) })
     }
 
     private fun estimateTile(label: String, value: String, detail: String, fill: Int, ink: Int): View =
@@ -351,24 +352,31 @@ class MainSectionFragment : Fragment() {
 
     private fun renderMore() {
         title("Altro", "Strumenti e gestione aziendale")
-        secondaryButton("Conti e previsioni") { (activity as? MainActivity)?.openConti() }
-        secondaryButton("Rilievi 2D e 3D") { open(FloorPlansActivity::class.java) }
-        secondaryButton("Cerca in GE360") { (activity as? MainActivity)?.showUniversalSearch() }
-        primaryButton("Personale e paghe") { open(it.edilmilan.ge360.giornata.CompensationActivity::class.java) }
-        sectionTitle("Lavoro e organizzazione")
+        val ctx = requireContext()
+        content.addView(ctx.geActionBar(
+            ctx.geSecondaryButton("Cerca in GE360") { (activity as? MainActivity)?.showUniversalSearch() },
+            ctx.geSecondaryButton("Conti e previsioni") { (activity as? MainActivity)?.openConti() }
+        ))
+        sectionTitle("In primo piano")
         toolGrid(
-            Tool("Calendario", "Appuntamenti, lavori, scadenze e squadra", OperationsPlanningActivity::class.java),
-            Tool("La mia giornata", "Priorità, appuntamenti e cose da fare", OperationalDayActivity::class.java),
-            Tool("Settimana cantieri", "Squadra, lavori e preparazione materiali", WeeklySitePlannerActivity::class.java),
-            Tool("Note e attività", "Taccuino, promemoria e cose da fare", AgendaActivity::class.java),
-            Tool("Clienti", "Contatti e follow-up", ClientsActivity::class.java),
-            Tool("Giornata", "Ore e rapportino", DailyWorkActivity::class.java),
-            Tool("Collaboratori", "Interni, artigiani e pagamenti", CollaboratorsActivity::class.java),
-            Tool("Spese", "Entrate, costi e saldo", ExpensesActivity::class.java),
-            Tool("Scanner", "PDF, OCR e documenti", ScannerActivity::class.java)
+            Tool("Clienti", "Rubrica e richiami", ClientsActivity::class.java),
+            Tool("Rapportino", "Ore e lavori svolti", DailyWorkActivity::class.java),
+            Tool("Spese", "Entrate e uscite", ExpensesActivity::class.java),
+            Tool("Scanner", "Ricevute e documenti", ScannerActivity::class.java)
+        )
+        sectionTitle("Pianificazione e squadra")
+        toolGrid(
+            Tool("Calendario", "Appuntamenti e scadenze", OperationsPlanningActivity::class.java),
+            Tool("La mia giornata", "Impegni e priorità", OperationalDayActivity::class.java),
+            Tool("Settimana", "Squadra e materiali", WeeklySitePlannerActivity::class.java),
+            Tool("Note e attività", "Taccuino e promemoria", AgendaActivity::class.java),
+            Tool("Collaboratori", "Dipendenti e artigiani", CollaboratorsActivity::class.java),
+            Tool("Personale e paghe", "Ore e compensi", it.edilmilan.ge360.giornata.CompensationActivity::class.java)
         )
         sectionTitle("Cantiere")
         toolGrid(
+            Tool("Rilievi 2D e 3D", "Stanze e appartamenti", FloorPlansActivity::class.java),
+            Tool("Garanzie", "Scontrini e scadenze", it.edilmilan.ge360.scanner.ToolWarrantyActivity::class.java),
             Tool("Attrezzi e materiali", "Pacchetti e furgone", ToolsHubActivity::class.java),
             Tool("Galleria", "Foto dei cantieri", GalleryActivity::class.java),
             Tool("Messaggi", "Template e prompt", MessagesActivity::class.java),
@@ -526,31 +534,16 @@ class MainSectionFragment : Fragment() {
     }
 
     private fun title(main: String, subtitle: String) {
-        val ctx = requireContext()
-        content.addView(MaterialCardView(ctx).apply {
-            applyGe360Card(fill = Ge360Brand.Inverse, stroke = Ge360Brand.Inverse)
-            addView(LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(18), dp(16), dp(18), dp(16))
-                addView(ctx.ge360Eyebrow("GE360  /  EDIL MILAN STEVIC").apply {
-                    setTextColor(Ge360Brand.OnInverse)
-                })
-                addView(ctx.geSignatureText(main, GeType.DISPLAY, true).apply {
-                    setTextColor(Ge360Brand.OnInverse)
-                })
-                addView(ctx.geSignatureText(subtitle, GeType.BODY).apply {
-                    setTextColor(Ge360Brand.OnInverse)
-                })
-            })
-        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+        content.addView(requireContext().gePageHeader(main,subtitle))
     }
 
     private fun primaryButton(label: String, action: () -> Unit) {
         content.addView(MaterialButton(requireContext()).apply {
             text = label
             applyGe360Primary()
+            minimumHeight = dp(56)
             setOnClickListener { action() }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply { bottomMargin = dp(17) })
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, -2).apply { bottomMargin = dp(14) })
     }
 
     private fun secondaryButton(label: String, action: () -> Unit) {
@@ -558,7 +551,7 @@ class MainSectionFragment : Fragment() {
             text = label
             applyGe360Secondary()
             setOnClickListener { action() }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(5) })
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, -2).apply { topMargin = dp(8) })
     }
 
     private fun metricRow(vararg cells: Triple<String, String, Int>) {
@@ -599,12 +592,12 @@ class MainSectionFragment : Fragment() {
 
     private fun sectionTitle(text: String) {
         content.addView(TextView(requireContext()).apply {
-            this.text = text.uppercase()
-            textSize = 12f
-            letterSpacing = 0.07f
+            this.text = text
+            textSize = GeType.H2
+            letterSpacing = 0f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Ge360Brand.Accent)
-            setPadding(dp(2), dp(12), 0, dp(10))
+            setTextColor(Ge360Brand.ForestDark)
+            setPadding(dp(2), dp(20), 0, dp(10))
         })
     }
 

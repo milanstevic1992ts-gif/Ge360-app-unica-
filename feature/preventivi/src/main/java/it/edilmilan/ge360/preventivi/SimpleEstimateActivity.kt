@@ -1158,24 +1158,8 @@ class SimpleEstimateActivity : BaseGeActivity() {
     // ---------------------------------------------------------------------
 
     private fun header(title: String, subtitle: String) {
-        body.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(label("‹", 30f, bold = true, color = Ge360Brand.ForestDark).apply {
-                gravity = Gravity.CENTER
-                contentDescription = "Indietro"
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { goBack() }
-            }, LinearLayout.LayoutParams(dp(GeTouch.MINIMUM), dp(GeTouch.MINIMUM)))
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(label("GE360  /  PREVENTIVI", GeType.CAPTION, true, Ge360Brand.Accent))
-                addView(label(title, GeType.DISPLAY, bold = true, color = Ge360Brand.ForestDark))
-                if (subtitle.isNotBlank()) addView(label(subtitle, GeType.BODY_SM, color = Ge360Brand.TextSecondary)
-                    .apply { maxLines = 2 })
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(GeSpace.XS) })
-        })
+        body.addView(it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle(
+            this, title, subtitle, { goBack() }))
     }
 
     private fun subtitleText(): String =

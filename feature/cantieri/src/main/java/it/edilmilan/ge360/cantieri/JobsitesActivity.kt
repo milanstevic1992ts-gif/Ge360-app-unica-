@@ -1,5 +1,7 @@
 package it.edilmilan.ge360.cantieri
 
+import it.edilmilan.ge360.core.common.ui.brandRounded
+import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import it.edilmilan.ge360.core.common.ui.applyGe360Input
@@ -112,8 +114,13 @@ class JobsitesActivity : AppCompatActivity() {
             activeStatus = (listOf("Tutti") + JobsiteStore.STATUSES)[index]
             renderRows()
         }
-        root.addView(statusButton, LinearLayout.LayoutParams(-1,-2))
-        countLabel = geSignatureText("Caricamento cantieri…", GeType.BODY_SM)
+        root.addView(statusButton, LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(8) })
+        countLabel = geSignatureText("Caricamento cantieri…", GeType.BODY_SM).apply {
+            background = brandRounded(Ge360Brand.Inverse, strokeDp = 0)
+            setTextColor(Ge360Brand.OnInverse)
+            setPadding(dp(14),dp(12),dp(14),dp(12))
+            layoutParams = LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(8); bottomMargin = dp(6) }
+        }
         root.addView(countLabel)
         adapter = object : BaseAdapter() {
             override fun getCount() = visibleRows.size

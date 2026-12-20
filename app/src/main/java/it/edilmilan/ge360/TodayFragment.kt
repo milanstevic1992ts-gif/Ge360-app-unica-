@@ -1,5 +1,6 @@
 package it.edilmilan.ge360
 
+import it.edilmilan.ge360.core.common.ui.gePageHeader
 import it.edilmilan.ge360.attrezzi.TomorrowActivity
 import it.edilmilan.ge360.home.AgentInsightsView
 import it.edilmilan.ge360.home.DailySitesView
@@ -228,25 +229,27 @@ class TodayFragment : Fragment() {
         runCatching { today.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ITALIAN))
             .replaceFirstChar { it.uppercase() } }.getOrDefault(today.toString())
 
-    private fun buildHeader(context: Context): View = card(context) {
-        addView(context.ge360Eyebrow("GE360  /  EDIL MILAN STEVIC").apply {
-            setTextColor(Ge360Brand.OnInverse)
-        })
-        addView(context.geSignatureText("Oggi", GeType.DISPLAY, true).apply {
-            setTextColor(Ge360Brand.OnInverse)
-            setPadding(0, context.dp(GeSpace.SM), 0, 0)
-        })
-        dayHeader = context.geSignatureText(formattedDate(dashboardDate), GeType.BODY).apply {
+    private fun buildHeader(context: Context): View = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(context.gePageHeader("Oggi", trailing = "Cerca", runAction = {
+            (activity as? MainActivity)?.showUniversalSearch()
+        }))
+        dayHeader = context.geSignatureText(formattedDate(dashboardDate), GeType.H3, true).apply {
             setTextColor(Ge360Brand.OnInverse)
         }
-        addView(dayHeader)
-        addView(context.geActionBar(
-            context.geSecondaryButton("Cerca") { (activity as? MainActivity)?.showUniversalSearch() },
-            context.gePrimaryButton("Riepilogo completo") { (activity as? MainActivity)?.openFullDashboard() }
-        ))
-    }.apply {
-        setCardBackgroundColor(Ge360Brand.Inverse)
-        strokeWidth = 0
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = context.brandRounded(Ge360Brand.Inverse, strokeDp = 0)
+            val pad = context.dp(GeSpace.LG)
+            setPadding(pad,pad,pad,pad)
+            addView(dayHeader)
+            addView(context.geActionBar(
+                context.geSecondaryButton("Riepilogo") { (activity as? MainActivity)?.openFullDashboard() },
+                context.gePrimaryButton("Rapportino") {
+                    startActivity(Intent(context, it.edilmilan.ge360.giornata.DailyWorkActivity::class.java))
+                }
+            ))
+        })
     }
 
     private fun applyDashboard() {
@@ -343,8 +346,7 @@ class TodayFragment : Fragment() {
         }
 
     private fun buildOperationsCard(context: Context): View = card(context) {
-        addView(context.ge360Eyebrow("La tua giornata"))
-        addView(context.geSignatureText("Cosa facciamo oggi?", GeType.H2, true))
+        addView(context.geSignatureText("Lavori di oggi", GeType.H2, true))
         operationsBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         operationsBody.addView(context.geSignatureText("Lettura lavorazioni…", GeType.BODY_SM))
         addView(operationsBody)
