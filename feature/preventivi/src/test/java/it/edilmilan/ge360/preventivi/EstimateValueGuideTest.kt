@@ -85,4 +85,24 @@ class EstimateValueGuideTest {
         r.items.first().room = "Soggiorno"
         assertTrue("Rasatura armata con rete · Soggiorno" in EstimateValueGuide.summary(r))
     }
+
+    @Test fun coverUsesIncludedWorkOnly() {
+        val r = record("Impermeabilizzazione doccia", "Rasatura", "Pitturazione interna")
+        assertTrue(EstimateValueGuide.coverLine(r).contains("protezione"))
+        r.items.first().optional = true
+        assertTrue(EstimateValueGuide.coverLine(r).contains("pittura"))
+        r.items.last().included = false
+        assertTrue(EstimateValueGuide.coverLine(r).contains("rasatura"))
+    }
+
+    @Test fun coverDistinguishesTradesAndWholeApartment() {
+        for ((job, word) in listOf("Posa laminato" to "posa", "Isolamento" to "isolamento",
+            "Controsoffitto" to "lastre", "Impermeabilizzazione terrazzo" to "tenuta",
+            "Demolizione cartongesso" to "Rimuovere", "Altro" to "Ogni fase")) {
+            assertTrue(job, EstimateValueGuide.coverLine(record(job)).contains(word))
+        }
+        val r = record("Impermeabilizzazione doccia", "Posa laminato", "Pitturazione")
+        r.title = "Appartamento completo"
+        assertTrue(EstimateValueGuide.coverLine(r).contains("casa"))
+    }
 }

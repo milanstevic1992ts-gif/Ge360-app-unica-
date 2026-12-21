@@ -132,6 +132,30 @@ internal object EstimateValueGuide {
             all.filter { it.title == "Forniture" }
     }
 
+    fun coverLine(record: EstimateRecord): String {
+        val work = points(record).filterNot { it.title == "Forniture" }
+        val kinds = work.map { it.title }
+        val title = record.title.lowercase(Locale.ITALY)
+        return when {
+            kinds.size >= 3 && Regex("appartamento|ristrutturazione (completa|totale|integrale)").containsMatchIn(title) ->
+                "Una casa da vivere oggi, realizzata per durare nel tempo."
+            "Impermeabilizzazione" in kinds && work.any { it.title == "Impermeabilizzazione" &&
+                Regex("bagno|doccia|vasca", RegexOption.IGNORE_CASE).containsMatchIn(it.offered + " " + title) } ->
+                "La bellezza si vede. La protezione comincia sotto il rivestimento."
+            "Impermeabilizzazione" in kinds -> "La tenuta si gioca nei dettagli, dagli angoli ai raccordi."
+            "Zona doccia e bagno" in kinds -> "Un bagno comodo ogni giorno, curato fino all’ultimo raccordo."
+            "Isolamento" in kinds && ("isolamento" in title && "controsoffitto" !in title || "Cartongesso e controsoffitti" !in kinds) ->
+                "Il comfort della tua casa nasce dalla continuità dell’isolamento."
+            "Cartongesso e controsoffitti" in kinds -> "La solidità si costruisce prima di chiudere le lastre."
+            "Pitturazione" in kinds -> "Una pittura che dura comincia dalla preparazione del fondo."
+            "Preparazione delle superfici" in kinds -> "La qualità della rasatura si vede anche in luce radente."
+            "Posa e rivestimenti" in kinds || "Preparazione del fondo" in kinds ->
+                "Una posa precisa comincia dal fondo e si riconosce dai bordi."
+            "Demolizioni e rimozioni" in kinds -> "Rimuovere con precisione significa proteggere ciò che resta."
+            else -> "Ogni fase del lavoro, dal primo intervento alla verifica finale."
+        }
+    }
+
     fun intro(record: EstimateRecord, first: Point): String {
         val names = record.items.filter { it.included && !it.optional }.joinToString(" ") { it.name + " " + it.room }.lowercase(Locale.ITALY)
         if (first.title == "Impermeabilizzazione" && !Regex("bagno|doccia|vasca").containsMatchIn(names))

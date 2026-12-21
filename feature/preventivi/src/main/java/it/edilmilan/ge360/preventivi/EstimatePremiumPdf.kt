@@ -220,50 +220,84 @@ internal object EstimatePremiumPdf {
         val h = 64f
         c.drawRoundRect(RectF(M, y, W - M, y + h), 9f, 9f, fill(BLU))
         c.drawText("IMPORTO COMPLESSIVO", M + 17f, y + 22f, tp(7.4f, BOLD, Color.WHITE, 0.04f))
-        val amount = "${euro(d.taxable)} + IVA"
+        val amount = if (SimpleEstimatePricing.pendingItems(d.r).isEmpty()) "${euro(d.taxable)} + IVA" else "Importo da definire"
         val paint = tp(23f, BLACK, Color.WHITE)
         paint.textSize *= min(1f, 290f / paint.measureText(amount))
         c.drawText(amount, M + 17f, y + 50f, paint)
 
-        val bp = tp(8f, BLACK, BLU, 0.02f)
+        val bp = tp(10f, BLACK, BLU, 0.02f)
         val bw = bp.measureText(badge) + 38f
         val by = y + h / 2 - 15f
         c.drawRoundRect(RectF(W - M - 17f - bw, by, W - M - 17f, by + 30f), 6f, 6f, fill(ORO))
-        c.drawText(badge, W - M - 17f - bw + 11f, by + 18.5f, bp)
+        c.drawText(badge, W - M - 17f - bw + 19f, by + 18.5f, bp)
         return h
     }
 
     // ------------------------------------------------------------------ 1. copertina
 
+    private fun coverIcon(c: Canvas, index: Int, x: Float, y: Float) {
+        c.save()
+        c.translate(x + 14f, y + 15f)
+        c.drawCircle(0f, 0f, 14f, fill(FONDO))
+        val line = stroke(BLU, 1.5f).apply { strokeJoin = Paint.Join.ROUND }
+        val gold = stroke(ORO_T, 1.8f)
+        val shape = Path()
+        when (index) {
+            0 -> {
+                shape.moveTo(0f, -9f); shape.lineTo(7f, -6f)
+                shape.quadTo(8f, 5f, 0f, 9f); shape.quadTo(-8f, 5f, -7f, -6f); shape.close()
+                c.drawLines(floatArrayOf(-4f, 0f, -1f, 3f, -1f, 3f, 4f, -3f), gold)
+            }
+            1 -> {
+                shape.moveTo(-9f, -4f); shape.lineTo(0f, -8f); shape.lineTo(9f, -4f); shape.lineTo(0f, 0f); shape.close()
+                for (offset in listOf(0f, 4f))
+                    c.drawLines(floatArrayOf(-9f, offset, 0f, offset + 4f, 0f, offset + 4f, 9f, offset), if (offset == 0f) gold else line)
+            }
+            2 -> {
+                c.drawRoundRect(RectF(-9f, -5f, 9f, 7f), 2f, 2f, line)
+                c.drawLine(-4f, -7f, 4f, -7f, line)
+                c.drawCircle(0f, 1f, 3.5f, gold)
+            }
+            else -> {
+                shape.moveTo(-10f, 0f); shape.lineTo(0f, -9f); shape.lineTo(10f, 0f)
+                shape.moveTo(-7f, -2f); shape.lineTo(-7f, 7f); shape.lineTo(7f, 7f); shape.lineTo(7f, -2f)
+                c.drawRect(-2f, 1f, 2f, 7f, gold)
+            }
+        }
+        c.drawPath(shape, line)
+        c.restore()
+    }
+
     private fun cover(c: Canvas, d: Doc) {
         val r = d.r
         topBar(c)
-        var y = 44f
-        brand(c, d, y)
-        y += 88f + 34f
+        brand(c, d, 30f)
+        var y = 143f
         if (d.content.draft) {
             val p = tp(8.6f, BLACK, Color.WHITE, 0.03f)
-            c.drawRoundRect(RectF(M, y - 14f, M + p.measureText(d.content.heading) + 22f, y + 6f), 4f, 4f, fill(BOZZA))
-            c.drawText(d.content.heading, M + 11f, y, p)
-            y += 26f
+            val left = W - M - p.measureText(d.content.heading) - 22f
+            c.drawRoundRect(RectF(left, y - 14f, W - M, y + 6f), 4f, 4f, fill(BOZZA))
+            c.drawText(d.content.heading, left + 11f, y, p)
         }
         c.drawText("PROPOSTA TECNICO-ECONOMICA", M, y, tp(8f, BOLD, ORO_T, 0.05f))
-        y += 10f
         val title = coverTitle(r)
-        c.layout(title, M, y); y += title.height + 14f
-        val sub = coverDescription(r)
-        if (sub != null) {
-            c.layout(sub, M, y); y += sub.height
+        y += 9f
+        c.layout(title, M, y)
+        y += title.height + 18f
+        c.drawRect(M, y - 11f, M + 3f, y + 3f, fill(ORO))
+        c.drawText(EstimateValueGuide.coverLine(r), M + 10f, y, tp(12f, BOLD, BLU2))
+        y += 10f
+        coverDescription(r)?.let {
+            c.layout(it, M, y)
+            y += it.height + 4f
         }
-        y += 22f
-        c.drawRect(M, y, M + 142f, y + 3f, fill(ORO)); y += 22f
-        c.drawText("“$MOTTO”", M, y, tp(10.5f, BOLD, BLU2)); y += 16f
+        y += 10f
         // dati del preventivo
         val place = EstimateParty.workPlace(r).ifBlank { "Da definire" }
         val cells = listOf(
             "PREVENTIVO N." to d.number, "DATA EMISSIONE" to dateLong(d.issued),
             "CLIENTE" to r.clientName.ifBlank { "Da definire" }, "INDIRIZZO CANTIERE" to place,
-            "VALIDITÀ" to "Fino al ${dateLong(d.expires)}", "PAGAMENTI" to "40% · 40% · 20%"
+            "VALIDITÀ" to "Fino al ${dateLong(d.expires)}", "REFERENTE" to "Milan Stevic"
         )
         val rowH = 38f
         val box = RectF(M, y, W - M, y + rowH * 3 + 8f)
@@ -280,21 +314,40 @@ internal object EstimatePremiumPdf {
             c.drawText(value, cx, cy + 30f, tp(10.2f, BOLD, SCURO))
         }
         c.drawLine(M + 14f + colW + 7f, y + 10f, M + 14f + colW + 7f, y + rowH * 3 - 2f, stroke(LINEA, 1f))
-        y = box.bottom + 16f
-        y += priceBox(c, d, y, "NESSUN ANTICIPO") + 20f
-        val pillars = listOf(
-            "TRASPARENZA" to "Pagamenti solo a fasi completate",
-            "QUALITÀ" to "Lavorazioni descritte voce per voce",
-            "ORDINE" to "Cantiere protetto, pulito e organizzato"
+        val benefits = listOf(
+            "A regola d’arte" to "Seguiamo le norme UNI applicabili e le istruzioni dei produttori.",
+            "Materiali professionali" to if (r.materialsClient.isNotBlank())
+                "Distinguiamo le tue forniture da quelle comprese nell’offerta."
+                else "Scegliamo i prodotti in base al supporto e all’ambiente.",
+            "Foto delle lavorazioni" to "Su richiesta, concordiamo quali fasi fotografare prima di coprirle.",
+            "Rispetto della casa" to "Organizziamo il lavoro tenendo conto dei passaggi e delle superfici da preservare."
         )
-        val pw = (CW - 34f) / 3
-        pillars.forEachIndexed { i, (k, v) ->
-            val x = M + i * (pw + 17f)
-            c.drawCircle(x + 2.5f, y - 3f, 2.5f, fill(ORO))
-            c.drawText(k, x + 10f, y, tp(7.6f, BLACK, SCURO, 0.04f))
-            c.layout(sl(v, tp(7.6f, REGULAR, TESTO), pw), x, y + 7f)
+        val start = box.bottom + (590f - box.bottom - 135f) / 2
+        c.drawText("Perché scegliere Edil Milan Stevic", M, start + 13f, tp(15f, BLACK, BLU))
+        benefits.forEachIndexed { i, (heading, detail) ->
+            val x = M + (i % 2) * 256f
+            val top = start + 28f + (i / 2) * 55f
+            coverIcon(c, i, x, top)
+            c.drawText(heading, x + 36f, top + 10f, tp(11f, BOLD, BLU))
+            c.layout(sl(detail, tp(9.4f, REGULAR, TESTO), 206f, 1.06f), x + 36f, top + 15f)
         }
-        y = max(y + 40f, 700f)
+        y = 590f
+        y += priceBox(c, d, y, "NESSUN ANTICIPO")
+        val width = CW / 3
+        val labels = listOf("Al 40% dei lavori verificati", "All’80% dei lavori verificati", "Alla consegna")
+        EstimatePaymentPlan.rates(r).forEachIndexed { i, rate ->
+            val x = M + width * i
+            if (i > 0) c.drawLine(x, y + 10f, x, y + 52f, stroke(LINEA, 1f))
+            val center = x + width / 2
+            val paint = tp(11f, BLACK, BLU).apply { textAlign = Paint.Align.CENTER }
+            val amount = "${rate.percent}%  ·  ${rate.price}"
+            paint.textSize *= min(1f, (width - 10f) / paint.measureText(amount))
+            c.drawText(amount, center, y + 23f, paint)
+            c.drawText(labels[i], center, y + 41f, tp(9.4f, REGULAR, TESTO).apply { textAlign = Paint.Align.CENTER })
+        }
+        c.drawText("Il valore di un lavoro si misura anche negli anni dopo la consegna.", W / 2, 730f,
+            tp(10.6f, BOLD, BLU2).apply { textAlign = Paint.Align.CENTER })
+        y = 748f
         c.drawLine(M, y, W - M, y, stroke(LINEA, 1f))
         c.drawText("CONTATTO DIRETTO", M, y + 18f, tp(7.4f, BOLD, BLU2, 0.05f))
         c.drawText("Milan Stevic  ·  $TELEFONO", M, y + 33f, tp(9f, BOLD, SCURO))
@@ -312,7 +365,7 @@ internal object EstimatePremiumPdf {
     private fun coverDescription(r: EstimateRecord): StaticLayout? {
         if (r.generalDescription.isBlank()) return null
         val sub = sl(rich(r.generalDescription.trim()), tp(11f, REGULAR, GRIGIO), CW, 1.25f)
-        return if (sub.height <= 86) sub else sl("Descrizione completa nelle pagine seguenti.", tp(11f, REGULAR, GRIGIO), CW)
+        return if (sub.height <= 32) sub else sl("Descrizione completa nelle pagine seguenti.", tp(11f, REGULAR, GRIGIO), CW)
     }
 
     private fun coverDetails(d: Doc) {
@@ -325,7 +378,7 @@ internal object EstimatePremiumPdf {
                 details += paragraphBlock("**$key:** $value")
         }
         if (r.generalDescription.isNotBlank() &&
-            sl(rich(r.generalDescription.trim()), tp(11f, REGULAR, GRIGIO), CW, 1.25f).height > 86)
+            sl(rich(r.generalDescription.trim()), tp(11f, REGULAR, GRIGIO), CW, 1.25f).height > 32)
             details += paragraphBlock(r.generalDescription)
         if (details.isNotEmpty()) flow(d, { "OGGETTO" }, "PREVENTIVO", "Descrizione dell’intervento", null, details)
     }
