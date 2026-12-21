@@ -60,30 +60,30 @@ data class Ge360Palette(
          */
         val LIGHT_FALLBACK = Ge360Palette(
             primary = Color.rgb(228, 154, 18),
-            primaryDark = Color.rgb(162, 102, 0),
+            primaryDark = Color.rgb(165, 94, 0),
             primarySoft = Color.rgb(255, 244, 224),
             onPrimary = Color.WHITE,
             onSecondary = Color.rgb(255, 255, 255),
-            accent = Color.rgb(154, 97, 0),
-            forest = Color.rgb(56, 66, 52),
-            forestDark = Color.rgb(40, 48, 40),
-            forestSoft = Color.rgb(239, 243, 236),
+            accent = Color.rgb(152, 86, 0),
+            forest = Color.rgb(20, 63, 53),
+            forestDark = Color.rgb(24, 47, 41),
+            forestSoft = Color.rgb(220, 238, 230),
             technicalBlue = Color.rgb(43, 132, 198),
-            background = Color.rgb(246, 245, 242),
+            background = Color.rgb(246, 246, 242),
             surface = Color.WHITE,
-            surfaceWarm = Color.rgb(251, 248, 241),
-            text = Color.rgb(31, 36, 33),
-            textSecondary = Color.rgb(103, 111, 104),
-            border = Color.rgb(228, 225, 217),
-            borderStrong = Color.rgb(211, 205, 194),
+            surfaceWarm = Color.rgb(241, 244, 239),
+            text = Color.rgb(24, 47, 41),
+            textSecondary = Color.rgb(82, 102, 95),
+            border = Color.rgb(223, 229, 224),
+            borderStrong = Color.rgb(185, 203, 194),
             success = Color.rgb(39, 122, 73),
             successSoft = Color.rgb(237, 248, 241),
             warning = Color.rgb(154, 97, 0),
             warningSoft = Color.rgb(255, 244, 224),
             danger = Color.rgb(180, 35, 24),
             dangerSoft = Color.rgb(255, 240, 238),
-            inverse = Color.rgb(40, 48, 40),
-            onInverse = Color.rgb(246, 245, 242)
+            inverse = Color.rgb(20, 63, 53),
+            onInverse = Color.rgb(255, 255, 255)
         )
 
         internal fun resolve(context: Context): Ge360Palette {
@@ -232,7 +232,7 @@ fun MaterialCardView.applyGe360Card(
 ) {
     radius = context.dp(radiusDp).toFloat()
     cardElevation = 0f
-    strokeWidth = context.dp(1)
+    strokeWidth = if (stroke == Ge360Brand.Border && !context.isGe360NightMode()) 0 else context.dp(1)
     strokeColor = stroke
     setCardBackgroundColor(fill)
     rippleColor = geFeedbackColor(Ge360Brand.Text)
@@ -252,6 +252,9 @@ private fun MaterialButton.geButtonStates(fill: Int, ink: Int) {
     rippleColor = geFeedbackColor(ink)
     minimumHeight = context.dp(GeTouch.MINIMUM)
     minHeight = context.dp(GeTouch.MINIMUM)
+    stateListAnimator = null
+    elevation = 0f
+    letterSpacing = 0f
     textSize = GeType.BODY
     isSingleLine = false
     setPadding(context.dp(GeSpace.MD), context.dp(GeSpace.SM), context.dp(GeSpace.MD), context.dp(GeSpace.SM))
@@ -259,22 +262,25 @@ private fun MaterialButton.geButtonStates(fill: Int, ink: Int) {
 
 fun MaterialButton.applyGe360Primary() {
     geButtonStates(Ge360Brand.PrimaryDark, Ge360Brand.OnPrimary)
+    textSize = GeType.H3
     strokeWidth = 0
-    cornerRadius = context.dp(GeRadius.CONTROL)
+    cornerRadius = context.dp(15)
     insetTop = 0
     insetBottom = 0
     isAllCaps = false
+    transformationMethod = null
     setTypeface(typeface, Typeface.BOLD)
 }
 
 fun MaterialButton.applyGe360Secondary() {
-    geButtonStates(Ge360Brand.ForestSoft, Ge360Brand.Forest)
-    strokeColor = ColorStateList.valueOf(Ge360Brand.BorderStrong)
-    strokeWidth = context.dp(1)
-    cornerRadius = context.dp(GeRadius.CONTROL)
+    geButtonStates(Ge360Brand.Surface, Ge360Brand.Forest)
+    textSize = 15f
+    strokeWidth = 0
+    cornerRadius = context.dp(15)
     insetTop = 0
     insetBottom = 0
     isAllCaps = false
+    transformationMethod = null
     setTypeface(typeface, Typeface.BOLD)
 }
 
@@ -283,10 +289,11 @@ fun MaterialButton.applyGe360Danger() {
     geButtonStates(Ge360Brand.DangerSoft, Ge360Brand.Danger)
     strokeColor = ColorStateList.valueOf(Ge360Brand.Danger)
     strokeWidth = context.dp(1)
-    cornerRadius = context.dp(GeRadius.CONTROL)
+    cornerRadius = context.dp(15)
     insetTop = 0
     insetBottom = 0
     isAllCaps = false
+    transformationMethod = null
     setTypeface(typeface, Typeface.BOLD)
 }
 

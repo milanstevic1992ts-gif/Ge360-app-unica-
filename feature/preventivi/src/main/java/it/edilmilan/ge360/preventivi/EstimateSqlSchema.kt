@@ -37,6 +37,11 @@ internal object EstimateSqlSchema {
         }
     }
 
+    fun addSurveyColumns(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE estimates ADD COLUMN survey_id TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE estimates ADD COLUMN survey_title TEXT NOT NULL DEFAULT ''")
+    }
+
     val CLIENT_PLACE_COLUMNS = listOf("client_first_name", "client_last_name", "work_address", "work_floor")
 
     fun createIntegrityTables(db: SQLiteDatabase) {

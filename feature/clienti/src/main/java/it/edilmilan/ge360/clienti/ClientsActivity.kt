@@ -1,6 +1,15 @@
 package it.edilmilan.ge360.clienti
 
 import android.Manifest
+import it.edilmilan.ge360.core.common.ui.Ge360Brand
+import it.edilmilan.ge360.core.common.ui.GeType
+import it.edilmilan.ge360.core.common.ui.applyGe360Card
+import it.edilmilan.ge360.core.common.ui.brandRounded
+import it.edilmilan.ge360.core.common.ui.geActionBar
+import it.edilmilan.ge360.core.common.ui.geSearchInput
+import it.edilmilan.ge360.core.common.ui.geFilterRow
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.gePrimaryButton
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import it.edilmilan.ge360.core.common.ui.geAdvancedSection
@@ -69,74 +78,57 @@ class ClientsActivity : AppCompatActivity() {
     }
 
     private fun buildScreen(): View {
+        Ge360Brand.sync(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(10))
+            setBackgroundColor(Ge360Brand.Background)
+            setPadding(dp(20), dp(12), dp(20), dp(12))
         }
-
-        root.addView(buildScreenHeaderWithSubtitle(
-            context = this,
-            title = "Clienti",
-            subtitle = "CRM GE360 · locale e offline",
-            onBack = { finish() },
-            trailingLabel = "Backup",
-            onTrailingClick = { showBackupMenu() }
-        ))
-
-        searchInput = EditText(this).apply {
-            hint = "Cerca nome, telefono, indirizzo, note…"
+        val overview = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(buildScreenHeaderWithSubtitle(
+                context = this@ClientsActivity, title = "Centro clienti",
+                onBack = { finish() }, trailingLabel = "Backup",
+                onTrailingClick = { showBackupMenu() }
+            ))
+        }
+        countLabel = TextView(this).apply {
+            textSize = GeType.H3
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Ge360Brand.OnInverse)
+            background = brandRounded(fill = Ge360Brand.Inverse, strokeDp = 0)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        overview.addView(countLabel)
+        searchInput = geSearchInput("Cerca nome, telefono, indirizzo…").apply {
             isSingleLine = true
-            setPadding(dp(14), dp(8), dp(14), dp(8))
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = loadClients()
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
-        root.addView(searchInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(8) })
-
-        val filterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("Tutti", "Caldi", "Da coltivare", "Follow-up", "Polso basso").forEach { filter ->
-            filterRow.addView(MaterialButton(this).apply {
-                text = filter
-                textSize = 12f
-                setOnClickListener {
-                    activeFilter = filter
-                    loadClients()
-                }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(6) })
-        }
-        root.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(filterRow)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
-
-        countLabel = TextView(this).apply {
-            textSize = 13f
-            setPadding(4, dp(4), 4, dp(8))
-        }
-        root.addView(countLabel)
-
+        overview.addView(searchInput)
+        overview.addView(geFilterRow(listOf("Tutti", "Caldi", "Da coltivare", "Follow-up", "Polso basso"),
+            activeFilter) { selected ->
+            activeFilter = selected
+            loadClients()
+        })
         adapter = ClientListAdapter()
         listView = ListView(this).apply {
             dividerHeight = 0
+            addHeaderView(overview, null, false)
+            itemsCanFocus = true
             adapter = this@ClientsActivity.adapter
-            setOnItemClickListener { _, _, position, _ -> showClientDetail(this@ClientsActivity.adapter.items[position].id) }
+            setOnItemClickListener { _, _, position, _ ->
+                (getItemAtPosition(position) as? ClientRecord)?.let { showClientDetail(it.id) }
+            }
         }
         root.addView(listView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            addView(MaterialButton(this@ClientsActivity).apply {
-                text = "Importa rubrica"
-                setOnClickListener { startContactImport() }
-            }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(6) })
-            addView(MaterialButton(this@ClientsActivity).apply {
-                text = "+ Nuovo cliente"
-                setOnClickListener { showEditor(ClientRecord()) }
-            }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(6) })
-        })
+        root.addView(geActionBar(
+            geSecondaryButton("Importa rubrica") { startContactImport() },
+            gePrimaryButton("+ Nuovo cliente") { showEditor(ClientRecord()) }
+        ))
         return root
     }
 
@@ -155,7 +147,13 @@ class ClientsActivity : AppCompatActivity() {
         adapter.items = filtered
         adapter.notifyDataSetChanged()
         if (::countLabel.isInitialized) {
-            countLabel.text = "${filtered.size} ${if (filtered.size == 1) "cliente" else "clienti"} · $activeFilter"
+            val followUps = filtered.count { it.followUp.isNotBlank() }
+            countLabel.text = when {
+                filtered.isEmpty() && activeFilter == "Tutti" && searchInput.text.isNullOrBlank() ->
+                    "Aggiungi il primo cliente o importalo dalla rubrica"
+                filtered.isEmpty() -> "Nessun cliente trovato"
+                else -> "${filtered.size} ${if (filtered.size == 1) "cliente" else "clienti"}  ·  $followUps con follow-up"
+            }
         }
     }
 
@@ -727,7 +725,7 @@ class ClientsActivity : AppCompatActivity() {
                 text = label
                 textSize = 12f
                 setOnClickListener { onClick(label) }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(5) })
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) })
         }
         scroll.addView(row)
         return scroll
@@ -743,18 +741,20 @@ class ClientsActivity : AppCompatActivity() {
         override fun getItemId(position: Int): Long = items[position].id
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
             val client = items[position]
-            val card = (convertView as? MaterialCardView) ?: MaterialCardView(this@ClientsActivity).apply {
-                radius = dp(14).toFloat()
-                cardElevation = dp(1).toFloat()
-                layoutParams = android.widget.AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            val row = convertView as? LinearLayout ?: LinearLayout(this@ClientsActivity).apply {
+                setPadding(0, dp(6), 0, dp(6))
+                addView(MaterialCardView(context), LinearLayout.LayoutParams(-1, -2))
             }
+            val card = row.getChildAt(0) as MaterialCardView
             card.removeAllViews()
+            card.applyGe360Card(fill = if (client.followUp.isNotBlank()) Ge360Brand.ForestSoft else Ge360Brand.Surface)
             val body = LinearLayout(this@ClientsActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(14), dp(11), dp(14), dp(11))
                 addView(TextView(this@ClientsActivity).apply {
                     text = client.fullName()
-                    textSize = 17f
+                    textSize = GeType.H3
+                    setTextColor(Ge360Brand.Text)
                     setTypeface(typeface, Typeface.BOLD)
                 })
                 addView(TextView(this@ClientsActivity).apply {
@@ -764,16 +764,13 @@ class ClientsActivity : AppCompatActivity() {
                 })
                 addView(TextView(this@ClientsActivity).apply {
                     text = listOf(client.phone, client.address).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Nessun recapito o indirizzo" }
-                    textSize = 12f
+                    textSize = GeType.BODY_SM
+                    setTextColor(Ge360Brand.TextSecondary)
                     setPadding(0, dp(3), 0, 0)
                 })
             }
             card.addView(body)
-            card.setContentPadding(0, 0, 0, 0)
-            return LinearLayout(this@ClientsActivity).apply {
-                setPadding(0, dp(4), 0, dp(4))
-                addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            }
+            return row
         }
     }
 

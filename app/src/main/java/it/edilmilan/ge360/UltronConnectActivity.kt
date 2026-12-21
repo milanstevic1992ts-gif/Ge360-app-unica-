@@ -57,8 +57,8 @@ class UltronConnectActivity : AppCompatActivity() {
         fun button(title: String, action: () -> Unit) = Button(this).apply {
             text = title; isAllCaps = false; setOnClickListener { action() }; box.addView(this)
         }
-        button("Indietro") { finish() }
-        label("ULTRON CONNECT · Dot di ChatGPT")
+        box.addView(it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle(
+            this, "Ultron Connect", "Dot di ChatGPT", { finish() }))
         label("Invia incarichi testuali al tuo Dots Bridge. Nessun dato aziendale viene allegato automaticamente.")
         val config = secure.get(BridgeService.ULTRON)
         url = field("https://indirizzo-del-tuo-bridge", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)

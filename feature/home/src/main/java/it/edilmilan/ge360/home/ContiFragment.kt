@@ -1,5 +1,8 @@
 package it.edilmilan.ge360.home
 
+import it.edilmilan.ge360.core.common.ui.brandRounded
+import it.edilmilan.ge360.core.common.ui.geStatRow
+import it.edilmilan.ge360.core.common.ui.gePageHeader
 import android.content.Context
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -121,23 +124,29 @@ class ContiFragment : Fragment() {
         val months = when (period) { "3 mesi" -> 3; "Anno" -> 12; else -> 6 }
         val summary = ContiEngine.summarize(movements, sites, LocalDate.now(), months)
         body.removeAllViews()
-        body.addView(context.geSignatureText("Conti e andamento", GeType.TITLE, true))
-        body.addView(context.geSignatureText("Grafici e previsioni, separati dal lavoro di tutti i giorni", GeType.BODY_SM))
-        body.addView(context.geFilterRow(listOf("3 mesi", "6 mesi", "Anno"), period) { period = it; render() })
-
+        body.addView(context.gePageHeader("Conti e andamento", "Incassi, margini e previsioni"))
         body.addView(LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            listOf(
-                Triple("Incassato ${LocalDate.now().year}", ContiEngine.money(summary.collectedThisYear), Ge360Brand.Success),
-                Triple("Margine medio", summary.averageMargin?.let { "$it%" } ?: "—", Ge360Brand.Text),
-                Triple("Da incassare", ContiEngine.money(summary.toCollect), Ge360Brand.PrimaryDark)
-            ).forEachIndexed { i, (label, value, color) ->
-                addView(card(context) {
-                    addView(context.geSignatureText(label, GeType.CAPTION))
-                    addView(context.geSignatureText(value, GeType.H3, true).apply { setTextColor(color) })
-                }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = context.dp(GeSpace.SM) })
-            }
+            orientation = LinearLayout.VERTICAL
+            background = context.brandRounded(Ge360Brand.Inverse, strokeDp = 0)
+            val pad = context.dp(GeSpace.LG)
+            setPadding(pad,pad,pad,pad)
+            addView(context.geSignatureText("Incassato nel ${LocalDate.now().year}",GeType.BODY).apply {
+                setTextColor(Ge360Brand.OnInverse)
+            })
+            addView(context.geSignatureText(ContiEngine.money(summary.collectedThisYear),GeType.DISPLAY,true)
+                .apply { setTextColor(Ge360Brand.OnInverse) })
         })
+        body.addView(context.geStatRow(
+            card(context) {
+                addView(context.geSignatureText("Da incassare",GeType.BODY_SM))
+                addView(context.geSignatureText(ContiEngine.money(summary.toCollect),GeType.H2,true))
+            },
+            card(context) {
+                addView(context.geSignatureText("Margine medio",GeType.BODY_SM))
+                addView(context.geSignatureText(summary.averageMargin?.let { "$it%" } ?: "—",GeType.H2,true))
+            }
+        ), LinearLayout.LayoutParams(-1,-2).apply { topMargin = context.dp(GeSpace.MD) })
+        body.addView(context.geFilterRow(listOf("3 mesi", "6 mesi", "Anno"), period) { period = it; render() })
 
         body.addView(card(context) {
             addView(context.geSignatureText("Entrate e uscite per mese", GeType.H3, true))

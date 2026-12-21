@@ -244,7 +244,7 @@ class TodayDashboardView @JvmOverloads constructor(
                     text = "＋ NOTA"
                     textSize = 12f
                     setOnClickListener { showAddReminderDialog() }
-                }, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
+                }, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             })
 
             if (reminders.isEmpty()) {
@@ -299,7 +299,7 @@ class TodayDashboardView @JvmOverloads constructor(
                 setOnCheckedChangeListener { _, checked ->
                     if (checked) markReminderDone(task)
                 }
-            }, LayoutParams(dp(44), dp(44)))
+            }, LayoutParams(dp(48), dp(48)))
 
             addView(LinearLayout(context).apply {
                 orientation = VERTICAL
@@ -321,7 +321,7 @@ class TodayDashboardView @JvmOverloads constructor(
                 text = "DOMANI"
                 textSize = 12f
                 setOnClickListener { snoozeReminderTomorrow(task) }
-            }, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)))
+            }, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         })
     }
 
@@ -556,7 +556,7 @@ class TodayDashboardView @JvmOverloads constructor(
         setPadding(0, dp(13), 0, 0)
         addView(metric(firstLabel, firstValue, Ge360Brand.PrimarySoft), LayoutParams(0, dp(70), 1f).apply { marginEnd = dp(4) })
         addView(metric(secondLabel, secondValue, Ge360Brand.ForestSoft), LayoutParams(0, dp(70), 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
-        addView(metric(thirdLabel, thirdValue, 0xFFEEF5FF.toInt()), LayoutParams(0, dp(70), 1f).apply { marginStart = dp(4) })
+        addView(metric(thirdLabel, thirdValue, Ge360Brand.SurfaceWarm), LayoutParams(0, dp(70), 1f).apply { marginStart = dp(4) })
     }
 
     private fun metric(label: String, value: String, fill: Int): View = LinearLayout(context).apply {

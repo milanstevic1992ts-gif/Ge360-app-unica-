@@ -107,7 +107,7 @@ class HomeJarvisChatView @JvmOverloads constructor(
                         setOnClickListener {
                             context.startActivity(Intent(context, JarvisActivity::class.java))
                         }
-                    }, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)))
+                    }, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 })
 
                 status = TextView(context).apply {

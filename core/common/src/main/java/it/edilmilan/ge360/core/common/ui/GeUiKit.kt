@@ -1,7 +1,7 @@
 package it.edilmilan.ge360.core.common.ui
 
 import android.content.Context
-import android.util.TypedValue
+import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.ImageButton
@@ -20,77 +20,14 @@ data class HeaderAction(
     val onClick: () -> Unit
 )
 
-/** Header condiviso con identità EDIL MILAN STEVIC. */
+/** Separate navigation controls from titles. Keep the whole width for the job or client name. */
 fun buildScreenHeader(
     context: Context,
     title: String,
     onBack: (() -> Unit)? = null,
     actions: List<HeaderAction> = emptyList()
-): LinearLayout {
-    val stacked = GeVisualPolicy.stackedHeader(context.resources.configuration.screenWidthDp,
-        context.resources.configuration.fontScale) || actions.size > 2
-    val header = LinearLayout(context).apply {
-        orientation = if (stacked && actions.isNotEmpty()) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, 0, 0, context.dp(GeSpace.SM))
-    }
+): LinearLayout = context.gePageHeader(title, null, onBack, actions, null, null)
 
-    val titleRow = if (stacked && actions.isNotEmpty()) LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        header.addView(this, LinearLayout.LayoutParams(-1, -2))
-    } else header
-    if (onBack != null) {
-        titleRow.addView(
-            headerIconButton(context, R.drawable.ic_ge360_back, "Indietro", onBack),
-            LinearLayout.LayoutParams(context.dp(GeTouch.MINIMUM), context.dp(GeTouch.MINIMUM))
-        )
-    }
-
-    titleRow.addView(
-        LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(context.ge360Eyebrow("EDIL MILAN STEVIC"))
-            addView(TextView(context).apply {
-                text = title
-                applyGe360Title(GeType.TITLE)
-                gravity = Gravity.START
-                setPadding(0, context.dp(2), 0, 0)
-            })
-        },
-        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginStart = if (onBack != null) context.dp(2) else 0
-        }
-    )
-
-    val actionRow = if (stacked && actions.isNotEmpty()) LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.END
-        header.addView(this, LinearLayout.LayoutParams(-1, -2))
-    } else header
-    actions.forEach { action ->
-        actionRow.addView(
-            headerIconButton(context, action.icon, action.description, action.onClick),
-            LinearLayout.LayoutParams(context.dp(GeTouch.MINIMUM), context.dp(GeTouch.MINIMUM))
-        )
-    }
-
-    return header
-}
-
-private fun headerIconButton(context: Context, icon: Int, description: String, onClick: () -> Unit) =
-    ImageButton(context).apply {
-        setImageResource(icon)
-        setColorFilter(Ge360Brand.Forest)
-        contentDescription = description
-        background = null
-        val outValue = TypedValue()
-        context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)
-        setBackgroundResource(outValue.resourceId)
-        setOnClickListener { onClick() }
-    }
-
-/** Header a due righe usato dai moduli operativi. */
 fun buildScreenHeaderWithSubtitle(
     context: Context,
     title: String,
@@ -98,55 +35,77 @@ fun buildScreenHeaderWithSubtitle(
     onBack: () -> Unit,
     trailingLabel: String? = null,
     onTrailingClick: (() -> Unit)? = null
+): LinearLayout = context.gePageHeader(title, subtitle, onBack, emptyList(), trailingLabel, onTrailingClick)
+
+fun Context.gePageHeader(
+    caption: String, detail: String? = null, back: (() -> Unit)? = null,
+    actions: List<HeaderAction> = emptyList(), trailing: String? = null, runAction: (() -> Unit)? = null
 ): LinearLayout {
-    val stacked = trailingLabel != null && GeVisualPolicy.stackedHeader(
-        context.resources.configuration.screenWidthDp, context.resources.configuration.fontScale)
-    val header = LinearLayout(context).apply {
-        orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, 0, 0, context.dp(GeSpace.SM))
+    Ge360Brand.sync(this)
+    val config = resources.configuration
+    val compact = GeVisualPolicy.stackedHeader(config.screenWidthDp, config.fontScale)
+    val shortScreen = config.screenHeightDp in 1..540
+    val root = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0,0,0,dp(GeSpace.MD))
     }
-
-    val titleRow = if (stacked) LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
+    val rail = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
-        header.addView(this, LinearLayout.LayoutParams(-1, -2))
-    } else header
-    titleRow.addView(
-        headerIconButton(context, R.drawable.ic_ge360_back, "Indietro", onBack),
-        LinearLayout.LayoutParams(context.dp(GeTouch.MINIMUM), context.dp(GeTouch.MINIMUM))
-    )
-
-    titleRow.addView(
-        LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(context.ge360Eyebrow("EDIL MILAN STEVIC"))
-            addView(TextView(context).apply {
-                text = title
-                applyGe360Title(GeType.TITLE)
-                setPadding(0, context.dp(1), 0, 0)
-            })
-            if (!subtitle.isNullOrBlank()) {
-                addView(TextView(context).apply {
-                    text = subtitle
-                    applyGe360Subtitle(GeType.CAPTION)
-                    setPadding(0, context.dp(2), 0, 0)
-                })
-            }
-        },
-        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginStart = context.dp(2)
+        minimumHeight = dp(GeTouch.MINIMUM)
+    }
+    fun icon(res: Int, label: String, tap: () -> Unit) = ImageButton(this).apply {
+        setImageResource(res)
+        setColorFilter(Ge360Brand.Forest)
+        background = RippleDrawable(geFeedbackColor(Ge360Brand.Forest),
+            brandRounded(fill = Ge360Brand.Surface, radiusDp = GeRadius.CONTROL, strokeDp = 0), null)
+        contentDescription = label
+        setOnClickListener { tap() }
+    }
+    fun square() = LinearLayout.LayoutParams(dp(GeTouch.MINIMUM),dp(GeTouch.MINIMUM))
+    if (back != null) rail.addView(icon(R.drawable.ic_ge360_back,"Indietro",back),square())
+    rail.addView(geSignatureText(if (shortScreen) caption else "GE360",GeType.H3,true).apply {
+        if (shortScreen) androidx.core.view.ViewCompat.setAccessibilityHeading(this,true)
+        setTextColor(Ge360Brand.Forest)
+    }, LinearLayout.LayoutParams(0,-2,1f).apply { if (back != null) marginStart = dp(GeSpace.MD) })
+    root.addView(rail)
+    if (actions.isNotEmpty()) {
+        val buttons = LinearLayout(this)
+        actions.forEach { action ->
+            buttons.addView(icon(action.icon,action.description,action.onClick),square().apply { marginStart = dp(GeSpace.XS) })
         }
-    )
-
-    if (trailingLabel != null && onTrailingClick != null) {
-        header.addView(MaterialButton(context).apply {
-            text = trailingLabel
-            minHeight = context.dp(GeTouch.MINIMUM)
-            applyGe360Secondary()
-            setOnClickListener { onTrailingClick() }
-        }, LinearLayout.LayoutParams(if (stacked) -1 else -2, -2))
+        val host = android.widget.HorizontalScrollView(this).apply { addView(buttons) }
+        if (actions.size > 2 || compact) root.addView(host) else rail.addView(host)
+    } else if (trailing != null && runAction != null) {
+        val button = geSecondaryButton(trailing, runAction).apply {
+            minimumWidth = dp(100)
+            minimumHeight = dp(52)
+        }
+        if (compact || trailing.length > 16) root.addView(button,LinearLayout.LayoutParams(-1,-2))
+        else rail.addView(button, LinearLayout.LayoutParams(-2,-2))
+    } else if (!compact && !shortScreen) {
+        rail.addView(ge360Eyebrow("Edil Milan Stevic").apply { textSize = GeType.MICRO })
     }
+    if (!shortScreen) root.addView(TextView(this).apply {
+        text = caption
+        applyGe360Title(if (compact) GeType.TITLE else GeType.DISPLAY)
+        androidx.core.view.ViewCompat.setAccessibilityHeading(this,true)
+        setPadding(0,dp(GeSpace.LG),0,0)
+    })
+    if (!detail.isNullOrBlank()) root.addView(geSignatureText(detail,GeType.BODY).apply {
+        setPadding(0,dp(GeSpace.XS),0,0)
+    })
+    return root
+}
 
-    return header
+/** Riepilogo aggiornabile sopra i filtri. Su schermi bassi lascia spazio alla lista. */
+fun Context.geArchiveSummary(value: String): TextView {
+    val small = resources.configuration.screenHeightDp in 1..620
+    return geSignatureText(value, if (small) GeType.BODY else 21f, true).apply {
+        background = brandRounded(Ge360Brand.Inverse, radiusDp = GeRadius.CARD, strokeDp = 0)
+        setTextColor(Ge360Brand.OnInverse)
+        gravity = Gravity.CENTER_VERTICAL
+        val inset = dp(if (small) 10 else 18)
+        setPadding(inset, inset, inset, inset)
+        minimumHeight = dp(if (small) 48 else 68)
+    }
 }

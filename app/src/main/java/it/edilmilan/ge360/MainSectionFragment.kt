@@ -1,5 +1,11 @@
 package it.edilmilan.ge360
 
+import it.edilmilan.ge360.core.common.ui.geArchiveSummary
+
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.geActionBar
+import it.edilmilan.ge360.core.common.ui.geStatRow
+import it.edilmilan.ge360.core.common.ui.gePageHeader
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Typeface
@@ -31,7 +37,7 @@ import it.edilmilan.ge360.core.common.Ge360Contracts
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.geActionTile
 import it.edilmilan.ge360.core.common.ui.geResponsiveTiles
-import it.edilmilan.ge360.core.common.ui.geCompactHeader
+import it.edilmilan.ge360.core.common.ui.geSignatureText
 import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.applyGe360Card
 import it.edilmilan.ge360.core.common.ui.applyGe360Primary
@@ -77,7 +83,7 @@ class MainSectionFragment : Fragment() {
     ): View {
         content = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(18), dp(18), dp(118))
+            setPadding(dp(20), dp(12), dp(20), dp(100))
         }
         return ScrollView(requireContext()).apply {
             setBackgroundColor(Ge360Brand.Background)
@@ -103,7 +109,7 @@ class MainSectionFragment : Fragment() {
     }
 
     private fun renderJobsites() {
-        title("Cantieri", "Il lavoro corrente al centro. Foto, documenti, giornate, costi e cronologia nello stesso posto.")
+        title("Cantieri", "Lavori, presenze e costi")
         primaryButton("Apri gestione cantieri") { open(JobsitesActivity::class.java) }
 
         val store = JobsiteStore(requireContext().applicationContext)
@@ -114,7 +120,7 @@ class MainSectionFragment : Fragment() {
 
         metricRow(
             Triple("IN CORSO", active.toString(), Ge360Brand.PrimarySoft),
-            Triple("PROGRAMMATI", scheduled.toString(), BLUE_SOFT),
+            Triple("PROGRAMMATI", scheduled.toString(), Ge360Brand.ForestSoft),
             Triple("SOPRALLUOGHI", inspections.toString(), Ge360Brand.ForestSoft)
         )
 
@@ -215,23 +221,29 @@ class MainSectionFragment : Fragment() {
     }
 
     private fun renderEstimates() {
-        title("Preventivi", "Cosa c'è da fare oggi")
-        primaryButton("+ Nuovo preventivo") { startActivity(SimpleEstimateActivity.newIntent(requireContext())) }
+        title("Preventivi", "Bozze, offerte e richiami")
+        fun newEstimate() = startActivity(SimpleEstimateActivity.newIntent(requireContext()))
 
         val rows = runCatching {
             EstimateStore(requireContext().applicationContext).use { it.dashboardRows() }
         }.getOrElse {
+            primaryButton("Nuovo preventivo") { newEstimate() }
             emptyState("Preventivi non disponibili", "Riapri la schermata; se il problema resta, controlla il Centro diagnostico.")
             secondaryButton("Tutti i preventivi") { open(EstimatesActivity::class.java) }
             return
         }
         val summary = EstimateDashboard.summarize(rows, System.currentTimeMillis())
 
+        content.addView(requireContext().geArchiveSummary(
+            "${summary.waiting} in attesa · ${SimpleEstimatePricing.money(summary.waitingValue)}"
+        ), LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(12) })
+
+        primaryButton("Nuovo preventivo") { newEstimate() }
         tileRow(
             estimateTile("Da finire", summary.toFinish.toString(),
-                if (summary.toFinishWithPrices > 0) "${summary.toFinishWithPrices} con prezzi da definire" else "bozze da completare",
+                if (summary.toFinishWithPrices > 0) "${summary.toFinishWithPrices} con voci incomplete" else "bozze da completare",
                 Ge360Brand.Surface, Ge360Brand.TextSecondary),
-            estimateTile("In attesa", summary.waiting.toString(), "valgono ${SimpleEstimatePricing.money(summary.waitingValue)}",
+            estimateTile("Totale", rows.size.toString(), "preventivi in archivio",
                 Ge360Brand.Surface, Ge360Brand.TextSecondary)
         )
         tileRow(
@@ -259,7 +271,7 @@ class MainSectionFragment : Fragment() {
                 val (fill, ink) = when (follow.badge) {
                     EstimateDashboard.Badge.CALL, EstimateDashboard.Badge.PRICES -> Ge360Brand.WarningSoft to Ge360Brand.Warning
                     EstimateDashboard.Badge.READY -> Ge360Brand.SuccessSoft to Ge360Brand.Success
-                    EstimateDashboard.Badge.SENT -> BLUE_SOFT to Ge360Brand.TechnicalBlue
+                    EstimateDashboard.Badge.SENT -> Ge360Brand.ForestSoft to Ge360Brand.Forest
                     EstimateDashboard.Badge.DRAFT -> Ge360Brand.SurfaceWarm to Ge360Brand.TextSecondary
                 }
                 listCard(row.displayClient(), detail, follow.badge.label, fill, ink) {
@@ -271,11 +283,8 @@ class MainSectionFragment : Fragment() {
     }
 
     private fun tileRow(left: View, right: View) {
-        val row = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) })
-        row.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(5) })
-        content.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            .apply { bottomMargin = dp(10) })
+        content.addView(requireContext().geStatRow(left,right),
+            LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(12) })
     }
 
     private fun estimateTile(label: String, value: String, detail: String, fill: Int, ink: Int): View =
@@ -308,7 +317,7 @@ class MainSectionFragment : Fragment() {
         }
 
     private fun renderFloorPlans() {
-        title("Rilievi", "Misura prima, decidi dopo: un rilievo può restare indipendente oppure diventare preventivo e cantiere.")
+        title("Rilievi", "Planimetrie e misure")
         primaryButton("+ Nuovo rilievo") {
             startActivity(Intent(requireContext(), FloorPlansActivity::class.java).putExtra(FloorPlansActivity.EXTRA_CREATE_NEW, true))
         }
@@ -322,7 +331,7 @@ class MainSectionFragment : Fragment() {
         metricRow(
             Triple("NON COLLEGATI", unlinked.toString(), Ge360Brand.PrimarySoft),
             Triple("CANTIERI", linkedJob.toString(), Ge360Brand.SuccessSoft),
-            Triple("PREVENTIVI", linkedEstimate.toString(), BLUE_SOFT)
+            Triple("PREVENTIVI", linkedEstimate.toString(), Ge360Brand.ForestSoft)
         )
 
         sectionTitle("Ultimi rilievi")
@@ -350,23 +359,32 @@ class MainSectionFragment : Fragment() {
     }
 
     private fun renderMore() {
-        title("Altro", "Tutti gli strumenti operativi, ordinati senza affollare la Home.")
-        secondaryButton("Cerca in GE360") { (activity as? MainActivity)?.showUniversalSearch() }
-        primaryButton("Personale e paghe") { open(it.edilmilan.ge360.giornata.CompensationActivity::class.java) }
-        sectionTitle("Lavoro e organizzazione")
+        title("Altro", "Strumenti e gestione aziendale")
+        val ctx = requireContext()
+        content.addView(ctx.geActionBar(
+            ctx.geSecondaryButton("Cerca in GE360") { (activity as? MainActivity)?.showUniversalSearch() },
+            ctx.geSecondaryButton("Conti e previsioni") { (activity as? MainActivity)?.openConti() }
+        ))
+        sectionTitle("In primo piano")
         toolGrid(
-            Tool("Calendario", "Appuntamenti, lavori, scadenze e squadra", OperationsPlanningActivity::class.java),
-            Tool("La mia giornata", "Priorità, appuntamenti e cose da fare", OperationalDayActivity::class.java),
-            Tool("Settimana cantieri", "Squadra, lavori e preparazione materiali", WeeklySitePlannerActivity::class.java),
-            Tool("Note e attività", "Taccuino, promemoria e cose da fare", AgendaActivity::class.java),
-            Tool("Clienti", "Contatti e follow-up", ClientsActivity::class.java),
-            Tool("Giornata", "Ore e rapportino", DailyWorkActivity::class.java),
-            Tool("Collaboratori", "Interni, artigiani e pagamenti", CollaboratorsActivity::class.java),
-            Tool("Spese", "Entrate, costi e saldo", ExpensesActivity::class.java),
-            Tool("Scanner", "PDF, OCR e documenti", ScannerActivity::class.java)
+            Tool("Clienti", "Rubrica e richiami", ClientsActivity::class.java),
+            Tool("Rapportino", "Ore e lavori svolti", DailyWorkActivity::class.java),
+            Tool("Spese", "Entrate e uscite", ExpensesActivity::class.java),
+            Tool("Scanner", "Ricevute e documenti", ScannerActivity::class.java)
+        )
+        sectionTitle("Pianificazione e squadra")
+        toolGrid(
+            Tool("Calendario", "Appuntamenti e scadenze", OperationsPlanningActivity::class.java),
+            Tool("La mia giornata", "Impegni e priorità", OperationalDayActivity::class.java),
+            Tool("Settimana", "Squadra e materiali", WeeklySitePlannerActivity::class.java),
+            Tool("Note e attività", "Taccuino e promemoria", AgendaActivity::class.java),
+            Tool("Collaboratori", "Dipendenti e artigiani", CollaboratorsActivity::class.java),
+            Tool("Personale e paghe", "Ore e compensi", it.edilmilan.ge360.giornata.CompensationActivity::class.java)
         )
         sectionTitle("Cantiere")
         toolGrid(
+            Tool("Rilievi 2D e 3D", "Stanze e appartamenti", FloorPlansActivity::class.java),
+            Tool("Garanzie", "Scontrini e scadenze", it.edilmilan.ge360.scanner.ToolWarrantyActivity::class.java),
             Tool("Attrezzi e materiali", "Pacchetti e furgone", ToolsHubActivity::class.java),
             Tool("Galleria", "Foto dei cantieri", GalleryActivity::class.java),
             Tool("Messaggi", "Template e prompt", MessagesActivity::class.java),
@@ -524,15 +542,16 @@ class MainSectionFragment : Fragment() {
     }
 
     private fun title(main: String, subtitle: String) {
-        content.addView(requireContext().geCompactHeader(main, subtitle))
+        content.addView(requireContext().gePageHeader(main,subtitle))
     }
 
     private fun primaryButton(label: String, action: () -> Unit) {
         content.addView(MaterialButton(requireContext()).apply {
             text = label
             applyGe360Primary()
+            minimumHeight = dp(56)
             setOnClickListener { action() }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply { bottomMargin = dp(17) })
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, -2).apply { bottomMargin = dp(14) })
     }
 
     private fun secondaryButton(label: String, action: () -> Unit) {
@@ -540,7 +559,7 @@ class MainSectionFragment : Fragment() {
             text = label
             applyGe360Secondary()
             setOnClickListener { action() }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(5) })
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, -2).apply { topMargin = dp(8) })
     }
 
     private fun metricRow(vararg cells: Triple<String, String, Int>) {
@@ -581,12 +600,12 @@ class MainSectionFragment : Fragment() {
 
     private fun sectionTitle(text: String) {
         content.addView(TextView(requireContext()).apply {
-            this.text = text.uppercase()
-            textSize = 12f
-            letterSpacing = 0.07f
+            this.text = text
+            textSize = GeType.H2
+            letterSpacing = 0f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Ge360Brand.Accent)
-            setPadding(dp(2), dp(12), 0, dp(10))
+            setTextColor(Ge360Brand.ForestDark)
+            setPadding(dp(2), dp(20), 0, dp(10))
         })
     }
 
@@ -698,7 +717,6 @@ class MainSectionFragment : Fragment() {
         const val SECTION_FLOORPLANS = "rilievi"
         const val SECTION_MORE = "altro"
         private const val ARG_SECTION = "section"
-        private val BLUE_SOFT = 0xFFEEF5FF.toInt()
 
         fun newInstance(section: String) = MainSectionFragment().apply {
             arguments = Bundle().apply { putString(ARG_SECTION, section) }

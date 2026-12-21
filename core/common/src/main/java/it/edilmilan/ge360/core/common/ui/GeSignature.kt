@@ -65,7 +65,11 @@ fun Context.geActionTile(title: String, detail: String, iconRes: Int? = null,
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             minimumHeight = dp(96)
             setPadding(dp(GeSpace.MD), dp(GeSpace.MD), dp(GeSpace.MD), dp(GeSpace.MD))
-            if (iconRes != null) addView(ImageView(this@geActionTile).apply {
+            if (iconRes == null) addView(geSignatureText("→", GeType.H3, true).apply {
+                gravity = Gravity.END
+                setTextColor(Ge360Brand.Forest)
+            }, LinearLayout.LayoutParams(-1, -2))
+            else addView(ImageView(this@geActionTile).apply {
                 setImageResource(iconRes)
                 setColorFilter(Ge360Brand.Accent)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -91,9 +95,11 @@ fun Context.geWorkRow(title: String, detail: String, amount: String, actionLabel
                     orientation = LinearLayout.VERTICAL
                     addView(geSignatureText(title, GeType.H3, true))
                     if (detail.isNotBlank()) addView(geSignatureText(detail, GeType.BODY_SM))
-                    addView(geSignatureText(amount, GeType.H2, true).apply {
-                        setPadding(0, dp(GeSpace.XS), 0, 0)
-                    })
+                    if (amount.isNotBlank()) addView(geSignatureText(amount, GeType.H3, true).apply {
+                        background = brandRounded(Ge360Brand.ForestSoft, strokeDp = 0)
+                        setTextColor(Ge360Brand.Forest)
+                        setPadding(dp(10), dp(5), dp(10), dp(5))
+                    }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(GeSpace.SM) })
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 if (onAction != null) addView(geSecondaryButton(actionLabel, onAction).apply {
                     contentDescription = actionDescription

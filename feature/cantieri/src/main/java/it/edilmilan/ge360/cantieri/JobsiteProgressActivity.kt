@@ -1,7 +1,7 @@
 package it.edilmilan.ge360.cantieri
 
 import androidx.appcompat.app.AlertDialog
-import android.graphics.Color
+import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -32,6 +32,7 @@ class JobsiteProgressActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Ge360Brand.sync(this)
         store = JobsiteStore(applicationContext)
         val jobId = intent.getStringExtra(it.edilmilan.ge360.core.common.Ge360Contracts.EXTRA_JOBSITE_ID)
             .orEmpty().ifBlank { intent.getStringExtra(EXTRA_JOB_ID).orEmpty() }
@@ -62,7 +63,7 @@ class JobsiteProgressActivity : AppCompatActivity() {
         val milestones = store.milestones(job.ge360Id)
 
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#F6F7F9"))
+            setBackgroundColor(Ge360Brand.Background)
             isFillViewport = true
         }
         val root = LinearLayout(this).apply {
@@ -72,12 +73,12 @@ class JobsiteProgressActivity : AppCompatActivity() {
         scroll.addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         root.addView(header())
-        root.addView(text(job.displayTitle(), 18f, "#17191C", bold = true).apply { setPadding(0, dp(13), 0, 0) })
+        root.addView(text(job.displayTitle(), 18f, Ge360Brand.Text, bold = true).apply { setPadding(0, dp(13), 0, 0) })
         root.addView(text(buildString {
             append(job.status)
             if (job.workType.isNotBlank()) append(" · ${job.workType}")
             if (job.code.isNotBlank()) append(" · ${job.code}")
-        }, 12f, "#6D7278").apply { setPadding(0, dp(2), 0, 0) })
+        }, 12f, Ge360Brand.TextSecondary).apply { setPadding(0, dp(2), 0, 0) })
 
         root.addView(sectionTitle("Avanzamento reale", "Le fasi hanno un peso: GE360 calcola il completamento reale del cantiere.", 24))
         root.addView(progressSummaryCard(summary))
@@ -88,7 +89,7 @@ class JobsiteProgressActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(22), 0, dp(9))
-            addView(text("Fasi lavoro", 21f, "#15171A", bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(text("Fasi lavoro", 21f, Ge360Brand.Text, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(actionText("+ Fase") { editPhase(null) })
         })
 
@@ -114,30 +115,8 @@ class JobsiteProgressActivity : AppCompatActivity() {
         return scroll
     }
 
-    private fun header(): View = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        addView(TextView(this@JobsiteProgressActivity).apply {
-            text = "‹"
-            textSize = 34f
-            setTextColor(Color.parseColor("#17191C"))
-            gravity = Gravity.CENTER
-            setOnClickListener { finish() }
-        }, LinearLayout.LayoutParams(dp(42), dp(46)))
-        addView(LinearLayout(this@JobsiteProgressActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(text("Avanzamento & SAL", 27f, "#15171A", bold = true))
-            addView(text("GE360 · controllo cantiere", 11f, "#B85700", bold = true))
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(TextView(this@JobsiteProgressActivity).apply {
-            text = "↻"
-            textSize = 21f
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#596067"))
-            background = rounded("#FFFFFF", 13f, "#E1E4E7")
-            setOnClickListener { render() }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
-    }
+    private fun header(): View = it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle(
+        this, "Avanzamento e SAL", "Controllo cantiere", { finish() }, "Aggiorna", { render() })
 
     private fun progressSummaryCard(summary: JobsiteProgressSummary?): View {
         val percent = summary?.percent ?: 0
@@ -147,18 +126,18 @@ class JobsiteProgressActivity : AppCompatActivity() {
             radius = dp(19).toFloat()
             cardElevation = 0f
             strokeWidth = dp(1)
-            strokeColor = Color.parseColor("#22262B")
-            setCardBackgroundColor(Color.parseColor("#17191C"))
+            strokeColor = Ge360Brand.Inverse
+            setCardBackgroundColor(Ge360Brand.Inverse)
             addView(LinearLayout(this@JobsiteProgressActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(17), dp(16), dp(17), dp(17))
-                addView(text("AVANZAMENTO CANTIERE", 10f, "#ADB3BA", bold = true))
-                addView(text("$percent%", 34f, "#FFFFFF", bold = true).apply { setPadding(0, dp(4), 0, 0) })
-                addView(progressBar(percent, "#72C18C", dark = true).apply { setPadding(0, dp(8), 0, 0) })
-                addView(text("$done/$total fasi completate · pesi totali ${summary?.totalWeight ?: 0}", 11f, "#B7BDC4").apply {
+                addView(text("AVANZAMENTO CANTIERE", 10f, Ge360Brand.OnInverse, bold = true))
+                addView(text("$percent%", 34f, Ge360Brand.OnInverse, bold = true).apply { setPadding(0, dp(4), 0, 0) })
+                addView(progressBar(percent, Ge360Brand.OnInverse, dark = true).apply { setPadding(0, dp(8), 0, 0) })
+                addView(text("$done/$total fasi completate · pesi totali ${summary?.totalWeight ?: 0}", 11f, Ge360Brand.OnInverse).apply {
                     setPadding(0, dp(9), 0, 0)
                 })
-                addView(text("Usa questa percentuale come avanzamento fisico reale, non come percentuale di tempo trascorso.", 11f, "#90979F").apply {
+                addView(text("Usa questa percentuale come avanzamento fisico reale, non come percentuale di tempo trascorso.", 11f, Ge360Brand.OnInverse).apply {
                     setPadding(0, dp(5), 0, 0)
                 })
             })
@@ -185,25 +164,25 @@ class JobsiteProgressActivity : AppCompatActivity() {
                 if (result == null) {
                     addView(text(
                         "Simulazione non disponibile. Consulta lo storico e le fasi del cantiere.",
-                        12f, "#A85A00"
+                        12f, Ge360Brand.Accent
                     ))
                 } else {
                     addView(text(
-                        result.quality, 14f, "#17191C", bold = true
+                        result.quality, 14f, Ge360Brand.Text, bold = true
                     ))
                     if (!result.canShowDates) {
                         result.reasons.forEach { reason ->
-                            addView(text(reason, 12f, "#A85A00").apply {
+                            addView(text(reason, 12f, Ge360Brand.Accent).apply {
                                 setPadding(0, dp(8), 0, 0)
                             })
                         }
                         addView(text(
                             "Non vengono mostrate date senza evidenza sufficiente.",
-                            11f, "#62686E"
+                            11f, Ge360Brand.TextSecondary
                         ).apply { setPadding(0, dp(8), 0, 0) })
                     } else {
                         addView(text(
-                            result.reasons.joinToString("\n"), 12f, "#62686E"
+                            result.reasons.joinToString("\n"), 12f, Ge360Brand.TextSecondary
                         ).apply { setPadding(0, dp(7), 0, dp(11)) })
                         result.scenarios.forEach { scenario ->
                             val difference = result.targetEnd?.let { target ->
@@ -216,13 +195,13 @@ class JobsiteProgressActivity : AppCompatActivity() {
                             }.orEmpty()
                             addView(text(
                                 scenario.label + " · " + scenario.date + difference,
-                                13f, if (scenario.label.startsWith("Lento")) "#A85A00" else "#17191C",
+                                13f, if (scenario.label.startsWith("Lento")) Ge360Brand.Accent else Ge360Brand.Text,
                                 bold = true
                             ).apply { setPadding(0, dp(6), 0, dp(6)) })
                         }
                         addView(text(
                             "Scenari ipotetici dal ritmo osservato, non date di consegna garantite.",
-                            11f, "#62686E"
+                            11f, Ge360Brand.TextSecondary
                         ).apply { setPadding(0, dp(9), 0, 0) })
                     }
                     addView(actionText("IPOTESI E LIMITI  ⓘ") {
@@ -256,7 +235,7 @@ class JobsiteProgressActivity : AppCompatActivity() {
             })
             val snapshots = runCatching { store.progressSnapshots(job.ge360Id, 12) }
                 .getOrElse {
-                    addView(text("Storico non leggibile; nessun dato è stato cancellato.", 12f, "#A85A00"))
+                    addView(text("Storico non leggibile; nessun dato è stato cancellato.", 12f, Ge360Brand.Accent))
                     emptyList()
                 }
             if (snapshots.isEmpty()) {
@@ -272,23 +251,23 @@ class JobsiteProgressActivity : AppCompatActivity() {
                     addView(text(
                         snapshots.size.toString() + " rilevazioni recenti · " +
                             trend.observedDays + " giorni distinti",
-                        13f, "#17191C", bold = true
+                        13f, Ge360Brand.Text, bold = true
                     ))
                     if (trend.deltaPoints != null) {
                         val signed = if (trend.deltaPoints > 0) "+" else ""
                         addView(text(
                             "Variazione osservata: " + signed + trend.deltaPoints + " punti percentuali",
-                            17f, if (trend.deltaPoints < 0) "#A85A00" else "#277A49", bold = true
+                            17f, if (trend.deltaPoints < 0) Ge360Brand.Accent else Ge360Brand.Success, bold = true
                         ))
                         addView(text(
                             "Tra " + trend.firstDate + " e " + trend.lastDate +
                                 " · media osservata " +
                                 String.format(Locale.ITALY, "%.2f", trend.pointsPerDay ?: 0.0) +
                                 " punti/giorno (non una previsione)",
-                            11f, "#62686E"
+                            11f, Ge360Brand.TextSecondary
                         ))
                     }
-                    addView(text(trend.explanation, 11f, "#62686E"))
+                    addView(text(trend.explanation, 11f, Ge360Brand.TextSecondary))
                 })
             })
             snapshots.take(8).forEachIndexed { i, entry ->
@@ -301,18 +280,18 @@ class JobsiteProgressActivity : AppCompatActivity() {
                         setPadding(dp(14), dp(11), dp(14), dp(11))
                         addView(text(
                             stamp + "  ·  " + entry.percent + "%",
-                            15f, "#17191C", bold = true
+                            15f, Ge360Brand.Text, bold = true
                         ))
                         addView(text(
                             entry.phaseCount.toString() + " fasi · peso " + entry.totalWeight +
                                 " · stato rilevato: " + entry.jobsiteStatus,
-                            11f, "#62686E"
+                            11f, Ge360Brand.TextSecondary
                         ))
                         if (entry.targetEndDate.isNotBlank()) addView(text(
                             "Fine prevista alla rilevazione: " + entry.targetEndDate,
-                            11f, "#62686E"
+                            11f, Ge360Brand.TextSecondary
                         ))
-                        if (entry.note.isNotBlank()) addView(text(entry.note, 12f, "#17191C"))
+                        if (entry.note.isNotBlank()) addView(text(entry.note, 12f, Ge360Brand.Text))
                     })
                 })
             }
@@ -392,16 +371,16 @@ class JobsiteProgressActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(LinearLayout(this@JobsiteProgressActivity).apply {
                     orientation = LinearLayout.VERTICAL
-                    addView(text(item.title, 15f, "#17191C", bold = true))
-                    addView(text("Peso ${item.weight}%", 10f, "#72787E", bold = true))
+                    addView(text(item.title, 15f, Ge360Brand.Text, bold = true))
+                    addView(text("Peso ${item.weight}%", 10f, Ge360Brand.TextSecondary, bold = true))
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(text("${item.progressPercent}%", 20f, if (item.progressPercent >= 100) "#277A49" else "#B85700", bold = true))
+                addView(text("${item.progressPercent}%", 20f, if (item.progressPercent >= 100) Ge360Brand.Success else Ge360Brand.Accent, bold = true))
                 addView(actionText("  ✎") { editPhase(item) })
             })
-            addView(progressBar(item.progressPercent, if (item.progressPercent >= 100) "#3E8B5B" else "#B85700").apply {
+            addView(progressBar(item.progressPercent, if (item.progressPercent >= 100) Ge360Brand.Success else Ge360Brand.Accent).apply {
                 setPadding(0, dp(9), 0, dp(7))
             })
-            if (item.note.isNotBlank()) addView(text(item.note, 11f, "#62686E").apply { setPadding(0, 0, 0, dp(7)) })
+            if (item.note.isNotBlank()) addView(text(item.note, 11f, Ge360Brand.TextSecondary).apply { setPadding(0, 0, 0, dp(7)) })
             addView(quickProgress(item))
         })
     }
@@ -417,8 +396,8 @@ class JobsiteProgressActivity : AppCompatActivity() {
                     textSize = 12f
                     setTypeface(typeface, Typeface.BOLD)
                     val selected = item.progressPercent == value
-                    setTextColor(Color.parseColor(if (selected) "#FFFFFF" else "#555C62"))
-                    background = rounded(if (selected) "#17191C" else "#F2F4F5", 12f, if (selected) "#17191C" else "#E1E4E7")
+                    setTextColor(if (selected) Ge360Brand.OnInverse else Ge360Brand.TextSecondary)
+                    background = rounded(if (selected) Ge360Brand.Inverse else Ge360Brand.Background, 12f, if (selected) Ge360Brand.Inverse else Ge360Brand.Border)
                     setPadding(dp(11), dp(7), dp(11), dp(7))
                     setOnClickListener {
                         store.setProgress(item.id, value)
@@ -473,11 +452,11 @@ class JobsiteProgressActivity : AppCompatActivity() {
 
     private fun milestoneCard(row: JobsiteMilestone): View {
         val style = when (row.status) {
-            JobsiteMilestone.STATUS_TO_REQUEST -> "#A85A00" to "#FFF4E8"
-            JobsiteMilestone.STATUS_REQUESTED -> "#315F8A" to "#EEF5FB"
-            JobsiteMilestone.STATUS_CLOSED -> "#277A49" to "#EDF8F1"
-            JobsiteMilestone.STATUS_CANCELLED -> "#777D82" to "#F2F4F5"
-            else -> "#5B6167" to "#F1F3F5"
+            JobsiteMilestone.STATUS_TO_REQUEST -> Ge360Brand.Accent to Ge360Brand.WarningSoft
+            JobsiteMilestone.STATUS_REQUESTED -> Ge360Brand.Forest to Ge360Brand.ForestSoft
+            JobsiteMilestone.STATUS_CLOSED -> Ge360Brand.Success to Ge360Brand.SuccessSoft
+            JobsiteMilestone.STATUS_CANCELLED -> Ge360Brand.TextSecondary to Ge360Brand.Background
+            else -> Ge360Brand.TextSecondary to Ge360Brand.Background
         }
         return whiteCard().apply {
             addView(LinearLayout(this@JobsiteProgressActivity).apply {
@@ -488,10 +467,10 @@ class JobsiteProgressActivity : AppCompatActivity() {
                     gravity = Gravity.CENTER_VERTICAL
                     addView(LinearLayout(this@JobsiteProgressActivity).apply {
                         orientation = LinearLayout.VERTICAL
-                        addView(text(row.title, 15f, "#17191C", bold = true))
-                        addView(text(if (row.dueDate.isBlank()) "Nessuna scadenza" else "Scadenza ${row.dueDate}", 10f, "#72787E"))
+                        addView(text(row.title, 15f, Ge360Brand.Text, bold = true))
+                        addView(text(if (row.dueDate.isBlank()) "Nessuna scadenza" else "Scadenza ${row.dueDate}", 10f, Ge360Brand.TextSecondary))
                     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(text(currency.format(row.amount), 18f, "#17191C", bold = true))
+                    addView(text(currency.format(row.amount), 18f, Ge360Brand.Text, bold = true))
                 })
                 addView(LinearLayout(this@JobsiteProgressActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -501,14 +480,14 @@ class JobsiteProgressActivity : AppCompatActivity() {
                         text = row.status.uppercase(Locale.ITALY)
                         textSize = 12f
                         setTypeface(typeface, Typeface.BOLD)
-                        setTextColor(Color.parseColor(style.first))
+                        setTextColor(style.first)
                         background = rounded(style.second, 9f)
                         setPadding(dp(8), dp(5), dp(8), dp(5))
                     })
                     addView(View(this@JobsiteProgressActivity), LinearLayout.LayoutParams(0, 1, 1f))
                     addView(actionText("Modifica") { editMilestone(row) })
                 })
-                if (row.note.isNotBlank()) addView(text(row.note, 11f, "#62686E").apply { setPadding(0, dp(8), 0, 0) })
+                if (row.note.isNotBlank()) addView(text(row.note, 11f, Ge360Brand.TextSecondary).apply { setPadding(0, dp(8), 0, 0) })
                 addView(statusRow(row).apply { setPadding(0, dp(10), 0, 0) })
             })
         }
@@ -530,8 +509,8 @@ class JobsiteProgressActivity : AppCompatActivity() {
                     textSize = 12f
                     val selected = row.status == status
                     setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(Color.parseColor(if (selected) "#FFFFFF" else "#555C62"))
-                    background = rounded(if (selected) "#17191C" else "#F2F4F5", 12f)
+                    setTextColor(if (selected) Ge360Brand.OnInverse else Ge360Brand.TextSecondary)
+                    background = rounded(if (selected) Ge360Brand.Inverse else Ge360Brand.Background, 12f)
                     setPadding(dp(10), dp(7), dp(10), dp(7))
                     setOnClickListener { store.setMilestoneStatus(row.id, status); render() }
                 })
@@ -575,20 +554,20 @@ class JobsiteProgressActivity : AppCompatActivity() {
         radius = dp(15).toFloat()
         cardElevation = 0f
         strokeWidth = dp(1)
-        strokeColor = Color.parseColor("#E3D8C9")
-        setCardBackgroundColor(Color.parseColor("#FFF8EF"))
+        strokeColor = Ge360Brand.Border
+        setCardBackgroundColor(Ge360Brand.WarningSoft)
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(22) }
         addView(text(
             "Regola GE360: avanzamento = lavoro fisicamente eseguito. SAL = richiesta/pianificazione. Incassato = solo il movimento registrato nel modulo Spese. Tenere distinti questi tre dati rende affidabili forecast e cassa.",
-            11f, "#684A2B", bold = true
+            11f, Ge360Brand.Accent, bold = true
         ).apply { setPadding(dp(14), dp(12), dp(14), dp(12)) })
     }
 
     private fun sectionTitle(title: String, subtitle: String, top: Int): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(0, dp(top), 0, dp(10))
-        addView(text(title, 21f, "#15171A", bold = true))
-        addView(text(subtitle, 11f, "#70757B").apply { setPadding(0, dp(2), 0, 0) })
+        addView(text(title, 21f, Ge360Brand.Text, bold = true))
+        addView(text(subtitle, 11f, Ge360Brand.TextSecondary).apply { setPadding(0, dp(2), 0, 0) })
     }
 
     private fun actionCard(title: String, subtitle: String, action: () -> Unit): View = whiteCard(clickable = true, action = action).apply {
@@ -598,35 +577,35 @@ class JobsiteProgressActivity : AppCompatActivity() {
             setPadding(dp(15), dp(13), dp(13), dp(13))
             addView(LinearLayout(this@JobsiteProgressActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(text(title, 12f, "#B85700", bold = true))
-                addView(text(subtitle, 11f, "#5F656B").apply { setPadding(0, dp(2), 0, 0) })
+                addView(text(title, 12f, Ge360Brand.Accent, bold = true))
+                addView(text(subtitle, 11f, Ge360Brand.TextSecondary).apply { setPadding(0, dp(2), 0, 0) })
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(text("→", 24f, "#17191C", bold = true))
+            addView(text("→", 24f, Ge360Brand.Text, bold = true))
         })
     }
 
     private fun emptyCard(message: String): View = whiteCard().apply {
-        addView(text(message, 12f, "#666C72").apply { setPadding(dp(14), dp(12), dp(14), dp(12)) })
+        addView(text(message, 12f, Ge360Brand.TextSecondary).apply { setPadding(dp(14), dp(12), dp(14), dp(12)) })
     }
 
     private fun whiteCard(clickable: Boolean = false, action: (() -> Unit)? = null): MaterialCardView = MaterialCardView(this).apply {
         radius = dp(16).toFloat()
         cardElevation = 0f
         strokeWidth = dp(1)
-        strokeColor = Color.parseColor("#E1E4E7")
-        setCardBackgroundColor(Color.WHITE)
+        strokeColor = Ge360Brand.Border
+        setCardBackgroundColor(Ge360Brand.Surface)
         isClickable = clickable
         isFocusable = clickable
         if (action != null) setOnClickListener { action() }
     }
 
-    private fun progressBar(percent: Int, color: String, dark: Boolean = false): View {
+    private fun progressBar(percent: Int, color: Int, dark: Boolean = false): View {
         val value = percent.coerceIn(0, 100)
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             val fill = value.coerceAtLeast(1)
             addView(View(this@JobsiteProgressActivity).apply { background = rounded(color, 4f) }, LinearLayout.LayoutParams(0, dp(7), fill.toFloat()))
-            addView(View(this@JobsiteProgressActivity).apply { background = rounded(if (dark) "#353A40" else "#E9ECEF", 4f) }, LinearLayout.LayoutParams(0, dp(7), (100 - fill).coerceAtLeast(0).toFloat()))
+            addView(View(this@JobsiteProgressActivity).apply { background = rounded(if (dark) androidx.core.graphics.ColorUtils.blendARGB(Ge360Brand.Inverse, Ge360Brand.OnInverse, 0.24f) else Ge360Brand.Border, 4f) }, LinearLayout.LayoutParams(0, dp(7), (100 - fill).coerceAtLeast(0).toFloat()))
         }
     }
 
@@ -639,24 +618,24 @@ class JobsiteProgressActivity : AppCompatActivity() {
     private fun actionText(label: String, action: () -> Unit): TextView = TextView(this).apply {
         text = label
         textSize = 12f
-        setTextColor(Color.parseColor("#B85700"))
+        setTextColor(Ge360Brand.Accent)
         setTypeface(typeface, Typeface.BOLD)
         setPadding(dp(7), dp(6), dp(7), dp(6))
         setOnClickListener { action() }
     }
 
-    private fun text(value: String, size: Float, color: String, bold: Boolean = false): TextView = TextView(this).apply {
+    private fun text(value: String, size: Float, color: Int, bold: Boolean = false): TextView = TextView(this).apply {
         text = value
         textSize = size
-        setTextColor(Color.parseColor(color))
+        setTextColor(color)
         if (bold) setTypeface(typeface, Typeface.BOLD)
     }
 
-    private fun rounded(fill: String, radiusDp: Float, stroke: String? = null): GradientDrawable = GradientDrawable().apply {
+    private fun rounded(fill: Int, radiusDp: Float, stroke: Int? = null): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = dp(radiusDp.toInt()).toFloat()
-        setColor(Color.parseColor(fill))
-        if (stroke != null) setStroke(dp(1), Color.parseColor(stroke))
+        setColor(fill)
+        if (stroke != null) setStroke(dp(1), stroke)
     }
 
     private fun space(height: Int): View = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(height)) }

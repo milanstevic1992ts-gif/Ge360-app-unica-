@@ -63,17 +63,8 @@ class ProactiveAlertsActivity : AppCompatActivity() {
         }
         scroll.addView(root)
 
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(button("←") { finish() }, LinearLayout.LayoutParams(dp(56), dp(48)))
-            addView(TextView(this@ProactiveAlertsActivity).apply {
-                text = "Jarvis · Avvisi proattivi"
-                textSize = 22f
-                setPadding(dp(8), 0, 0, 0)
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        })
-
+        root.addView(it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle(
+            this, "Avvisi di Jarvis", null, { finish() }))
         root.addView(TextView(this).apply {
             text = "Jarvis segnala problemi e, quando possibile, può preparare un'azione GE360. Preparare non significa eseguire: ogni azione resta ferma finché premi APPROVA."
             textSize = 13f
@@ -233,7 +224,7 @@ class ProactiveAlertsActivity : AppCompatActivity() {
         )
         if (canPrepare) addView(button(action!!.optString("label", "PREPARA AZIONE").uppercase()) {
             prepareAction(item.optString("id"))
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(8) })
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
     }.also { it.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) } }
 
     private fun renderProposals(root: JSONObject) {
@@ -267,8 +258,8 @@ class ProactiveAlertsActivity : AppCompatActivity() {
         })
         addView(LinearLayout(this@ProactiveAlertsActivity).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(button("APPROVA") { showProposalConfirmation(proposal) }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(4) })
-            addView(button("RIFIUTA") { rejectProposal(proposal.optString("id")) }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(4) })
+            addView(button("APPROVA") { showProposalConfirmation(proposal) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+            addView(button("RIFIUTA") { rejectProposal(proposal.optString("id")) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
         })
     }.also { it.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) } }
 

@@ -36,7 +36,7 @@ object GeSpace {
  */
 object GeType {
     /** 26sp - numero grande di una dashboard, uno per schermata. */
-    const val DISPLAY = 26f
+    const val DISPLAY = 28f
 
     /** 22sp - titolo della schermata. */
     const val TITLE = 22f
@@ -93,5 +93,5 @@ object GeRadius {
  */
 object GeTouch {
     const val MINIMUM = 48
-    const val COMFORTABLE = 54
+    const val COMFORTABLE = 56
 }

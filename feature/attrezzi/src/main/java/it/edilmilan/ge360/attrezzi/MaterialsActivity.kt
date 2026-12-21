@@ -119,7 +119,7 @@ class MaterialsActivity : AppCompatActivity() {
                     }
                 })
             }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val modeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -138,11 +138,11 @@ class MaterialsActivity : AppCompatActivity() {
                     mode = value
                     render()
                 }
-            }, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = dp(5)
             })
         }
-        root.addView(modeRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+        root.addView(modeRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         searchField = EditText(this).apply {
             hint = "Cerca materiale, marca, fornitore, posizione…"
@@ -164,7 +164,8 @@ class MaterialsActivity : AppCompatActivity() {
             setTextColor(Ge360Brand.TextSecondary)
             setOnCheckedChangeListener { _, _ -> render() }
         }
-        root.addView(lowOnly, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)))
+        lowOnly.minimumHeight = dp(48)
+        root.addView(lowOnly, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

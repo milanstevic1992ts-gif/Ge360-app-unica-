@@ -71,27 +71,8 @@ class WeeklySitePlannerActivity : AppCompatActivity() {
             setPadding(dp(15), dp(15), dp(15), dp(12))
             setBackgroundColor(Ge360Brand.Background)
         }
-        root.addView(TextView(this).apply {
-            text = "‹  GE360 · ORGANIZZAZIONE"
-            textSize = 12f
-            setTextColor(Ge360Brand.PrimaryDark)
-            isClickable = true
-            isFocusable = true
-            setPadding(0, 0, 0, dp(13))
-            setOnClickListener { finish() }
-        })
-        root.addView(TextView(this).apply {
-            text = "Settimana cantieri"
-            textSize = 26f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Ge360Brand.ForestDark)
-        })
-        root.addView(TextView(this).apply {
-            text = "Squadra, appuntamenti, lavorazioni e materiali. Senza duplicare le informazioni."
-            textSize = 12f
-            setTextColor(Ge360Brand.TextSecondary)
-            setPadding(0, dp(4), 0, dp(10))
-        })
+        root.addView(it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle(
+            this, "Settimana cantieri", "Squadra, appuntamenti, lavori e materiali", { finish() }))
         val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(
             "‹" to { move(-1L) },
@@ -103,7 +84,7 @@ class WeeklySitePlannerActivity : AppCompatActivity() {
                 isAllCaps = false
                 textSize = 12f
                 setOnClickListener { callback() }
-            }, LinearLayout.LayoutParams(0, dp(47), if (text == "Questa settimana") 2f else 1f))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, if (text == "Questa settimana") 2f else 1f))
         }
         root.addView(nav)
         root.addView(geSecondaryButton("Squadre e disponibilità") { startActivity(Intent(this, CrewPlannerActivity::class.java)) })
@@ -188,8 +169,8 @@ class WeeklySitePlannerActivity : AppCompatActivity() {
                 state.job.displayTitle() + " · " + alert.level.title,
                 alert.reasons.take(2).joinToString(" · ").ifBlank { "Dati da verificare" } +
                     "\nProssima azione: " + alert.suggestedAction,
-                if (alert.level == JobsiteDelayAssessment.Level.OVERDUE) 0xFFFFE7DD.toInt()
-                else 0xFFFFF2E9.toInt(),
+                if (alert.level == JobsiteDelayAssessment.Level.OVERDUE) Ge360Brand.DangerSoft
+                else Ge360Brand.WarningSoft,
                 onOpen = { openJobsite(state.job) }
             ))
         }
@@ -316,8 +297,8 @@ class WeeklySitePlannerActivity : AppCompatActivity() {
             items.addView(rowCard(
                 state.job.displayTitle(),
                 details,
-                if (risk?.level == JobsiteDelayAssessment.Level.OVERDUE) 0xFFFFE7DD.toInt()
-                else if (risk?.isActionable == true) 0xFFFFF2E9.toInt()
+                if (risk?.level == JobsiteDelayAssessment.Level.OVERDUE) Ge360Brand.DangerSoft
+                else if (risk?.isActionable == true) Ge360Brand.WarningSoft
                 else Ge360Brand.Surface,
                 onOpen = { openJobsite(state.job) },
                 secondaryLabel = "Piano lavorazioni",
@@ -353,13 +334,13 @@ class WeeklySitePlannerActivity : AppCompatActivity() {
             textSize = 12f
             isEnabled = model.people.isNotEmpty() && model.jobs.isNotEmpty()
             setOnClickListener { assignmentDialog(day.date, model) }
-        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         actions.addView(MaterialButton(this).apply {
             text = "＋ Sopralluogo"
             isAllCaps = false
             textSize = 12f
             setOnClickListener { createVisit(day.date) }
-        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         items.addView(actions)
 
         if (day.assignments.isEmpty() && day.agenda.isEmpty() && day.deadlines.isEmpty()) {
@@ -618,7 +599,7 @@ class WeeklySitePlannerActivity : AppCompatActivity() {
                     isAllCaps = false
                     textSize = 12f
                     setOnClickListener { onSecondary() }
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
             if (tertiaryLabel != null && onTertiary != null) {
                 addView(MaterialButton(this@WeeklySitePlannerActivity).apply {
@@ -626,7 +607,7 @@ class WeeklySitePlannerActivity : AppCompatActivity() {
                     isAllCaps = false
                     textSize = 12f
                     setOnClickListener { onTertiary() }
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
         })
         card.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,

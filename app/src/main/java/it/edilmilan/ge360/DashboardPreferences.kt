@@ -5,6 +5,8 @@ import android.content.Context
 /** Presentation preferences only. No business records or identifiers are stored. */
 internal object DashboardPolicy {
     enum class Shortcut(val label: String, val route: SmartNavigation.Route) {
+        SURVEYS("Rilievi", SmartNavigation.Route.FLOOR_PLANS),
+        EXPENSES("Spese", SmartNavigation.Route.EXPENSES),
         HOURS("Ore e timer", SmartNavigation.Route.HOURS),
         EXPENSE("Nuova spesa", SmartNavigation.Route.NEW_EXPENSE),
         RECEIPT("Scontrino", SmartNavigation.Route.SCAN_RECEIPT),
@@ -18,7 +20,7 @@ internal object DashboardPolicy {
         CALENDAR("Calendario", SmartNavigation.Route.CALENDAR)
     }
     const val MAX_SHORTCUTS = 4
-    val defaults = listOf(Shortcut.EXPENSE, Shortcut.RECEIPT, Shortcut.NOTE, Shortcut.ESTIMATE)
+    val defaults = listOf(Shortcut.SURVEYS, Shortcut.EXPENSES)
     data class Layout(val shortcuts: List<Shortcut> = defaults,
                       val showTeam: Boolean = true, val showJarvis: Boolean = false,
                       val showOrganization: Boolean = false)

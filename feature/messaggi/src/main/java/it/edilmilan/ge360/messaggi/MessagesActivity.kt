@@ -85,12 +85,12 @@ class MessagesActivity : AppCompatActivity() {
                 text = filter
                 textSize = 12f
                 setOnClickListener { activeFilter = filter; loadTemplates() }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(5) })
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) })
         }
         root.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(row)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         countLabel = TextView(this).apply { textSize = 13f; setPadding(4, dp(4), 4, dp(6)) }
         root.addView(countLabel)
@@ -270,7 +270,7 @@ class MessagesActivity : AppCompatActivity() {
                 }
             })
         }
-        body.addView(HorizontalScrollView(this).apply { addView(variableRow) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)))
+        body.addView(HorizontalScrollView(this).apply { addView(variableRow) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val dialog = AlertDialog.Builder(this)
             .setTitle(if (item.id > 0) "Modifica modello" else "Nuovo modello")
@@ -413,11 +413,12 @@ class MessagesActivity : AppCompatActivity() {
             actions.addView(MaterialButton(this@MessagesActivity).apply {
                 text = "Usa"
                 setOnClickListener { showUseDialog(item) }
-            }, LinearLayout.LayoutParams(0, dp(42), 1f))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             actions.addView(MaterialButton(this@MessagesActivity).apply {
                 text = "⋮"
+                contentDescription = "Altre azioni sul messaggio"
                 setOnClickListener { showItemMenu(item) }
-            }, LinearLayout.LayoutParams(dp(58), dp(42)))
+            }, LinearLayout.LayoutParams(dp(58), ViewGroup.LayoutParams.WRAP_CONTENT))
             body.addView(actions)
             card.addView(body)
             return LinearLayout(this@MessagesActivity).apply {

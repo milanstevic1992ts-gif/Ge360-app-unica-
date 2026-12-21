@@ -136,10 +136,10 @@ class SafeHomeFragment : Fragment() {
     private fun heroCard(): View = LinearLayout(requireContext()).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(15), dp(16), dp(16))
-        background = rounded(Ge360Brand.SurfaceWarm, Ge360Brand.BorderStrong, 22)
+        background = rounded(Ge360Brand.Inverse, Ge360Brand.Inverse, 18, 0)
 
         addView(View(context).apply {
-            background = rounded(Ge360Brand.Primary, Ge360Brand.Primary, 3, 0)
+            background = rounded(Ge360Brand.OnInverse, Ge360Brand.OnInverse, 3, 0)
         }, LinearLayout.LayoutParams(dp(50), dp(5)).apply {
             bottomMargin = dp(12)
         })
@@ -160,20 +160,20 @@ class SafeHomeFragment : Fragment() {
                     text = "EDIL MILAN STEVIC"
                     textSize = 12f
                     letterSpacing = 0.08f
-                    setTextColor(Ge360Brand.PrimaryDark)
+                    setTextColor(Ge360Brand.OnInverse)
                     setTypeface(typeface, Typeface.BOLD)
                 })
                 addView(TextView(context).apply {
                     text = "Centro operativo"
                     textSize = 25f
-                    setTextColor(Ge360Brand.ForestDark)
+                    setTextColor(Ge360Brand.OnInverse)
                     setTypeface(typeface, Typeface.BOLD)
                     setPadding(0, dp(2), 0, 0)
                 })
                 addView(TextView(context).apply {
                     text = "GE360 · Restauri & Costruzioni"
                     textSize = 12.5f
-                    setTextColor(Ge360Brand.TextSecondary)
+                    setTextColor(Ge360Brand.OnInverse)
                     setPadding(0, dp(4), 0, 0)
                 })
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))

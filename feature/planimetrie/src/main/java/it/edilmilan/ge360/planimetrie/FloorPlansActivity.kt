@@ -1,5 +1,8 @@
 package it.edilmilan.ge360.planimetrie
 
+import it.edilmilan.ge360.core.common.ui.geArchiveSummary
+
+import it.edilmilan.ge360.core.common.ui.brandRounded
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -14,6 +17,7 @@ import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.GeTouch
 import it.edilmilan.ge360.core.common.ui.geSignatureText
 import it.edilmilan.ge360.core.common.ui.gePrimaryButton
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.core.common.ui.geScreen
 import it.edilmilan.ge360.core.common.ui.geSearchInput
 import it.edilmilan.ge360.core.common.ui.geWorkRow
@@ -114,7 +118,7 @@ class FloorPlansActivity : AppCompatActivity() {
     private fun buildUi(): View {
         listRoot = geScreen()
         listRoot.addView(buildScreenHeaderWithSubtitle(
-            context = this, title = "Rilievi", subtitle = "Misura, controlla, collega.",
+            context = this, title = "Rilievi", subtitle = "Pianta 2D e vista 3D",
             onBack = { finish() }))
         search = geSearchInput("Cerca rilievo, cliente, tipo…").apply {
             addTextChangedListener(object : TextWatcher {
@@ -123,9 +127,9 @@ class FloorPlansActivity : AppCompatActivity() {
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
+        count = geArchiveSummary("Caricamento rilievi…")
+        listRoot.addView(count, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(12) })
         listRoot.addView(search)
-        count = geSignatureText("Caricamento rilievi…", GeType.BODY_SM)
-        listRoot.addView(count)
         archiveAdapter = object : BaseAdapter() {
             override fun getCount() = visible.size
             override fun getItem(position: Int) = visible[position]
@@ -145,7 +149,7 @@ class FloorPlansActivity : AppCompatActivity() {
                 val status = when {
                     row.stale > 0 -> "${row.stale} misure da rivedere"
                     row.bindings > 0 -> "Selezioni geometriche invariate"
-                    else -> "Apri rilievo"
+                    else -> "Apri in 2D / 3D"
                 }
                 return geWorkRow(plan.title, detail, status, "⋮", "Opzioni ${plan.title}") {
                     showPlanActions(plan.ge360Id)
@@ -167,6 +171,14 @@ class FloorPlansActivity : AppCompatActivity() {
             addView(empty, FrameLayout.LayoutParams(-1, -1))
             list.emptyView = empty
         }, LinearLayout.LayoutParams(-1, 0, 1f))
+        listRoot.addView(geSecondaryButton("Prova 2D / 3D · Appartamento di esempio") {
+            val view = SurveyOverview(this, SurveyCamera(), linkedSetOf(), false, null)
+            view.setPadding(dp(12),0,dp(12),dp(12))
+            view.display(SurveyRoomProjection.exampleRooms(), emptyMap())
+            AlertDialog.Builder(this).setTitle("Esempio · 6 ambienti")
+                .setView(ScrollView(this).apply { addView(view) })
+                .setNegativeButton("Chiudi", null).show()
+        }, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(8) })
         listRoot.addView(gePrimaryButton("+ Nuovo rilievo") { newPlanDialog() },
             LinearLayout.LayoutParams(-1, dp(GeTouch.COMFORTABLE)))
         return listRoot
@@ -223,7 +235,7 @@ class FloorPlansActivity : AppCompatActivity() {
         }
         count.text = "${visible.size} di ${archive.size} rilievi"
         count.setOnClickListener(null)
-        empty.text = if (archive.isEmpty()) "Nessun rilievo. Crea il primo." else "Nessun risultato."
+        empty.text = if (archive.isEmpty()) "Crea un rilievo e aggiungi le stanze.\nPuoi anche provare l’esempio senza salvare dati." else "Nessun risultato."
         archiveAdapter.notifyDataSetChanged()
     }
 
@@ -676,10 +688,13 @@ class FloorPlansActivity : AppCompatActivity() {
             setPadding(0, dp(10), 0, dp(4))
         }
         val roomBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val preselected = if (intent.getStringExtra(EXTRA_CONTEXT_PLAN) == plan.ge360Id)
+            intent.getStringArrayListExtra(EXTRA_SELECTED_ROOMS).orEmpty().toSet() else emptySet()
         val selectedRooms = rooms.map { room ->
             room to CheckBox(this).apply {
                 text = room.name + " · " +
                     String.format(Locale.ITALY, "%.2f", room.floorArea()) + " m² pav."
+                isChecked = room.ge360Id in preselected
                 roomBox.addView(this)
             }
         }
@@ -900,6 +915,7 @@ class FloorPlansActivity : AppCompatActivity() {
         const val EXTRA_CREATE_NEW = "create_new_floor_plan"
         const val EXTRA_CONTEXT_PLAN = "survey_context_plan"
         const val EXTRA_CONTEXT_ACTION = "survey_context_action"
+        const val EXTRA_SELECTED_ROOMS = "selected_survey_rooms"
         const val ACTION_BIND = "bind"
         const val ACTION_REVIEW = "review"
     }

@@ -5,7 +5,6 @@ import android.content.Intent
 import android.animation.ValueAnimator
 import android.graphics.drawable.RippleDrawable
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.util.Log
 import android.view.Gravity
@@ -51,7 +50,7 @@ class MainActivity : BaseGeActivity() {
     private lateinit var navTabs: Map<Int, NavTab>
     private var servicesStarted = false
     private var directLaunchPending = false
-    private val navigationHeightDp: Int get() = GeVisualPolicy.navigationHeight(resources.configuration.fontScale)
+    private val navigationHeightDp: Int get() = GeVisualPolicy.navigationHeight(resources.configuration.fontScale).coerceAtLeast(86)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val recoveryPending = RestoreRecoveryState.hasPending(this)
@@ -107,18 +106,9 @@ class MainActivity : BaseGeActivity() {
         val bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(GeSpace.SM), dp(GeSpace.SM), dp(GeSpace.SM), dp(GeSpace.SM))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(Ge360Brand.Surface)
-                cornerRadii = floatArrayOf(
-                    dp(GeRadius.PILL).toFloat(), dp(GeRadius.PILL).toFloat(),
-                    dp(GeRadius.PILL).toFloat(), dp(GeRadius.PILL).toFloat(),
-                    0f, 0f, 0f, 0f
-                )
-                setStroke(dp(1), Ge360Brand.Border)
-            }
-            elevation = dp(12).toFloat()
+            setPadding(dp(2), dp(8), dp(2), dp(8))
+            setBackgroundColor(Ge360Brand.Surface)
+            elevation = dp(2).toFloat()
         }
         val scrollTabs = GeVisualPolicy.navigationNeedsScroll(resources.configuration.screenWidthDp,
             resources.configuration.fontScale, 5)
@@ -137,8 +127,7 @@ class MainActivity : BaseGeActivity() {
             R.id.nav_home to createNavTab("Oggi", R.drawable.ic_nav_home),
             R.id.nav_cantieri to createNavTab("Cantieri", R.drawable.ic_nav_jobsites),
             R.id.nav_preventivi to createNavTab("Preventivi", R.drawable.ic_nav_estimates),
-            // Rilievi resta in Altro e nella scheda cantiere: la barra tiene i conti a un tocco.
-            R.id.nav_conti to createNavTab("Conti", R.drawable.ic_nav_conti),
+            R.id.nav_rilievi to createNavTab("Rilievi", R.drawable.ic_nav_floorplans),
             R.id.nav_altro to createNavTab("Altro", R.drawable.ic_nav_more)
         )
 
@@ -148,8 +137,8 @@ class MainActivity : BaseGeActivity() {
                 LinearLayout.LayoutParams(
                     if (scrollTabs) dp(GeVisualPolicy.navigationTabWidth(resources.configuration.fontScale)) else 0,
                     ViewGroup.LayoutParams.MATCH_PARENT, if (scrollTabs) 0f else 1f).apply {
-                    marginStart = dp(2)
-                    marginEnd = dp(2)
+                    marginStart = dp(1)
+                    marginEnd = dp(1)
                 }
             )
             tab.container.setOnClickListener {
@@ -182,12 +171,7 @@ class MainActivity : BaseGeActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val bottom = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom
             navHost.updateLayoutParams<FrameLayout.LayoutParams> { height = dp(navigationHeightDp) + bottom }
-            bottomBar.setPadding(
-                dp(GeSpace.SM),
-                dp(GeSpace.SM),
-                dp(GeSpace.SM),
-                dp(GeSpace.SM) + bottom
-            )
+            bottomBar.setPadding(dp(2), dp(8), dp(2), dp(8) + bottom)
             content.updateLayoutParams<FrameLayout.LayoutParams> { bottomMargin = dp(navigationHeightDp) + bottom }
             quickAdd.updateLayoutParams<FrameLayout.LayoutParams> {
                 bottomMargin = dp(navigationHeightDp + GeSpace.MD) + bottom
@@ -203,7 +187,7 @@ class MainActivity : BaseGeActivity() {
             setImageResource(iconRes)
             setColorFilter(Ge360Brand.TextSecondary)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
         }
         val text = TextView(this).apply {
             this.text = label
@@ -353,7 +337,7 @@ class MainActivity : BaseGeActivity() {
         if (!::navTabs.isInitialized) return
         navTabs.forEach { (destination, tab) ->
             val selected = destination == itemId
-            val tint = if (selected) Ge360Brand.Accent else Ge360Brand.TextSecondary
+            val tint = if (selected) Ge360Brand.OnSecondary else Ge360Brand.TextSecondary
 
             tab.container.isSelected = selected
             if (selected) tab.container.post {
@@ -363,11 +347,11 @@ class MainActivity : BaseGeActivity() {
             tab.icon.setColorFilter(tint)
             tab.label.setTextColor(tint)
             tab.label.setTypeface(tab.label.typeface, if (selected) Typeface.BOLD else Typeface.NORMAL)
-            val fill = if (selected) Ge360Brand.PrimarySoft else Ge360Brand.Surface
+            val fill = if (selected) Ge360Brand.Forest else Ge360Brand.Surface
             tab.container.background = RippleDrawable(
                 geFeedbackColor(tint),
-                brandRounded(fill = fill, strokeDp = 0, radiusDp = GeRadius.CARD),
-                brandRounded(fill = Ge360Brand.Surface, strokeDp = 0, radiusDp = GeRadius.CARD)
+                brandRounded(fill = fill, strokeDp = 0, radiusDp = GeRadius.CONTROL),
+                brandRounded(fill = Ge360Brand.Surface, strokeDp = 0, radiusDp = GeRadius.CONTROL)
             )
         }
     }

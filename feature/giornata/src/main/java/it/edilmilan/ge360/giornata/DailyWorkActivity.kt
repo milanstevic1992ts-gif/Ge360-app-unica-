@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.giornata
 
+import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
@@ -109,8 +110,8 @@ class DailyWorkActivity : AppCompatActivity() {
         val root = geScreen()
         root.addView(buildScreenHeaderWithSubtitle(
             context = this,
-            title = "Giornata",
-            subtitle = "Ore · costi reali · rapportino · materiale",
+            title = "Rapportino",
+            subtitle = "Ore, lavori e materiali del giorno",
             onBack = { finish() }
         ))
 
@@ -167,18 +168,19 @@ class DailyWorkActivity : AppCompatActivity() {
 
         geAdvancedSection(body, rates, false, "Costo orario interno")
         val timerCard = MaterialCardView(this).apply {
-            applyGe360Card()
+            applyGe360Card(fill = Ge360Brand.Inverse, stroke = Ge360Brand.Inverse)
             setContentPadding(dp(16), dp(14), dp(16), dp(14))
         }
         val timerBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         timerLabel = TextView(this).apply {
             text = "00:00"
+            setTextColor(Ge360Brand.OnInverse)
             textSize = 34f
             setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
         }
         timerBody.addView(timerLabel, full(ViewGroup.LayoutParams.WRAP_CONTENT))
-        dayTotalLabel = TextView(this).apply { textSize = 13f; gravity = Gravity.CENTER }
+        dayTotalLabel = TextView(this).apply { setTextColor(Ge360Brand.OnInverse); textSize = 13f; gravity = Gravity.CENTER }
         timerBody.addView(dayTotalLabel, full(ViewGroup.LayoutParams.WRAP_CONTENT))
         startStopButton = gePrimaryButton("Inizia lavoro") { toggleTimer() }.apply {
             textSize = 17f
@@ -206,8 +208,10 @@ class DailyWorkActivity : AppCompatActivity() {
         closedCheck = CheckBox(this).apply { text = "Giornata chiusa / rapportino completo" }
         body.addView(closedCheck)
 
-        body.addView(gePrimaryButton("Salva rapportino") { saveReport(showToast = true) })
-        body.addView(geSecondaryButton("Condividi rapportino") { shareReport() })
+        body.addView(geActionBar(
+            geSecondaryButton("Condividi") { shareReport() },
+            gePrimaryButton("Salva rapportino") { saveReport(showToast = true) }
+        ))
 
         body.addView(sectionTitle("ULTIMI RAPPORTINI"))
         historyContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -309,7 +313,10 @@ class DailyWorkActivity : AppCompatActivity() {
             }
             val collaborator = currentCollaborator()
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("collaborator", collaborator).apply()
-            val session = store.startSession(job, collaborator)
+            val session = runCatching { store.startSession(job, collaborator) }.getOrElse {
+                Toast.makeText(this, it.message ?: "Timer non disponibile", Toast.LENGTH_LONG).show()
+                return
+            }
             Toast.makeText(
                 this,
                 if (session.hourlyRate > 0.0) "Timer avviato · $collaborator ${session.hourlyRate.euro()}/h" else "Timer avviato · $collaborator · tariffa non configurata",

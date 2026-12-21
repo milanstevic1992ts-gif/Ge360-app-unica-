@@ -68,17 +68,17 @@ class MaterialEvidenceActivityV13 : AppCompatActivity() {
             text = "RICONCILIA FATTURA ↔ DDT · V14"
             applyGe360Secondary()
             setOnClickListener { chooseMatch() }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(MaterialButton(this).apply {
-            text = "IMPORTO RIGA FATTURA · V15"
+            text = "Importo riga fattura"
             applyGe360Secondary()
             setOnClickListener { chooseInvoiceCost() }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(MaterialButton(this).apply {
-            text = "BUDGET MATERIALI · V15"
+            text = "Budget materiali"
             applyGe360Secondary()
             setOnClickListener { chooseBudget() }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(10), 0, dp(20))

@@ -39,6 +39,7 @@ import it.edilmilan.ge360.core.common.Ge360Contracts
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
+import it.edilmilan.ge360.core.common.ui.brandRounded
 import it.edilmilan.ge360.core.common.ui.GeSpace
 import it.edilmilan.ge360.core.common.ui.GeTouch
 import it.edilmilan.ge360.core.common.ui.GeType
@@ -196,11 +197,16 @@ class EstimatesActivity : AppCompatActivity() {
     private fun buildScreen(): View {
         val root = geScreen()
         root.addView(buildScreenHeaderWithSubtitle(
-            context = this, title = "Preventivi", subtitle = if (requestedJobId.isBlank()) "Cerca, apri, prepara."
+            context = this, title = "Preventivi", subtitle = if (requestedJobId.isBlank()) ""
                 else "Cantiere: " + (jobsites.getByGe360Id(requestedJobId)?.displayTitle() ?: "non disponibile"),
             onBack = { finish() }, trailingLabel = "Dati", onTrailingClick = { dataMenu() }
         ))
-        statusText = geSignatureText("Caricamento preventivi…", GeType.BODY_SM)
+        statusText = geSignatureText("Caricamento preventivi…", GeType.BODY_SM, true).apply {
+            background = brandRounded(Ge360Brand.Inverse, strokeDp = 0)
+            setTextColor(Ge360Brand.OnInverse)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
+        }
         root.addView(statusText)
         search = geSearchInput("Cerca cliente, lavoro, numero…").apply {
             addTextChangedListener(object : TextWatcher {
@@ -209,7 +215,7 @@ class EstimatesActivity : AppCompatActivity() {
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
-        root.addView(search, lp52())
+        root.addView(search)
         root.addView(geFilterRow(listOf("Tutti") + EstimateStatuses.ALL, filter) { selected ->
             filter = selected
             renderArchive()
@@ -2268,18 +2274,19 @@ class EstimatesActivity : AppCompatActivity() {
             root.addView(name, lp52())
             root.addView(quickText("Specifica nel nome: solo manodopera, sola fornitura o fornitura e posa, se pertinente.", 12))
         } else root.addView(TextView(this).apply { text = item.name; setTypeface(typeface, Typeface.BOLD) })
-        val quantity = amountField(item.quantity, "Quantità")
-        val price = amountField(if (priceMissing) null else item.unitPrice, "Prezzo €")
+        val quantity = amountField(item.quantity.takeUnless { it <= 0 && SimpleEstimatePricing.isToDefine(item) }, "Quantità")
+        val price = amountField(if (priceMissing || (SimpleEstimatePricing.isToDefine(item) && item.unitPrice <= 0)) null else item.unitPrice, "Prezzo €")
         if (commandPrice != null) {
             price.keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789,.")
             price.setText(EconomicEngine.decimal(commandPrice).toPlainString().replace('.', ','))
         }
         if (isNew && item.priceListCode.isNotBlank()) root.addView(geSignatureText(
-            if (priceMissing) "Prezzo non impostato: inseriscilo tu." else "Prezzo iniziale · modificabile per questo preventivo.",
+            if (priceMissing) "Prezzo facoltativo in bozza." else "Prezzo iniziale · modificabile per questo preventivo.",
             GeType.BODY_SM))
         // Source-owned quantities remain on their dedicated, protected workflow.
         val canChangeMode = EstimateCart.canOrganize(item, store.priceList().map { it.code }.toSet(), false) ||
             EstimateCart.isStandaloneTechnical(item)
+        if (canChangeMode) root.addView(geSignatureText("Quantità e prezzo facoltativi in bozza", GeType.BODY_SM))
         val mode = SmartEstimateMode(item, if (priceMissing) "" else price.text.toString())
         val units = (EstimateStore.UNITS + item.unit).distinct().filterNot { it in listOf("corpo", "forfait") }
         val unit = Spinner(this).apply {
@@ -2371,6 +2378,16 @@ class EstimatesActivity : AppCompatActivity() {
             text = "Voce fuori totale · modifica nelle opzioni dettagliate"
         })
         fun candidate(): EstimateItem? {
+            val missingPrice = price.text.isBlank()
+            val missingQty = !mode.body && quantity.text.isBlank()
+            if (canChangeMode && (missingPrice || missingQty)) {
+                val draft = item.copy(name = name.text.toString().trim(), room = pendingRoom)
+                val pricing = if (mode.body) SimplePriceMode.LUMP_SUM else SimplePriceMode.MEASURED
+                return runCatching {
+                    SimpleEstimatePricing.applyDraft(draft, pricing, quantity.text.toString(), selectedUnit(), price.text.toString())
+                    draft.apply { included = item.included; optional = item.optional }
+                }.getOrNull()
+            }
             val value = QuickEstimateInput.number(price.text.toString()) ?: return null
             val q = if (mode.body) {
                 if (!isNew && SmartPricing.body(item)) item.quantity else 1.0
@@ -2378,6 +2395,7 @@ class EstimatesActivity : AppCompatActivity() {
             if (!EstimateUxAudit.validInput(q, value, mode.body)) return null
             return item.copy(name = name.text.toString().trim(), unit = selectedUnit(),
                 quantity = q, unitPrice = value, room = pendingRoom,
+                internalNote = SimpleEstimatePricing.withMarker(item.internalNote, false),
                 priceMode = if (!canChangeMode) item.priceMode else if (mode.body) "body" else "unit")
         }
         fun redraw() {
@@ -2418,8 +2436,9 @@ class EstimatesActivity : AppCompatActivity() {
             }
             quantityLabel.text = "Quantità ($selected)"
             priceLabel.text = if (body) "Importo a corpo (€)" else "Prezzo per $selected (€)"
-            val line = candidate()?.let { runCatching { calculateItemTotal(it, record.calculationVersion) }.getOrNull() }
-            preview.text = if (line == null) { if (body) "Inserisci un importo valido" else "Inserisci quantità e prezzo validi" } else "Totale voce: ${euro(line)}"
+            val previewItem = candidate()
+            val line = previewItem?.let { runCatching { calculateItemTotal(it, record.calculationVersion) }.getOrNull() }
+            preview.text = if (previewItem != null && SimpleEstimatePricing.isToDefine(previewItem)) SimpleEstimatePricing.pendingLabel(previewItem) else if (line == null) { if (body) "Inserisci un importo valido" else "Inserisci quantità e prezzo validi" } else "Totale voce: ${euro(line)}"
         }
         fun switchMode(body: Boolean) {
             if (!canChangeMode || mode.body == body) return
@@ -2447,6 +2466,7 @@ class EstimatesActivity : AppCompatActivity() {
         fun applyCandidate(value: EstimateItem) {
             item.name = value.name; item.unit = value.unit; item.quantity = value.quantity
             item.unitPrice = value.unitPrice; item.priceMode = value.priceMode; item.room = value.room
+            item.internalNote = value.internalNote
         }
         dialog.setOnShowListener {
             dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
@@ -2557,8 +2577,8 @@ class EstimatesActivity : AppCompatActivity() {
         val name = f(item.name, "Lavorazione")
         val category = f(item.category, "Categoria")
         val room = f(item.room, "Ambiente / stanza")
-        val quantity = amountField(item.quantity, "Quantità")
-        val price = amountField(if (priceMissing) null else item.unitPrice, "Prezzo")
+        val quantity = amountField(item.quantity.takeUnless { it <= 0 && SimpleEstimatePricing.isToDefine(item) }, "Quantità")
+        val price = amountField(if (priceMissing || (SimpleEstimatePricing.isToDefine(item) && item.unitPrice <= 0)) null else item.unitPrice, "Prezzo")
         val canChangeMode = !isMeasured && (EstimateCart.canOrganize(item, store.priceList().map { it.code }.toSet(), false) ||
             EstimateCart.isStandaloneTechnical(item))
         val mode = SmartEstimateMode(item, if (priceMissing) "" else price.text.toString())
@@ -2689,12 +2709,14 @@ class EstimatesActivity : AppCompatActivity() {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 if (name.text.toString().isBlank()) { name.error = "Nome obbligatorio"; return@setOnClickListener }
-                val newPrice = QuickEstimateInput.number(price.text.toString())
+                val blankPrice = canChangeMode && price.text.isBlank()
+                val blankQty = canChangeMode && !mode.body && quantity.text.isBlank()
+                val newPrice = if (blankPrice) 0.0 else QuickEstimateInput.number(price.text.toString())
                 if (newPrice == null) { price.error = "Inserisci un prezzo valido"; return@setOnClickListener }
                 val newUnit = selectedUnit()
                 val body = mode.body
-                val newQuantity = if (isMeasured || (body && SmartPricing.body(item))) item.quantity else if (body) 1.0 else QuickEstimateInput.number(quantity.text.toString())
-                if (newQuantity == null || (!isMeasured && !EstimateUxAudit.validInput(newQuantity, newPrice,
+                val newQuantity = if (isMeasured || (body && SmartPricing.body(item))) item.quantity else if (body) 1.0 else if (blankQty) 0.0 else QuickEstimateInput.number(quantity.text.toString())
+                if (newQuantity == null || (!isMeasured && !blankQty && !EstimateUxAudit.validInput(newQuantity, newPrice,
                         body))) {
                     quantity.error = "Inserisci una quantità positiva"; return@setOnClickListener
                 }
@@ -2727,7 +2749,7 @@ class EstimatesActivity : AppCompatActivity() {
                 item.section = section.selectedItem.toString()
                 item.description = description.text.toString().trim()
                 if (!isMeasured)
-                    item.internalNote = internalNote.text.toString().trim()
+                    item.internalNote = SimpleEstimatePricing.withMarker(internalNote.text.toString().trim(), blankQty || blankPrice)
                 item.included = included.isChecked
                 item.optional = optional.isChecked
                 item.total = calculateItemTotal(item)

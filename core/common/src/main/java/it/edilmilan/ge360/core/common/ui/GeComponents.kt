@@ -42,7 +42,7 @@ fun Context.geScreen(): LinearLayout = LinearLayout(this).apply {
     Ge360Brand.sync(context)
     orientation = LinearLayout.VERTICAL
     setBackgroundColor(Ge360Brand.Background)
-    setPadding(dp(GeSpace.LG), dp(GeSpace.MD), dp(GeSpace.LG), dp(GeSpace.SM))
+    setPadding(dp(GeSpace.XL), dp(GeSpace.MD), dp(GeSpace.XL), dp(GeSpace.SM))
 }
 
 /** Etichetta maiuscoletta che apre una sezione. */
@@ -70,7 +70,7 @@ fun Context.geSectionCard(
     if (!subtitle.isNullOrBlank()) {
         body.addView(TextView(this).apply {
             text = subtitle
-            applyGe360Subtitle(GeType.CAPTION)
+            applyGe360Subtitle(GeType.BODY_SM)
             setPadding(0, dp(GeSpace.XS), 0, 0)
         })
     }
@@ -113,7 +113,7 @@ fun Context.geStatTile(
         includeFontPadding = false
     }
     val detailView = TextView(this).apply {
-        applyGe360Subtitle(GeType.CAPTION)
+        applyGe360Subtitle(GeType.BODY_SM)
         setPadding(0, dp(GeSpace.XS), 0, 0)
     }
     onValue(valueView, detailView)
@@ -183,8 +183,12 @@ class GeFilterRow internal constructor(context: Context) : HorizontalScrollView(
     fun select(value: String) {
         buttons.forEach { (option, button) ->
             button.isSelected = option == value
-            if (button.isSelected) button.applyGe360Primary() else button.applyGe360Secondary()
-            button.cornerRadius = context.dp(GeRadius.PILL)
+            button.applyGe360Secondary()
+            button.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                if (button.isSelected) Ge360Brand.Forest else Ge360Brand.Surface)
+            button.setTextColor(if (button.isSelected) Ge360Brand.OnSecondary else Ge360Brand.Forest)
+            button.textSize = GeType.BODY_SM
+            button.cornerRadius = context.dp(GeRadius.CONTROL)
         }
     }
 }
@@ -293,12 +297,16 @@ fun EditText.applyGe360Input() {
             radiusDp = GeRadius.CONTROL))
     }
     setPadding(context.dp(GeSpace.MD), context.dp(GeSpace.SM), context.dp(GeSpace.MD), context.dp(GeSpace.SM))
-    minimumHeight = context.dp(GeTouch.MINIMUM)
+    minimumHeight = context.dp(GeTouch.COMFORTABLE)
     
 }
 
 /** Campo di ricerca, con la lente come prefisso testuale. */
 fun Context.geSearchInput(hint: String): EditText = geInput(hint = hint).apply {
+    setCompoundDrawablesRelativeWithIntrinsicBounds(
+        it.edilmilan.ge360.core.common.R.drawable.ic_ge360_search, 0, 0, 0
+    )
+    compoundDrawablePadding = dp(10)
     layoutParams = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.WRAP_CONTENT
@@ -323,6 +331,7 @@ fun Context.geEmptyState(
 ): View = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
     gravity = Gravity.CENTER
+    background = brandRounded(fill = Ge360Brand.Surface, strokeDp = 0)
     setPadding(dp(GeSpace.XXL), dp(GeSpace.XXL), dp(GeSpace.XXL), dp(GeSpace.XXL))
 
     addView(TextView(this@geEmptyState).apply {

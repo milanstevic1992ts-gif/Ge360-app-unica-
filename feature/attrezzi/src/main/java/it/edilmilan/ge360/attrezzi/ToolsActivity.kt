@@ -85,9 +85,9 @@ class ToolsActivity : AppCompatActivity() {
             modeBar.addView(MaterialButton(this).apply {
                 text = label; textSize = 12f
                 setOnClickListener { mode = id; refresh() }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(6) })
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
         }
-        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(modeBar) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(modeBar) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         search = EditText(this).apply {
             hint = "Cerca attrezzo, materiale, richiesta, task…"; isSingleLine = true

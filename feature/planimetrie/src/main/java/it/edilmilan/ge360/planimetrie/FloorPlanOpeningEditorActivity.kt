@@ -48,34 +48,8 @@ class FloorPlanOpeningEditorActivity : AppCompatActivity() {
             setPadding(dp(16), dp(14), dp(16), dp(30))
         }
 
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(MaterialButton(this@FloorPlanOpeningEditorActivity).apply {
-                text = "‹"
-                minWidth = dp(48)
-                setOnClickListener { finish() }
-            }, LinearLayout.LayoutParams(dp(54), dp(48)))
-            addView(LinearLayout(this@FloorPlanOpeningEditorActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(TextView(this@FloorPlanOpeningEditorActivity).apply {
-                    text = "Porte / finestre"
-                    textSize = 22f
-                    setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(Ge360Brand.Text)
-                })
-                addView(TextView(this@FloorPlanOpeningEditorActivity).apply {
-                    text = "Parete ${fmt(wall.length)} m · ${WallDirections.label(wall.direction)}"
-                    textSize = 12f
-                    setTextColor(Ge360Brand.TextSecondary)
-                })
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
-            addView(MaterialButton(this@FloorPlanOpeningEditorActivity).apply {
-                text = "Fine"
-                setOnClickListener { finish() }
-            }, LinearLayout.LayoutParams(dp(78), dp(48)))
-        })
-
+        root.addView(it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle(
+            this, "Porte e finestre", "Parete ${fmt(wall.length)} m · ${WallDirections.label(wall.direction)}", { finish() }, "Fine", { finish() }))
         preview = WallProfileView(this)
         root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(190)).apply { topMargin = dp(14) })
 

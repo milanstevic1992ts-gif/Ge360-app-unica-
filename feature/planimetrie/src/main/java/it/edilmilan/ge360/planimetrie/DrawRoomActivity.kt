@@ -54,11 +54,8 @@ class DrawRoomActivity : AppCompatActivity() {
             setBackgroundColor(Ge360Brand.Background)
             setPadding(dp(GeSpace.LG), dp(GeSpace.LG), dp(GeSpace.LG), dp(GeSpace.LG))
         }
-        root.addView(TextView(this).apply {
-            text = "Disegna la stanza"
-            textSize = GeType.H2
-            setTextColor(Ge360Brand.ForestDark)
-        })
+        root.addView(it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle(
+            this, "Disegna la stanza", null, { finish() }))
         root.addView(info, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.XS) })
         root.addView(pad, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(GeSpace.SM); bottomMargin = dp(GeSpace.SM) })
         root.addView(use, LinearLayout.LayoutParams(-1, dp(54)))
