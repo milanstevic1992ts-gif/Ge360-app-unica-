@@ -255,19 +255,22 @@ class ClientsActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(16))
         }
+        // Passo 1: chi e', come contattarlo, a che punto siamo e il prossimo passo.
+        body.addView(ClientJourneyUi.header(this, client))
+        var detailSheet: android.app.Dialog? = null
+        val journey = ClientJourneyUi.JourneyCard(this) {
+            ClientJourneyUi.showVisitSheet(this, client) {
+                // Reopen the card so the path shows the visit just booked.
+                detailSheet?.dismiss()
+                showClientDetail(clientId)
+            }
+        }
+        body.addView(journey.root)
+        ClientJourneyUi.loadJourney(this, client, journey)
         body.addView(TextView(this).apply {
-            text = client.fullName()
-            textSize = 23f
-            setTypeface(typeface, Typeface.BOLD)
-        })
-        body.addView(TextView(this).apply {
-            text = "${client.relationshipPhase} · ${client.temperature}"
-            textSize = 14f
-            setPadding(0, dp(3), 0, dp(10))
-        })
-        body.addView(TextView(this).apply {
-            text = "Polso relazione: ${client.pulse}/100"
-            setTypeface(typeface, Typeface.BOLD)
+            text = "${client.relationshipPhase} · polso relazione ${client.pulse}/100"
+            textSize = 13f
+            setPadding(0, dp(12), 0, 0)
         })
         body.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -368,20 +371,7 @@ class ClientsActivity : AppCompatActivity() {
             text = "Modifica cliente"
             setOnClickListener { showEditor(store.get(clientId) ?: return@setOnClickListener) }
         })
-        if (client.phone.isNotBlank()) {
-            actions.addView(MaterialButton(this).apply {
-                text = "Chiama"
-                setOnClickListener { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(client.phone)}"))) }
-            })
-            actions.addView(MaterialButton(this).apply {
-                text = "WhatsApp"
-                setOnClickListener {
-                    val number = ClientStore.normalizePhone(client.phone).replace("+", "")
-                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$number"))) }
-                        .onFailure { Toast.makeText(this@ClientsActivity, "Impossibile aprire WhatsApp", Toast.LENGTH_LONG).show() }
-                }
-            })
-        }
+        // Chiama e WhatsApp sono in alto, nell'intestazione.
         actions.addView(MaterialButton(this).apply {
             text = "Note e Agenda cliente"
             setOnClickListener { openClientAgenda(client, null) }
@@ -396,7 +386,7 @@ class ClientsActivity : AppCompatActivity() {
         })
         body.addView(actions)
 
-        GeSheetBuilder(this)
+        detailSheet = GeSheetBuilder(this)
             .setView(ScrollView(this).apply { addView(body) })
             .setPositiveButton("Chiudi") { _, _ -> loadClients() }
             .show()

@@ -1347,7 +1347,15 @@ class EstimatesActivity : AppCompatActivity() {
                     action()
                 }.onFailure { toast(it.message ?: "Operazione PDF non disponibile") }
             }
-            root.addView(quickButton("Condividi PDF") {
+            // Passo 1: il preventivo parte su WhatsApp con il messaggio gia' scritto.
+            root.addView(quickButton("Invia su WhatsApp") {
+                prepareTransfer {
+                    val uri = androidx.core.content.FileProvider.getUriForFile(this,
+                        "$packageName.preventivi.pdf", prepared.file, prepared.content.filename)
+                    EstimateWhatsApp.show(this, record, uri)
+                }
+            }, LinearLayout.LayoutParams(-1, -2))
+            root.addView(quickButton("Condividi PDF", secondary = true) {
                 prepareTransfer {
                     val uri = androidx.core.content.FileProvider.getUriForFile(this,
                         "$packageName.preventivi.pdf", prepared.file, prepared.content.filename)
