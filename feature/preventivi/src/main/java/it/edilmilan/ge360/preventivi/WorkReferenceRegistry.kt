@@ -48,7 +48,8 @@ object WorkReferenceRegistry {
             out += TILE_GROUTS
         }
         if (has(text, "impermeabil", "nanoflex", "zona doccia", "doccia filo", "elemento di tenuta")) {
-            out += WATERPROOFING
+            if (has(text, "estern", "terraz", "balcon", "piscina") && has(text, "liquid")) out += WATERPROOFING
+            else out += "Scheda tecnica del sistema impermeabilizzante previsto"
             if (has(text, "piastrell", "doccia", "bagno")) out += TILES
         }
         if (has(text, "massetto", "sottofondo", "autolivellante", "staggia", "rete elettrosaldata")) {

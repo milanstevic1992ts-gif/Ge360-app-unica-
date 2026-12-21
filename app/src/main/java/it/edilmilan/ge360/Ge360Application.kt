@@ -42,6 +42,8 @@ class Ge360Application : Application() {
         ClientFolderActivity.export = ::exportSheet
         // Passo 6: cambiano orario o ricorrenze degli auguri → si riprogramma la sveglia.
         it.edilmilan.ge360.core.common.GreetingSettingsStore.onChanged = { runCatching { GreetingReminders.schedule(it) } }
+        // PDF preventivo: la pianta 2D del rilievo collegato arriva da Planimetrie.
+        it.edilmilan.ge360.preventivi.EstimatePlanBridge.reader = it.edilmilan.ge360.planimetrie.FloorPlanEstimateSnapshot::read
         // Barre di sistema e tastiera: uno spazio unico per tutte le schermate (Android 15+).
         SystemBarInsets.install(this)
 

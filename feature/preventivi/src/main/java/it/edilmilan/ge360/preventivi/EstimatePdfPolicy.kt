@@ -18,7 +18,8 @@ internal object EstimatePdfPolicy {
             draft -> "BOZZA — DA VERIFICARE"
             else -> "PREVENTIVO"
         }
-        val body = "Tipo documento: ${record.documentType}\n" + EstimateDocumentFormatter.customerSummary(record)
+        val body = "Tipo documento: ${record.documentType}\n" + EstimateDocumentFormatter.customerSummary(record) +
+            "\n\n" + EstimatePaymentPlan.summary(record)
         require(body.length <= MAX_CHARS) { "Preventivo troppo lungo per il PDF Express" }
         val safeNumber = record.number.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64).ifBlank { "bozza" }
         return EstimatePdfContent(heading, body, "Preventivo-$safeNumber.pdf", draft)

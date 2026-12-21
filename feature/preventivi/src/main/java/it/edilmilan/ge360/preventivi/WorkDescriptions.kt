@@ -99,7 +99,7 @@ object WorkDescriptions {
         "IMP-NAN-001" to Text("Impermeabilizzante cementizio tipo Nanoflex, con rete",
             "Pulizia del fondo e trattamento di angoli e raccordi con bandelle. Si stende un impermeabilizzante cementizio " +
                 "elastico tipo Kerakoll Nanoflex in due mani, con la sua rete di rinforzo annegata nel primo strato. Lo " +
-                "strato continuo, senza giunte, protegge da infiltrazioni le murature e i locali sotto.", listOf("UNI EN 14891:2017 — impermeabilizzanti liquidi sotto piastrella", "UNI 11493-1:2025 — piastrellature ceramiche")),
+                "strato continuo, senza giunte, protegge da infiltrazioni le murature e i locali sotto.", listOf("UNI EN 14891:2017 (prodotti liquidi in esterno o piscina) — impermeabilizzanti liquidi sotto piastrella", "UNI 11493-1:2025 — piastrellature ceramiche")),
         "BAT-001" to Text("Battiscopa posato, tagli e angoli compresi",
             "Pulizia della fascia di posa lungo le pareti, taglio del battiscopa a misura e posa con collante o fissaggio " +
                 "adatto. Sono compresi gli angoli interni ed esterni tagliati a regola e la sigillatura dove serve. Il " +

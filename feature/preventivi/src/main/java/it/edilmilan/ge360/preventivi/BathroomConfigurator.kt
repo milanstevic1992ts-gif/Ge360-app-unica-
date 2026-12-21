@@ -191,7 +191,7 @@ object BathroomWorkCatalog {
                 add("D.Lgs. 152/2006 e s.m.i., Parte IV — gestione dei rifiuti")
                 add("UNI 11493-1:2025 — piastrellature ceramiche")
             }
-            if (BathroomTemplate.OPTIONAL_PREFIX + "IMPERM" in codes) add("UNI EN 14891:2017 — impermeabilizzanti liquidi sotto piastrellatura")
+            if (BathroomTemplate.OPTIONAL_PREFIX + "IMPERM" in codes) add("Scheda del sistema impermeabilizzante per interni")
         }
         return (all.filter { it.code in codes }.flatMap { it.references } + template).distinct()
     }
