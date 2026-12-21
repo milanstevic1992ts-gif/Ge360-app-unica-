@@ -100,7 +100,8 @@ internal object EstimatePremiumPdf {
 
     // ------------------------------------------------------------------ entry point
 
-    fun render(context: Context, record: EstimateRecord, content: EstimatePdfContent, plan: EstimatePlanSnapshot?, out: File) {
+    @JvmOverloads
+    fun render(context: Context, record: EstimateRecord, content: EstimatePdfContent, plan: EstimatePlanSnapshot?, out: File, photos: List<Bitmap> = emptyList()) {
         val d = Doc(context, record, content, plan)
         try {
             d.pages.add { c: Canvas, n: Int, t: Int -> cover(c, d); footer(c, n, t) }
@@ -112,7 +113,7 @@ internal object EstimatePremiumPdf {
                 }
             }
             capitolato(d)
-            valueGuide(d)
+            valueGuide(d, photos)
             quadro(d)
             condizioni(d)
             d.pages.add { c: Canvas, n: Int, t: Int -> closing(c, d); footer(c, n, t) }
@@ -463,25 +464,46 @@ internal object EstimatePremiumPdf {
 
     // ------------------------------------------------------------------ 3. quadro economico
 
-    private fun valueGuide(d: Doc) {
-        val points = EstimateValueGuide.points(d.r)
+    private fun valueGuide(d: Doc, photos: List<Bitmap>) {
+        val points = EstimateValueGuide.highlights(d.r)
         if (points.isEmpty()) return
-        val blocks = points.map { point ->
-            val title = sl(point.title, tp(11.5f, BLACK, BLU), CW - 24f, 1.1f)
-            val benefit = sl(point.benefit, tp(10f, REGULAR, TESTO), CW - 24f, 1.25f)
-            val question = sl(point.check, tp(9.5f, BOLD, BLU2), CW - 24f, 1.2f)
-            val height = 28f + title.height + benefit.height + question.height
-            Block(height) { c, y ->
-                c.drawRoundRect(RectF(M, y, W - M, y + height), 6f, 6f, fill(FONDO))
-                c.drawRect(M, y + 9f, M + 3f, y + 10f + title.height, fill(ORO))
-                c.layout(title, M + 12f, y + 9f)
-                val bodyY = y + 14f + title.height
-                c.layout(benefit, M + 12f, bodyY)
-                c.layout(question, M + 12f, bodyY + benefit.height + 5f)
+        val blocks = mutableListOf<Block>()
+        if (photos.isNotEmpty()) blocks += Block(132f, true) { c, y ->
+            val w = (CW - 8f * (photos.size - 1)) / photos.size
+            photos.forEachIndexed { index, photo ->
+                val x = M + index * (w + 8f)
+                val scale = min(w / photo.width, 112f / photo.height)
+                val dx = (w - photo.width * scale) / 2
+                val dy = (112f - photo.height * scale) / 2
+                c.drawRect(x, y, x + w, y + 112f, fill(FONDO))
+                c.drawBitmap(photo, null, RectF(x + dx, y + dy, x + w - dx, y + 112f - dy), Paint(Paint.FILTER_BITMAP_FLAG))
+            }
+            c.drawText("ESEMPI DI LAVORAZIONE  /  EDIL MILAN STEVIC", M, y + 126f, tp(8f, BOLD, BLU2, 0.04f))
+        }
+        points.forEachIndexed { index, point ->
+            val title = sl(point.offered, tp(12f, BLACK, BLU), CW - 30f, 1.1f)
+            val risk = sl(point.risk, tp(10.5f, REGULAR, TESTO), CW - 30f, 1.2f)
+            val detail = sl(point.care, tp(10f, BOLD, BLU2), CW - 30f, 1.2f)
+            val proof = sl("Da documentare, se concordato — " + point.proof +
+                if (point.reference.isBlank()) "" else "  ·  " + point.reference, tp(8.7f, REGULAR, TESTO), CW - 30f, 1.2f)
+            val h = 37f + title.height + risk.height + detail.height + proof.height
+            blocks += Block(h, index == points.lastIndex) { c, y ->
+                c.drawRoundRect(RectF(M, y, W - M, y + h), 7f, 7f, fill(FONDO))
+                c.drawRect(M, y + 10f, M + 3f, y + 11f + title.height, fill(ORO))
+                var top = y + 10f
+                for (line in listOf(title, risk, detail, proof)) {
+                    c.layout(line, M + 15f, top)
+                    top += line.height + 5f
+                }
             }
         }
-        flow(d, { "GUIDA AL CONFRONTO" }, "LE LAVORAZIONI IN OFFERTA",
-            EstimateValueGuide.TITLE, EstimateValueGuide.INTRO, blocks, gap = 9f)
+        val promise = sl(EstimateValueGuide.PROMISE, tp(10.5f, BOLD, Color.WHITE), CW - 30f, 1.2f)
+        blocks += Block(promise.height + 24f) { c, y ->
+            c.drawRoundRect(RectF(M, y, W - M, y + promise.height + 24f), 7f, 7f, fill(BLU))
+            c.layout(promise, M + 15f, y + 12f)
+        }
+        flow(d, { "IL VALORE DEI LAVORI" }, "EDIL MILAN STEVIC", EstimateValueGuide.TITLE,
+            EstimateValueGuide.intro(d.r, points.first()), blocks, gap = 9f)
     }
 
     private fun quadro(d: Doc) {
@@ -563,7 +585,7 @@ internal object EstimatePremiumPdf {
         ))
         section("Esclusioni", listOf(
             r.exclusions,
-            "Sono esclusi gli interventi idraulici ed elettrici, le modifiche impiantistiche non espressamente indicate e gli imprevisti nascosti emersi in corso d'opera (umidità, muffe, danni strutturali, tubazioni o tracce non visibili). Tali interventi saranno valutati e concordati separatamente, prima della loro esecuzione. Qualsiasi lavoro aggiuntivo dovrà essere autorizzato per iscritto."
+            "Sono esclusi gli interventi idraulici, elettrici e le modifiche impiantistiche non espressamente inclusi nel capitolato e gli imprevisti nascosti emersi in corso d'opera (umidità, muffe, danni strutturali, tubazioni o tracce non visibili). Tali interventi saranno valutati e concordati separatamente, prima della loro esecuzione. Qualsiasi lavoro aggiuntivo dovrà essere autorizzato per iscritto."
         ))
         section("Validità dell'offerta", listOf(
             "Il presente preventivo è valido per ${r.validityDays} giorni dalla data di emissione, dal ${dateSlash(d.issued)} al ${dateSlash(d.expires)}. Trascorso tale termine, prezzi, disponibilità e condizioni potranno essere aggiornati prima dell'eventuale accettazione." +

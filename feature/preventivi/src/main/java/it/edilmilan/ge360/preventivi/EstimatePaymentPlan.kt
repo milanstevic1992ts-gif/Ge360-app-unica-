@@ -42,7 +42,7 @@ internal object EstimatePaymentPlan {
         }
         val sum = weights.values.fold(BigDecimal.ZERO, BigDecimal::add)
         fun milestone(progress: Int): String {
-            val base = "Al $progress% del valore dei lavori eseguiti e verificati."
+            val base = "Quota di lavori eseguiti e verificati — $progress% del valore concordato."
             if (!reliable || weights.isEmpty()) return base
             val threshold = sum.multiply(BigDecimal.valueOf(progress.toLong(), 2))
             var done = BigDecimal.ZERO

@@ -4,7 +4,7 @@ import java.util.Locale
 
 /**
  * Riferimenti normativi e tecnici citati sotto ogni lavorazione del preventivo.
- * La norma si sceglie dal nome/categoria/descrizione della voce: si cita solo
+ * La norma si sceglie dal titolo della lavorazione: si cita solo
  * quando la lavorazione è davvero presente nel capitolato.
  */
 internal data class EstimateNorm(val key: String, val label: String, val text: String)
@@ -15,7 +15,7 @@ internal object EstimateNorms {
         EstimateNorm("impianto_idraulico", "Riferimenti applicabili", "D.M. 37/2008; intervento eseguito da impresa abilitata con dichiarazione di conformità."),
         EstimateNorm("controsoffitto", "Norme tecniche UNI / EN", "UNI 11424:2015; UNI EN 520:2009; UNI EN 13964:2014; UNI EN 14195:2015."),
         EstimateNorm("cartongesso", "Norme tecniche UNI / EN", "UNI 11424:2015; UNI EN 520:2009; UNI EN 14195:2015."),
-        EstimateNorm("impermeabilizzazione", "Norme tecniche UNI / EN", "UNI EN 14891 (prodotti impermeabilizzanti applicati liquidi sotto piastrellature); schede tecniche del sistema impiegato."),
+        EstimateNorm("impermeabilizzazione", "Criteri di esecuzione", "Schede del sistema impermeabilizzante per la destinazione prevista, inclusi raccordi e tempi di posa."),
         EstimateNorm("autolivellante", "Norme tecniche UNI / EN", "UNI EN 13813 (materiali per massetti); schede tecniche del prodotto autolivellante."),
         EstimateNorm("massetto", "Norme tecniche UNI / EN", "UNI EN 13813 (materiali per massetti); schede tecniche dei prodotti."),
         EstimateNorm("pavimento_spc", "Criteri di esecuzione", "UNI EN 14041 (rivestimenti resilienti e laminati); istruzioni di posa del produttore."),
@@ -31,7 +31,7 @@ internal object EstimateNorms {
         EstimateNorm("finiture", "Tutela contrattuale", "Artt. 1667-1668 del Codice civile per le garanzie dell'appalto, ove applicabili.")
     ).associateBy { it.key }
 
-    val UNI_KEYS = setOf("controsoffitto", "cartongesso", "impermeabilizzazione", "autolivellante", "massetto",
+    val UNI_KEYS = setOf("controsoffitto", "cartongesso", "autolivellante", "massetto",
         "pavimento_spc", "piastrelle", "pitturazione", "rasatura")
 
     /** Parole chiave → norma. L'ordine conta: le voci più specifiche vengono prima. */
@@ -62,7 +62,19 @@ internal object EstimateNorms {
             val t = text.lowercase(Locale.ITALY)
             return RULES.firstOrNull { (words, _) -> words.any { it in t } }?.second
         }
-        val key = match(item.name + " " + item.category) ?: match(item.description) ?: return null
+        val name = item.name.lowercase(Locale.ITALY)
+        val point = EstimateValueGuide.classify(item)
+        val key = when (point?.title) {
+            "Demolizioni e rimozioni" -> "demolizione"
+            "Gestione dei materiali di risulta" -> "smaltimento"
+            "Impermeabilizzazione" -> "impermeabilizzazione"
+            "Pitturazione" -> if (point.reference.startsWith("UNI")) "pitturazione" else "preparazione"
+            "Preparazione delle superfici" -> "rasatura"
+            "Protezioni di cantiere" -> "allestimento"
+            "Posa e rivestimenti" -> if (point.reference.isNotEmpty()) "piastrelle" else
+                if (match(name) == "pavimento_spc") "pavimento_spc" else "preparazione"
+            else -> match(name) ?: return null
+        }
         return NORMS[key]
     }
 }

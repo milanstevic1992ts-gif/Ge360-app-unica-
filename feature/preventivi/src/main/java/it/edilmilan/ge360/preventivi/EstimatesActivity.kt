@@ -88,6 +88,12 @@ class EstimatesActivity : AppCompatActivity() {
     // execution callback after process death or route a transcript to another cart.
     private var voiceResult: ((String) -> Unit)? = null
     private var pendingPdfExport: PreparedEstimatePdf? = null
+    private var onGuidePhotos: ((List<android.net.Uri>) -> Unit)? = null
+    private val guidePhotos = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { chosen ->
+        val callback = onGuidePhotos
+        onGuidePhotos = null
+        if (chosen.size > 2) toast("Scegli una o due foto") else if (chosen.isNotEmpty()) callback?.invoke(chosen)
+    }
     private val pdfExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val prepared = pendingPdfExport
         pendingPdfExport = null
@@ -971,10 +977,10 @@ class EstimatesActivity : AppCompatActivity() {
         }
         val validity = input(r.validityDays.toString(), "Validità giorni").apply { inputType = InputType.TYPE_CLASS_NUMBER }
         val description = input(r.generalDescription, "Descrizione generale dell'intervento", 3)
-        val materials = input(r.materialsIncluded, "Materiali inclusi", 2)
+        val materials = input(r.materialsIncluded, "Marca, prodotto e utilizzo dei materiali inclusi", 2)
         val clientMaterials = input(r.materialsClient, "Materiali a carico cliente", 2)
         val exclusions = input(r.exclusions, "Esclusioni", 2)
-        val notes = input(r.finalNotes, "Note finali", 2)
+        val notes = input(r.finalNotes, "Note finali e documentazione concordata", 2)
         box.addView(label("Titolo"))
         box.addView(title, lp52())
         val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
@@ -1265,7 +1271,7 @@ class EstimatesActivity : AppCompatActivity() {
 
     private fun openPdfPreview(record: EstimateRecord, unsaved: Boolean, preservePreviewAmounts: Boolean = false,
                                saveFirst: (() -> Unit)? = null) {
-        val prepared = runCatching {
+        var prepared = runCatching {
             if (unsaved) {
                 if (!preservePreviewAmounts) recalculateEstimate(record)
                 check(EstimateUxAudit.validTotals(record))
@@ -1274,7 +1280,7 @@ class EstimatesActivity : AppCompatActivity() {
         }.getOrElse { toast(it.message ?: "PDF non disponibile"); return }
         val root = quickPage()
         val dialog = quickPageDialog(root)
-        root.addView(quickHeader("PDF Express", prepared.content.heading, "Chiudi") { dialog.dismiss() })
+        root.addView(quickHeader("Anteprima PDF", prepared.content.heading, "Chiudi") { dialog.dismiss() })
         val image = android.widget.ImageView(this).apply {
             adjustViewBounds = true
             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
@@ -1338,6 +1344,38 @@ class EstimatesActivity : AppCompatActivity() {
                 saveFirst()
             }, LinearLayout.LayoutParams(-1, -2))
         } else {
+            if (EstimateValueGuide.highlights(record).isNotEmpty()) {
+                val photoButton = quickButton("Aggiungi 1 o 2 foto di esempio", secondary = true) {}
+                var withPhotos = false
+                fun rebuild(uris: List<android.net.Uri>) {
+                    val pictures = mutableListOf<android.graphics.Bitmap>()
+                    try {
+                        store.verifyPdfSnapshot(record)
+                        uris.forEach { pictures += EstimateGuidePhotos.read(this, it) }
+                        prepared = EstimatePdfRenderer.prepare(this, prepared.content, record, pictures)
+                        page = 0
+                        display()
+                        withPhotos = pictures.isNotEmpty()
+                        photoButton.text = if (!withPhotos) "Aggiungi 1 o 2 foto di esempio" else "Rimuovi foto dal PDF"
+                        if (pictures.isNotEmpty()) toast("Foto aggiunte solo a questo PDF. Controlla l’anteprima.")
+                    } catch (e: Exception) {
+                        toast(e.message ?: "Foto non disponibili")
+                    } finally {
+                        pictures.forEach { it.recycle() }
+                    }
+                }
+                photoButton.setOnClickListener {
+                    if (withPhotos) rebuild(emptyList())
+                    else {
+                        onGuidePhotos = { if (dialog.isShowing) rebuild(it) }
+                        runCatching { guidePhotos.launch("image/*") }.onFailure {
+                            onGuidePhotos = null
+                            toast("Selettore foto non disponibile")
+                        }
+                    }
+                }
+                root.addView(photoButton, LinearLayout.LayoutParams(-1, -2))
+            }
             fun prepareTransfer(action: () -> Unit) {
                 runCatching {
                     check(previewValid) { "Anteprima non verificabile: riapri il PDF" }
@@ -1379,6 +1417,7 @@ class EstimatesActivity : AppCompatActivity() {
         dialog.setOnDismissListener {
             image.setImageDrawable(null)
             bitmap?.recycle(); bitmap = null
+            onGuidePhotos = null
             if (unsaved) prepared.file.delete()
         }
         display()

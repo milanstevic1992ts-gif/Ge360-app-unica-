@@ -33,7 +33,7 @@ internal object EstimatePdfRenderer {
      * rilievo collegato). Se qualcosa va storto ripiega sul PDF Express testuale,
      * così il preventivo si può sempre inviare.
      */
-    fun prepare(context: Context, content: EstimatePdfContent, record: EstimateRecord? = null): PreparedEstimatePdf {
+    fun prepare(context: Context, content: EstimatePdfContent, record: EstimateRecord? = null, photos: List<android.graphics.Bitmap> = emptyList()): PreparedEstimatePdf {
         val folder = File(context.cacheDir, FOLDER)
         check(folder.isDirectory || folder.mkdirs()) { "Cache PDF non disponibile" }
         val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
@@ -42,11 +42,12 @@ internal object EstimatePdfRenderer {
         if (record != null) {
             val premium = File(folder, "${UUID.randomUUID()}-${content.filename}")
             val done = runCatching {
-                EstimatePremiumPdf.render(context, record, content, EstimatePlanBridge.read(context, record), premium)
+                EstimatePremiumPdf.render(context, record, content, EstimatePlanBridge.read(context, record), premium, photos)
                 check(premium.length() > 0) { "PDF vuoto" }
             }
             if (done.isSuccess) return PreparedEstimatePdf(premium, content, hash(premium))
             premium.delete()
+            if (photos.isNotEmpty()) error("Foto non inserite. Riprova con altre immagini.")
             android.util.Log.w("GE360", "PDF preventivo: formato ufficiale non disponibile, uso il PDF Express", done.exceptionOrNull())
         }
         // Unique directory is not necessary: a random prefix ensures no overwrite.
