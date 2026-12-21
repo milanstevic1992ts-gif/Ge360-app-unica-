@@ -212,6 +212,10 @@ class GreetingsTest {
         assertEquals("l'appartamento in viale XX Settembre", GreetingMessage.jobPhrase("Appartamento viale XX Settembre", null))
         assertEquals("il pavimento di via San Michele", GreetingMessage.jobPhrase("Pavimento di via San Michele", null))
         assertNull(GreetingMessage.jobPhrase("CANT-2026-042", null))
+        // A Qwen va solo il tipo di lavoro, mai la via.
+        assertEquals("il bagno", GreetingMessage.jobKind("Bagno via Rossetti 12"))
+        assertEquals("l'appartamento", GreetingMessage.jobKind("Appartamento viale XX Settembre"))
+        assertNull(GreetingMessage.jobKind("Via Rossetti 12"))
         assertNull(GreetingMessage.jobPhrase("  ", "via Rossetti"))
     }
 

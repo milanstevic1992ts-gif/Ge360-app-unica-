@@ -479,6 +479,16 @@ object GreetingMessage {
         return if (article.endsWith("'")) article + noun else "$article $noun"
     }
 
+    /**
+     * Solo il tipo di lavoro, senza indirizzo ("il bagno"): e' quello che puo'
+     * andare a Qwen. Null se l'articolo non e' sicuro.
+     */
+    fun jobKind(title: String?): String? {
+        val first = title?.trim()?.split(Regex("\\s+"))?.firstOrNull()?.lowercase(Locale.ITALIAN).orEmpty()
+        val article = ARTICLES[first] ?: return null
+        return if (article.endsWith("'")) article + first else "$article $first"
+    }
+
     /** Valori dei segnaposto; null = mancante. */
     fun values(f: Facts): Map<String, String?> {
         return mapOf(

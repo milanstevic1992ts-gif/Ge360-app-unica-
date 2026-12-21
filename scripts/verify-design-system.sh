@@ -50,6 +50,8 @@ app/src/test/java/it/edilmilan/ge360/TodayListTest.kt
 app/src/main/java/it/edilmilan/ge360/GreetingReminders.kt
 app/src/main/java/it/edilmilan/ge360/GreetingSettingsActivity.kt
 feature/clienti/src/main/java/it/edilmilan/ge360/clienti/ClientGreetingsSection.kt
+app/src/main/java/it/edilmilan/ge360/GreetingsAi.kt
+app/src/main/java/it/edilmilan/ge360/FollowUpAi.kt
 "
 
 failures=0

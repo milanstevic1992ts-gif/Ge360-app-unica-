@@ -235,7 +235,7 @@ class GreetingsTodayActivity : BaseGeActivity() {
             box.addView(geSignatureText("Automatico: ${row.person.autoTone.label} (${row.person.toneReason}).", GeType.BODY_SM))
             box.geLabeledField("Messaggio", input)
             box.addView(geSignatureText("Vale solo per questo cliente. I modelli si cambiano in Messaggi › Auguri.", GeType.BODY_SM))
-            /*AI*/
+            GreetingsAiPanel.attach(this, box, input, row, d) { tone }
             fun keep(): Boolean {
                 val value = input.text.toString().trim()
                 if (value.isBlank()) { toast("Scrivi il messaggio"); return false }

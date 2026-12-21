@@ -1,6 +1,16 @@
 package it.edilmilan.ge360
 
+import android.app.Activity
 import android.content.Context
+import android.widget.Toast
+import it.edilmilan.ge360.core.common.ui.geActionBar
+import it.edilmilan.ge360.core.common.ui.geBottomSheet
+import it.edilmilan.ge360.core.common.ui.geInput
+import it.edilmilan.ge360.core.common.ui.geIsAlive
+import it.edilmilan.ge360.core.common.ui.geLabeledField
+import it.edilmilan.ge360.core.common.ui.geLoad
+import it.edilmilan.ge360.core.common.ui.gePrimaryButton
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.core.bridge.BridgeService
 import it.edilmilan.ge360.core.bridge.JsonHttpClient
 import it.edilmilan.ge360.core.bridge.SecureBridgeSettings
@@ -37,6 +47,49 @@ internal object FollowUpAi {
             .putString(KEY_MODEL, model.trim().ifBlank { DEFAULT_MODEL }).commit())
     }
 
+    /**
+     * Pannello «Collega Qwen»: indirizzo del gateway, token e modello. Usato dalla
+     * strategia di sollecito (Passo 2) e dagli auguri (Passo 6).
+     */
+    fun showSetup(activity: Activity, onSaved: () -> Unit) {
+        val url = activity.geInput(hint = "https://gateway.tuo-tailnet.ts.net")
+        val token = activity.geInput(hint = "Token del gateway").apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val model = activity.geInput(hint = "Nome del modello", initial = model(activity))
+        activity.geBottomSheet("Collega Qwen", "Il gateway IA di casa (API compatibile OpenAI). Servono HTTPS e token; il token resta cifrato sul telefono.") { box, sheet ->
+            box.geLabeledField("Indirizzo del gateway", url)
+            box.geLabeledField("Token", token)
+            box.geLabeledField("Modello", model)
+            box.addView(activity.geActionBar(
+                activity.geSecondaryButton("Annulla") { sheet.dismiss() },
+                activity.gePrimaryButton("Salva") {
+                    val u = url.text.toString().trim(); val t = token.text.toString().trim(); val m = model.text.toString().trim()
+                    activity.geLoad({ save(activity, u, t, m) }) { result ->
+                        if (!activity.geIsAlive()) return@geLoad
+                        result.onSuccess { sheet.dismiss(); Toast.makeText(activity, "Qwen collegato", Toast.LENGTH_LONG).show(); onSaved() }
+                            .onFailure { Toast.makeText(activity, "Non salvato: " + (it.message ?: "controlla indirizzo e token"), Toast.LENGTH_LONG).show() }
+                    }
+                }
+            ))
+        }.show()
+    }
+
+    /** Chiamata al gateway: testo grezzo della prima risposta. */
+    fun complete(context: Context, messages: JSONArray, maxTokens: Int): String {
+        val config = SecureBridgeSettings(context).get(BridgeService.GATEWAY)
+        require(config.configured) { "Gateway IA non collegato" }
+        val body = JSONObject()
+            .put("model", model(context))
+            .put("messages", messages)
+            .put("temperature", 0.4)
+            .put("max_tokens", maxTokens)
+            .put("stream", false)
+        val response = JsonHttpClient().request(config, "/v1/chat/completions", "POST", body, timeoutMs = 45_000).jsonObject()
+        return response.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
+            .trim().trim('"', '«', '»').trim()
+    }
+
     fun prompt(facts: FollowUpStrategy.Facts, plan: FollowUpStrategy.Plan): JSONArray {
         val date = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ITALIAN)
         val system = """
@@ -69,17 +122,7 @@ internal object FollowUpAi {
 
     /** Testo di Qwen gia' verificato, oppure errore (chi chiama torna al modello fisso). */
     fun rewrite(context: Context, facts: FollowUpStrategy.Facts, plan: FollowUpStrategy.Plan): String {
-        val config = SecureBridgeSettings(context).get(BridgeService.GATEWAY)
-        require(config.configured) { "Gateway IA non collegato" }
-        val body = JSONObject()
-            .put("model", model(context))
-            .put("messages", prompt(facts, plan))
-            .put("temperature", 0.4)
-            .put("max_tokens", 400)
-            .put("stream", false)
-        val response = JsonHttpClient().request(config, "/v1/chat/completions", "POST", body, timeoutMs = 45_000).jsonObject()
-        val text = response.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
-            .trim().trim('"', '«', '»').trim()
+        val text = complete(context, prompt(facts, plan), 400)
         require(FollowUpStrategy.acceptAi(text, plan)) { "Testo IA non conforme: uso il modello fisso" }
         return text
     }

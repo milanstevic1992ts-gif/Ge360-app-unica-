@@ -34,7 +34,6 @@ import it.edilmilan.ge360.core.common.ui.geFilterRow
 import it.edilmilan.ge360.core.common.ui.geHeroCard
 import it.edilmilan.ge360.core.common.ui.geInput
 import it.edilmilan.ge360.core.common.ui.geIsAlive
-import it.edilmilan.ge360.core.common.ui.geLabeledField
 import it.edilmilan.ge360.core.common.ui.geLoad
 import it.edilmilan.ge360.core.common.ui.gePrimaryButton
 import it.edilmilan.ge360.core.common.ui.geScreen
@@ -297,29 +296,7 @@ class FollowUpStrategyActivity : BaseGeActivity() {
         }
     }
 
-    private fun gatewaySetup() {
-        val url = geInput(hint = "https://gateway.tuo-tailnet.ts.net")
-        val token = geInput(hint = "Token del gateway").apply {
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-        }
-        val model = geInput(hint = "Nome del modello", initial = FollowUpAi.model(this))
-        geBottomSheet("Collega Qwen", "Il gateway IA di casa (API compatibile OpenAI). Servono HTTPS e token; il token resta cifrato sul telefono.") { box, sheet ->
-            box.geLabeledField("Indirizzo del gateway", url)
-            box.geLabeledField("Token", token)
-            box.geLabeledField("Modello", model)
-            box.addView(geActionBar(
-                geSecondaryButton("Annulla") { sheet.dismiss() },
-                gePrimaryButton("Salva") {
-                    val u = url.text.toString().trim(); val t = token.text.toString().trim(); val m = model.text.toString().trim()
-                    geLoad({ FollowUpAi.save(this, u, t, m) }) { result ->
-                        if (!geIsAlive()) return@geLoad
-                        result.onSuccess { sheet.dismiss(); toast("Qwen collegato"); snapshot?.let { render(it) } }
-                            .onFailure { toast("Non salvato: " + (it.message ?: "controlla indirizzo e token")) }
-                    }
-                }
-            ))
-        }.show()
-    }
+    private fun gatewaySetup() = FollowUpAi.showSetup(this) { snapshot?.let { render(it) } }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
