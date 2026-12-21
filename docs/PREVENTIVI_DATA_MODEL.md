@@ -217,3 +217,12 @@ Test: `BathroomTemplateTest`, `SurfaceWorkRulesTest`.
 - Pareti: niente, rasatura oppure rasatura armata (una o l'altra), poi fissativo e pittura.
 - Ogni voce si puo' togliere; le scelte stanno nella nota della prima voce
   (`[GE360_TERRAZZA]`) e riaprendo si ritrovano. Test: `TerraceTemplateTest`.
+
+## Terrazze nel rilievo (21/12/2026)
+
+`OutdoorRooms`: una stanza di tipo terrazzo/balcone (o con "terrazza", "balcone",
+"loggia", "veranda" nel nome) non offre "Soffitto" ne' "Pareti della stanza".
+I muri si scelgono uno alla volta: se mancano, "Scegli i muri della terrazza" crea
+i 4 lati e poi si spuntano solo quelli che sono muri (non ringhiera o parapetto).
+Anche toccando la pianta in modalita' Soffitti o Muri (senza un lato) la terrazza
+dice perche' non si puo'. Test: `OutdoorRoomsTest`.

@@ -286,6 +286,7 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
             planMode == SurveyEstimateContract.SURFACE_WALLS && wall != null -> SurveyEstimateContract.SURFACE_SINGLE_WALL
             else -> planMode
         }
+        if (isOutdoor(room)) OutdoorRooms.refusal(surface)?.let { toast(it); return }
         val wallId = if (surface == SurveyEstimateContract.SURFACE_SINGLE_WALL) wall?.ge360Id.orEmpty() else ""
         val row = surfaceRow(current, room, wallsByRoom[room.ge360Id].orEmpty(), surface, wallId, "")
         rowsByKey[row.key] = row
@@ -317,19 +318,25 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         val hasMeasures = room.length > 0.0 || room.manualFloor > 0.0 || room.manualWalls > 0.0 || walls.isNotEmpty()
         if (!hasMeasures) return emptyList()
         val rows = mutableListOf<RoomRow>()
+        val outdoor = isOutdoor(room)
         rows += surfaceRow(current, room, walls, SurveyEstimateContract.SURFACE_FLOOR, "", "Pavimento")
-        rows += surfaceRow(current, room, walls, SurveyEstimateContract.SURFACE_CEILING, "", "Soffitto")
-        rows += surfaceRow(current, room, walls, SurveyEstimateContract.SURFACE_WALLS, "", "Pareti della stanza")
+        // Terrazza: niente soffitto e niente "tutte le pareti", i muri si scelgono uno alla volta.
+        if (!outdoor) {
+            rows += surfaceRow(current, room, walls, SurveyEstimateContract.SURFACE_CEILING, "", "Soffitto")
+            rows += surfaceRow(current, room, walls, SurveyEstimateContract.SURFACE_WALLS, "", "Pareti della stanza")
+        }
         rows += surfaceRow(current, room, walls, SurveyEstimateContract.SURFACE_SKIRTING, "", "Battiscopa")
         walls.forEachIndexed { index, wall ->
+            val name = if (outdoor) "Lato ${index + 1}" else "Parete ${index + 1}"
             rows += surfaceRow(current, room, walls, SurveyEstimateContract.SURFACE_SINGLE_WALL, wall.ge360Id,
-                "Parete ${index + 1}", "Parete ${index + 1}")
+                if (outdoor) "$name · se è un muro" else name, name)
         }
         if (walls.isEmpty() && room.mode == FloorPlanRoomModes.RECTANGULAR && room.length > 0.0 && room.width > 0.0) {
             rows += RoomRow(
                 key = keyOf(room.ge360Id, "CREA_MURI", ""),
-                title = "Scegli le pareti una per una",
-                detail = "Crea i 4 muri dalle misure della stanza",
+                title = if (outdoor) "Scegli i muri della terrazza" else "Scegli le pareti una per una",
+                detail = if (outdoor) "Crea i 4 lati, poi scegli solo quelli che sono muri"
+                    else "Crea i 4 muri dalle misure della stanza",
                 ref = null,
                 makeWallsFor = room
             )
@@ -434,9 +441,11 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
 
     private fun confirmWalls(room: FloorPlanRoom) {
         AlertDialog.Builder(this)
-            .setTitle("Creo le pareti della stanza?")
+            .setTitle(if (isOutdoor(room)) "Creo i lati della terrazza?" else "Creo le pareti della stanza?")
             .setMessage("«${roomTitle(room)}» è ${fmt(room.length)} × ${fmt(room.width)} m. " +
-                "Creo i 4 muri da queste misure, così puoi scegliere una parete alla volta. " +
+                (if (isOutdoor(room)) "Creo i 4 lati da queste misure: poi scegli solo i lati che sono muri, " +
+                    "non quelli con la ringhiera o il parapetto. "
+                else "Creo i 4 muri da queste misure, così puoi scegliere una parete alla volta. ") +
                 "La stanza passa a «Pareti quotate», con le stesse m².")
             .setPositiveButton("Creo i muri") { _, _ -> createWalls(room) }
             .setNegativeButton("Annulla", null)
@@ -865,6 +874,8 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
     }
 
     private fun roomTitle(room: FloorPlanRoom): String = room.name.ifBlank { "Stanza" }
+
+    private fun isOutdoor(room: FloorPlanRoom): Boolean = OutdoorRooms.isOutdoor(room.roomType, room.name)
 
     private fun keyOf(roomId: String, surface: String, wallId: String): String = "$roomId|$surface|$wallId"
 

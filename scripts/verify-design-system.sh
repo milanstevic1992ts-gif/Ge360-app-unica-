@@ -15,6 +15,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 MIGRATED="
 feature/planimetrie/src/main/java/it/edilmilan/ge360/planimetrie/Plan3D.kt
+feature/planimetrie/src/main/java/it/edilmilan/ge360/planimetrie/OutdoorRooms.kt
 feature/planimetrie/src/main/java/it/edilmilan/ge360/planimetrie/FloorPlan3DActivity.kt
 feature/preventivi/src/main/java/it/edilmilan/ge360/preventivi/MultiWorkCart.kt
 feature/preventivi/src/main/java/it/edilmilan/ge360/preventivi/BathroomTemplate.kt
