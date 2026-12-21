@@ -135,7 +135,7 @@ class CollaboratorScreenTest {
     private fun View.click(label: String) = labels().first { it.text == label }.performClick()
     private fun android.app.Dialog.fields() = views(window!!.decorView).filterIsInstance<EditText>().toList()
     private fun android.app.Dialog.submit() {
-        getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        geButton(DialogInterface.BUTTON_POSITIVE)!!.performClick()
         waitFor { !isShowing }
     }
 
@@ -250,7 +250,7 @@ class CollaboratorScreenTest {
         waitFor { root.labels().any { it.text.contains("Lampade") } }
         fun choose(index: Int) {
             views(root).first { it.contentDescription?.startsWith("Pagamento ") == true }.performClick()
-            val choices = dialog().listView
+            val choices = (dialog() as AlertDialog).listView
             choices.performItemClick(choices.adapter.getView(index, null, choices), index, index.toLong())
         }
         choose(0)
