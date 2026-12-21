@@ -37,9 +37,48 @@ object EstimateRelationTypes {
 class EstimateLifecycleStore(context: Context) : PreservingSQLiteOpenHelper(
     context.applicationContext,
     "ge360_preventivi_lifecycle.db",
-    1
+    DB_VERSION
 ) {
+    private fun createExtras(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE site_extras(uuid TEXT PRIMARY KEY, quote TEXT NOT NULL, payload TEXT NOT NULL)")
+        db.execSQL("CREATE INDEX idx_site_extras_quote ON site_extras(quote)")
+    }
+
+    override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createExtras(db)
+    }
+
+    fun extras(quote: String): List<SiteExtra> = readableDatabase.rawQuery(
+        "SELECT payload FROM site_extras WHERE quote=? ORDER BY rowid", arrayOf(quote)
+    ).use { cursor ->
+        buildList { while (cursor.moveToNext()) add(SiteExtra.parse(JSONObject(cursor.getString(0)))) }
+    }
+
+    private fun mergeExtra(row: SiteExtra) {
+        val db = writableDatabase
+        val old = db.rawQuery("SELECT payload FROM site_extras WHERE uuid=?", arrayOf(row.id)).use {
+            if (it.moveToFirst()) SiteExtra.parse(JSONObject(it.getString(0))) else null
+        }
+        val values = ContentValues().apply {
+            put("uuid", row.id); put("quote", row.quote); put("payload", row.json().toString())
+        }
+        if (old == null) db.insertOrThrow("site_extras", null, values)
+        else {
+            require(old.copy(confirmed = row.confirmed) == row) { "Extra divergente" }
+            if (old.confirmed == 0L && row.confirmed > 0)
+                check(db.update("site_extras", values, "uuid=?", arrayOf(row.id)) == 1)
+        }
+    }
+
+    fun addExtra(row: SiteExtra) = writableDatabase.atomicWrite { mergeExtra(row) }
+
+    fun confirmExtra(quote: String, site: String, id: String) = writableDatabase.atomicWrite {
+        val row = extras(quote).single { it.id == id && it.site == site }
+        if (row.confirmed == 0L) mergeExtra(row.copy(confirmed = System.currentTimeMillis()))
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
+        createExtras(db)
         db.execSQL(
             """CREATE TABLE estimate_events(
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -270,6 +309,11 @@ class EstimateLifecycleStore(context: Context) : PreservingSQLiteOpenHelper(
     fun exportJson(): String = JSONObject().apply {
         put("schema", BACKUP_SCHEMA)
         put("exportedAt", System.currentTimeMillis())
+        put("siteExtras", JSONArray().apply {
+            readableDatabase.rawQuery("SELECT payload FROM site_extras ORDER BY rowid", null).use {
+                while (it.moveToNext()) put(JSONObject(it.getString(0)))
+            }
+        })
         put("events", JSONArray().apply {
             readableDatabase.query("estimate_events", null, null, null, null, null, "created_at ASC, id ASC").use { c ->
                 while (c.moveToNext()) put(JSONObject().apply {
@@ -316,9 +360,15 @@ class EstimateLifecycleStore(context: Context) : PreservingSQLiteOpenHelper(
         db.beginTransaction()
         try {
             if (replace) {
+                db.delete("site_extras", null, null)
                 db.delete("estimate_events", null, null)
                 db.delete("accepted_snapshots", null, null)
                 db.delete("estimate_relations", null, null)
+            }
+            val extraRows = if (root.has("siteExtras")) root.getJSONArray("siteExtras") else JSONArray()
+            for (i in 0 until extraRows.length()) {
+                mergeExtra(SiteExtra.parse(extraRows.getJSONObject(i)))
+                count++
             }
             val events = root.optJSONArray("events") ?: JSONArray()
             for (i in 0 until events.length()) {
@@ -438,6 +488,7 @@ class EstimateLifecycleStore(context: Context) : PreservingSQLiteOpenHelper(
     }
 
     companion object {
+        private const val DB_VERSION = 2
         const val BACKUP_SCHEMA = "ge360.preventivi.lifecycle.v1"
         fun snapshotJson(record: EstimateRecord): String = JSONObject().apply {
             put("schema", "ge360.estimate.snapshot.v1")

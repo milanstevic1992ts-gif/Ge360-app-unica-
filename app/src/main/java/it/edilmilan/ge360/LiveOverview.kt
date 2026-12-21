@@ -65,7 +65,12 @@ internal fun LiveJobsite.renderOverview(body: LinearLayout, data: LiveDataSet) =
         body.addView(geStatusRow("$sign ${change.title}", change.detail,
             (if (change.amount > 0) "+" else "") + euro(change.amount),
             if (!change.accepted) GeTone.NEUTRAL else if (change.amount < 0) GeTone.DANGER else GeTone.SUCCESS))
+        if (change.confirmable) body.addView(geSecondaryButton("Confermato") { confirmChange(data, change) })
     }
+
+    if (data.quote != null) body.addView(geActionBar(
+        gePrimaryButton("+ Lavoro aggiunto") { extra(data, false) },
+        geSecondaryButton("− Lavoro tolto") { extra(data, true) }))
 
     val client = data.client
     section("Com’è ${client?.firstName?.ifBlank { null } ?: "il cliente"} oggi?")

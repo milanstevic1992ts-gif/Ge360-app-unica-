@@ -70,20 +70,31 @@ internal class LiveJobsite(val screen: Activity, private val body: LinearLayout,
         private val accepted = setOf(EstimateStatuses.ACCEPTED, EstimateStatuses.IN_PROGRESS, EstimateStatuses.COMPLETED)
         fun contract(context: Context, id: String): Pair<EstimateRecord?, List<LiveChange>> =
             EstimateStore(context).use { store ->
-                EstimateLifecycleStore(context).use { history ->
+                EstimateLifecycleStore(context).use lifecycle@{ history ->
                     val all = store.forJobsite(id)
+                    val links = all.flatMap { store.linkedDocuments(it.ge360Id) }
+                        .associateBy { it.child }
                     val base = all.singleOrNull { row ->
-                        row.status in accepted && history.relationForChild(row.ge360Id)?.type !in
-                            setOf(EstimateRelationTypes.EXTRA, EstimateRelationTypes.VARIANT)
-                    }
-                    val changes = if (base == null) emptyList() else history.children(base.ge360Id)
-                        .filter { it.type != EstimateRelationTypes.REVISION }
-                        .mapNotNull { link ->
-                            all.find { it.ge360Id == link.childGe360Id }?.let {
-                                LiveChange(it.ge360Id, it.title.ifBlank { it.number }, Money.cents(it.finalTotal),
-                                    "${link.type} · ${it.status}", it.status in accepted)
-                            }
+                        val type = links[row.ge360Id]?.type ?: history.relationForChild(row.ge360Id)?.type
+                        row.status in accepted && type !in setOf(EstimateRelationTypes.EXTRA, EstimateRelationTypes.VARIANT)
+                    } ?: return@lifecycle null to emptyList<LiveChange>()
+                    val changes = all.mapNotNull { child ->
+                        val link = links[child.ge360Id]
+                        val legacy = history.relationForChild(child.ge360Id)
+                        val type = link?.type ?: legacy?.type
+                        if ((link?.parent ?: legacy?.parentGe360Id) != base.ge360Id ||
+                            type == EstimateRelationTypes.REVISION) null
+                        else LiveChange(child.ge360Id, child.title.ifBlank { child.number }, Money.cents(child.finalTotal),
+                            "$type · ${child.status}", child.status in accepted)
+                    } + history.extras(base.ge360Id).filter { it.site == id }.map { row ->
+                        val agreement = when {
+                            row.confirmed == 0L -> "In attesa di conferma"
+                            row.method == SiteExtra.CHAT -> "WhatsApp · ${stampText(row.confirmed)}"
+                            else -> row.method
                         }
+                        LiveChange(row.id, row.work, row.amount, listOf(agreement, row.reason)
+                            .filter { it.isNotBlank() }.joinToString(" · "), row.confirmed > 0, row.confirmed == 0L)
+                    }
                     base to changes
                 }
             }
