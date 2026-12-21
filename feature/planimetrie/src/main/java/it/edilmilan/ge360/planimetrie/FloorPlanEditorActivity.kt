@@ -28,6 +28,7 @@ import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.JarvisContextLink
 import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.GeSpace
+import it.edilmilan.ge360.core.common.ui.geFilterRow
 import it.edilmilan.ge360.core.common.ui.GeTouch
 import it.edilmilan.ge360.core.common.ui.geSignatureText
 import it.edilmilan.ge360.core.common.ui.gePrimaryButton
@@ -51,6 +52,41 @@ import it.edilmilan.ge360.preventivi.RoomTypes
 import java.util.UUID
 
 class FloorPlanEditorActivity : AppCompatActivity() {
+    private var viewSwitch: View? = null
+    /** Dal 3D si torna qui; se dal 3D si sceglie un'azione, la si fa da qui. */
+    private val open3d = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
+        // La scelta torna su "Pianta 2D" o "Elenco": il 3D non resta selezionato quando si e' qui.
+        rebuildSwitch()
+        when (result.data?.getStringExtra(FloorPlan3DActivity.RESULT_ACTION)) {
+            FloorPlan3DActivity.ACTION_SURFACES -> openSurveyAction(FloorPlansActivity.ACTION_BIND)
+            FloorPlan3DActivity.ACTION_ESTIMATE -> linkMenu()
+            FloorPlan3DActivity.ACTION_LIST -> {
+                showCanvas = false
+                canvas.visibility = View.GONE
+                rebuildSwitch()
+            }
+        }
+    }
+
+    private fun rebuildSwitch() {
+        val old = viewSwitch ?: return
+        val parent = old.parent as? android.view.ViewGroup ?: return
+        val index = parent.indexOfChild(old)
+        val params = old.layoutParams
+        parent.removeViewAt(index)
+        val fresh = geFilterRow(listOf("Pianta 2D", "3D", "Elenco"), if (showCanvas) "Pianta 2D" else "Elenco") { choice ->
+            when (choice) {
+                "3D" -> open3d.launch(FloorPlan3DActivity.intent(this, plan.ge360Id))
+                else -> {
+                    showCanvas = choice == "Pianta 2D"
+                    canvas.visibility = if (showCanvas) View.VISIBLE else View.GONE
+                }
+            }
+        }
+        viewSwitch = fresh
+        parent.addView(fresh, index, params)
+    }
+
     private lateinit var store: FloorPlanStore
     private lateinit var plan: FloorPlanRecord
     private lateinit var canvas: FloorPlanCanvasView
@@ -59,7 +95,6 @@ class FloorPlanEditorActivity : AppCompatActivity() {
     private lateinit var statusView: TextView
     private lateinit var totalView: TextView
     private var showCanvas = false
-    private lateinit var canvasButton: MaterialButton
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -121,12 +156,16 @@ class FloorPlanEditorActivity : AppCompatActivity() {
 
         root.addView(gePrimaryButton("+ Aggiungi ambiente") { quickRoomDialog() },
             LinearLayout.LayoutParams(-1, dp(GeTouch.COMFORTABLE)).apply { topMargin = dp(GeSpace.MD) })
-        canvasButton = geSecondaryButton(if (showCanvas) "Nascondi planimetria" else "Mostra planimetria") {
-            showCanvas = !showCanvas
-            canvas.visibility = if (showCanvas) View.VISIBLE else View.GONE
-            canvasButton.text = if (showCanvas) "Nascondi planimetria" else "Mostra planimetria"
-        }
-        root.addView(canvasButton)
+        // Figma "RL·2": Pianta 2D / 3D / Elenco. Il 3D si apre a tutto schermo e torna qui.
+        root.addView(geFilterRow(listOf("Pianta 2D", "3D", "Elenco"), if (showCanvas) "Pianta 2D" else "Elenco") { choice ->
+            when (choice) {
+                "3D" -> open3d.launch(FloorPlan3DActivity.intent(this, plan.ge360Id))
+                else -> {
+                    showCanvas = choice == "Pianta 2D"
+                    canvas.visibility = if (showCanvas) View.VISIBLE else View.GONE
+                }
+            }
+        }.also { viewSwitch = it }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.SM) })
         canvas = FloorPlanCanvasView(this).apply {
             visibility = if (showCanvas) View.VISIBLE else View.GONE
             onRoomMoved = { room -> store.saveRoom(room) }

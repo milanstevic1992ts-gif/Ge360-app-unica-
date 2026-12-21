@@ -27,7 +27,7 @@ import it.edilmilan.ge360.core.common.ui.GeTone
 import it.edilmilan.ge360.core.common.ui.GeTouch
 import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.brandRounded
-import it.edilmilan.ge360.core.common.ui.buildScreenHeader
+import it.edilmilan.ge360.core.common.ui.gePageTitle
 import it.edilmilan.ge360.core.common.ui.dp
 import it.edilmilan.ge360.core.common.ui.geFilterRow
 import it.edilmilan.ge360.core.common.ui.geHeroCard
@@ -43,7 +43,9 @@ import it.edilmilan.ge360.core.common.ui.geSectionLabel
 import it.edilmilan.ge360.core.common.ui.geSignatureText
 import it.edilmilan.ge360.core.common.ui.geStatusRow
 import it.edilmilan.ge360.giornata.DailyStore
+import it.edilmilan.ge360.preventivi.AgreedPrice
 import it.edilmilan.ge360.preventivi.EstimateLifecycleStore
+import it.edilmilan.ge360.preventivi.recalculateEstimate
 import it.edilmilan.ge360.preventivi.EstimateRecord
 import it.edilmilan.ge360.preventivi.EstimateStatuses
 import it.edilmilan.ge360.preventivi.EstimateStore
@@ -72,6 +74,11 @@ class EstimateAcceptedActivity : BaseGeActivity() {
     private var team: List<String> = emptyList()
     private val chosenTeam = linkedSetOf<String>()
     private var busy = false
+    /** Prezzo concordato diverso dal totale del preventivo (vuoto = quello del preventivo). */
+    private var agreedOther = false
+    private var agreedText = ""
+    private lateinit var hero: it.edilmilan.ge360.core.common.ui.GeHeroCard
+    private lateinit var priceBox: LinearLayout
 
     private lateinit var durationTitle: TextView
     private lateinit var durationDetail: TextView
@@ -88,10 +95,7 @@ class EstimateAcceptedActivity : BaseGeActivity() {
             toast("Preventivo gia' accettato"); finish(); return
         }
         estimate = loaded
-        items = loaded.items.filter { it.included && !it.optional }.map { item ->
-            AcceptedJobPlanner.Item(WorkflowTemplates.fromEstimateItem(item).phase,
-                listOf(item.name, item.description, item.category).joinToString(" "), item.quantity, item.unit)
-        }
+        items = planItems(loaded)
         start = AcceptedJobPlanner.nextMonday(LocalDate.now(zone))
         team = runCatching { DailyStore(this).use { store -> store.personnel(activeOnly = true).map { it.name }.filter { it.isNotBlank() } } }
             .getOrDefault(emptyList())
@@ -99,22 +103,87 @@ class EstimateAcceptedActivity : BaseGeActivity() {
         renderPlan()
     }
 
+    private fun planItems(record: EstimateRecord): List<AcceptedJobPlanner.Item> =
+        record.items.filter { it.included && !it.optional }.map { item ->
+            AcceptedJobPlanner.Item(WorkflowTemplates.fromEstimateItem(item).phase,
+                listOf(item.name, item.description, item.category).joinToString(" "), item.quantity, item.unit)
+        }
+
+    /** Tornando da «Modifica lavorazioni» il preventivo puo' essere cambiato: si rilegge. */
+    override fun onResume() {
+        super.onResume()
+        if (!::estimate.isInitialized || !::hero.isInitialized) return
+        val fresh = runCatching { EstimateStore(this).use { it.getByGe360Id(estimate.ge360Id) } }.getOrNull() ?: return
+        if (fresh.updatedAt == estimate.updatedAt && fresh.items.size == estimate.items.size) return
+        estimate = fresh
+        items = planItems(fresh)
+        renderHero()
+        renderPrice()
+        renderPlan()
+    }
+
+    private fun renderHero() {
+        hero.show("✓ Accettato", estimate.title.ifBlank { estimate.workType.ifBlank { "Lavori" } },
+            euro(agreedValue() ?: estimate.finalTotal),
+            listOf(estimate.clientName, estimate.number, if (agreedValue() != null) "prezzo concordato" else "")
+                .filter { it.isNotBlank() }.joinToString(" · "))
+        hero.action.visibility = View.GONE
+    }
+
+    /** Il prezzo concordato scritto, se e' "altro prezzo" ed e' valido. */
+    private fun agreedValue(): Double? = if (!agreedOther) null
+        else SimpleEstimatePricing.parseNumber(agreedText)?.takeIf { it > 0.0 }
+
+    /** Figma: «Prezzo concordato» o «Altro prezzo», e «Modifica lavorazioni». */
+    private fun renderPrice() {
+        priceBox.removeAllViews()
+        priceBox.addView(geSectionLabel("Prezzo"))
+        priceBox.addView(geStatusRow("Prezzo del preventivo", "Il cliente accetta il totale com'è",
+            euro(estimate.finalTotal), if (!agreedOther) GeTone.SUCCESS else GeTone.NEUTRAL) {
+            agreedOther = false; renderPrice(); renderHero()
+        })
+        priceBox.addView(geStatusRow("Altro prezzo concordato", "Sconto o accordo a voce: cambia solo il totale",
+            if (agreedOther) "✓" else "", if (agreedOther) GeTone.SUCCESS else GeTone.NEUTRAL) {
+            agreedOther = true; renderPrice(); renderHero()
+        })
+        if (agreedOther) {
+            val input = geInput(hint = "Totale concordato in €", inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL, initial = agreedText).apply {
+                addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+                    override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+                    override fun afterTextChanged(e: android.text.Editable?) { agreedText = e?.toString().orEmpty(); renderHero() }
+                })
+            }
+            priceBox.geLabeledField("Totale concordato", input)
+            priceBox.addView(geSignatureText("Le lavorazioni restano quelle; la differenza va come arrotondamento del preventivo.",
+                GeType.BODY_SM).apply { setTextColor(Ge360Brand.TextSecondary) })
+        }
+        priceBox.addView(geSecondaryButton("Modifica lavorazioni") {
+            startActivity(android.content.Intent().setClassName(packageName, "it.edilmilan.ge360.preventivi.EstimatesActivity")
+                .putExtra("ge360_estimate_id", estimate.ge360Id))
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.SM) })
+    }
+
     private fun buildScreen(): View {
         val root = geScreen()
-        root.addView(buildScreenHeader(this, "Preventivo accettato", onBack = { finish() }))
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, dp(GeSpace.XXL))
         }
         root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        body.addView(gePageTitle(listOf(estimate.clientName, estimate.number).filter { it.isNotBlank() }
+            .joinToString(" · ").uppercase(Locale.ITALIAN), "Preventivo accettato") { finish() })
 
         // Card scura: cosa e' stato accettato e per quanto.
-        val hero = geHeroCard()
-        hero.show("✓ Accettato", estimate.title.ifBlank { estimate.workType.ifBlank { "Lavori" } },
-            euro(estimate.finalTotal),
-            listOf(estimate.clientName, estimate.number).filter { it.isNotBlank() }.joinToString(" · "))
-        hero.action.visibility = View.GONE
+        hero = geHeroCard()
+        renderHero()
         body.addView(hero.root)
+
+        // Prezzo: quello del preventivo o un altro concordato; e si possono ritoccare le lavorazioni.
+        priceBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(priceBox)
+        renderPrice()
 
         // Quando partiamo e chi c'e'.
         val mondays = listOf(start, start.plusWeeks(1))
@@ -122,7 +191,7 @@ class EstimateAcceptedActivity : BaseGeActivity() {
         durationTitle = geSignatureText("", GeType.H3, true)
         durationDetail = geSignatureText("", GeType.BODY_SM)
         body.addView(geSectionCard(null) { box ->
-            box.addView(geSectionLabel("Quando partiamo"))
+            box.addView(geSectionLabel("Data di inizio del cantiere"))
             box.addView(geFilterRow(labels, labels.first()) { label ->
                 val index = labels.indexOf(label)
                 if (index in mondays.indices) { start = mondays[index]; renderPlan() }
@@ -221,6 +290,18 @@ class EstimateAcceptedActivity : BaseGeActivity() {
             "Ci sono prezzi da definire: completali prima di accettare"
         }
         var current = fresh
+        // Prezzo concordato: la differenza va nell'arrotondamento, salvata prima di congelare.
+        val agreed = agreedValue()
+        var acceptNote = note
+        if (agreed != null && kotlin.math.abs(agreed - current.finalTotal) >= 0.005) {
+            val rounding = AgreedPrice.roundingFor(current, agreed) ?: error("Prezzo concordato non valido")
+            acceptNote = listOf(note, "Prezzo concordato " + euro(agreed) + " (preventivo " + euro(current.finalTotal) + ")")
+                .filter { n -> n.isNotBlank() }.joinToString(" · ")
+            current.rounding = rounding
+            recalculateEstimate(current)
+            EstimateStore(this).use { it.save(current) }
+            current = EstimateStore(this).use { it.getByGe360Id(fresh.ge360Id) } ?: error("Preventivo non trovato")
+        }
         // Link first, in its own save: if acceptance then fails, a retry finds the
         // jobsite already linked and does not create a second one.
         if (job != null && current.jobsiteId.isBlank()) {
@@ -231,7 +312,7 @@ class EstimateAcceptedActivity : BaseGeActivity() {
         current.status = EstimateStatuses.ACCEPTED
         EstimateStore(this).use { it.save(current) }
         val saved = EstimateStore(this).use { it.getByGe360Id(fresh.ge360Id) } ?: current
-        EstimateLifecycleStore(this).use { it.freezeAccepted(saved, signer, note) }
+        EstimateLifecycleStore(this).use { it.freezeAccepted(saved, signer, acceptNote) }
         return saved
     }
 

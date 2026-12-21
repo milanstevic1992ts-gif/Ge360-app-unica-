@@ -41,6 +41,8 @@ import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.GeSpace
+import it.edilmilan.ge360.core.common.ui.GeRadius
+import it.edilmilan.ge360.core.common.ui.gePageTitle
 import it.edilmilan.ge360.core.common.ui.GeTouch
 import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.geScreen
@@ -297,7 +299,16 @@ class EstimatesActivity : AppCompatActivity() {
     private fun actions(r: EstimateRecord) {
         // Sul telefono un elenco di 12 voci non sta in uno schermo: in cima solo
         // le azioni di tutti i giorni, il resto sotto "Altro".
-        val main = listOf(
+        // In cima, quando il cliente ha detto si': prezzo, lavorazioni, data di inizio e cantiere in una schermata.
+        val acceptable = r.status != EstimateStatuses.ACCEPTED && r.status != EstimateStatuses.IN_PROGRESS &&
+            r.status != EstimateStatuses.COMPLETED && !store.isProtected(r)
+        val main = listOfNotNull(
+            if (acceptable) action("✓ Preventivo accettato → cantiere") {
+                runCatching {
+                    startActivity(Intent().setClassName(packageName, "it.edilmilan.ge360.EstimateAcceptedActivity")
+                        .putExtra("it.edilmilan.ge360.extra.ACCEPT_ESTIMATE_ID", r.ge360Id))
+                }.onFailure { toast("Schermata di accettazione non disponibile") }
+            } else null,
             action("Apri / modifica") { editHeader(r) },
             action("Anteprima / PDF") { openSavedPdf(r.id) },
             action("Lavorazioni rapide") { editItems(r) },
@@ -2084,7 +2095,10 @@ class EstimatesActivity : AppCompatActivity() {
         val root = quickPage()
         val dialog = quickPageDialog(root)
         var added = 0
-        root.addView(quickHeader("Aggiungi lavorazione", "Scegli una categoria o cerca un lavoro", "Chiudi") { dialog.dismiss() })
+        // Figma "PV·1": si spuntano quante lavorazioni si vuole, poi quantita' e prezzi tutti insieme.
+        val chosen = linkedMapOf<String, QuickWorkChoice>()
+        root.addView(gePageTitle((r.title.ifBlank { r.clientName }.ifBlank { "Preventivo" } + " · preventivo")
+            .uppercase(Locale.ITALIAN), "Aggiungi lavorazioni") { dialog.dismiss() })
         val query = geSearchInput("Cerca qualsiasi lavorazione…").apply {
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
             textSize = 17f
@@ -2121,12 +2135,11 @@ class EstimatesActivity : AppCompatActivity() {
                 }
                 val choice = visible[position]
                 val starred = choice.code in favorites
-                return quickWorkCard(choice.name,
+                return selectableWorkRow(choice.name,
                     choice.category + " · " + choice.unit + if (choice.code in custom) " · Da storico" else if (choice.code in recent) " · Recente" else "",
-                    choice.price?.let { "${euro(it)}/${choice.unit} · Listino" }
-                        ?: custom[choice.code]?.let { "Storico: ${euro(it.item.unitPrice)}/${choice.unit}" } ?: "Prezzo da inserire",
-                    if (starred) "★" else "☆",
-                    if (starred) "Rimuovi ${choice.name} dai preferiti" else "Salva ${choice.name} nei preferiti") {
+                    choice.price?.let { "${euro(it)}/${choice.unit}" }
+                        ?: custom[choice.code]?.let { "${euro(it.item.unitPrice)}/${choice.unit}" } ?: "Prezzo da mettere",
+                    choice.code in chosen, starred) {
                     favorites = QuickEstimateInput.toggleFavorite(favorites, choice.code)
                     preferences.edit().putStringSet("favorite_codes", favorites.toSet()).apply()
                     redraw()
@@ -2142,17 +2155,77 @@ class EstimatesActivity : AppCompatActivity() {
             addView(empty, android.widget.FrameLayout.LayoutParams(-1, -1))
             list.emptyView = empty
         }, LinearLayout.LayoutParams(-1, 0, 1f))
-        val finish = quickButton("Fatto") { dialog.dismiss() }
+        // Barra in basso (PV·1): quante sono spuntate, "Deseleziona", "Avanti con N".
+        val chosenLabel = quickText("", 14, true)
+        val clearLink = geSignatureText("Deseleziona", GeType.BODY, true).apply {
+            setTextColor(Ge360Brand.Accent)
+            isClickable = true
+            setPadding(dp(8), dp(8), 0, dp(8))
+        }
+        lateinit var finish: MaterialButton
+        fun buildItem(choice: QuickWorkChoice): MultiWorkCart.Picked {
+            val standard = StandardWorkCatalog.entries.firstOrNull { it.code == choice.code }
+            val price = prices.firstOrNull { it.code == choice.code }
+            val saved = custom[choice.code]
+            val item = saved?.item?.let {
+                EstimateItem(ge360Id = UUID.randomUUID().toString(), name = it.name, category = it.category,
+                    unit = it.unit, priceMode = it.priceMode, description = it.description, unitPrice = it.unitPrice)
+            } ?: standard?.toEstimateItem() ?: EstimateItem(
+                ge360Id = UUID.randomUUID().toString(), priceListCode = choice.code,
+                category = price?.category ?: choice.category, name = choice.name, unit = choice.unit,
+                priceMode = price?.priceMode ?: "unit")
+            var source = if (saved != null) "Ultimo preventivo" else ""
+            if (price != null) {
+                item.unit = price.unit
+                item.priceMode = price.priceMode
+                item.unitPrice = price.suggestedPrice ?: 0.0
+                source = if ((price.suggestedPrice ?: 0.0) > 0.0) "Listino" else ""
+            } else if (saved == null) {
+                history.latest(item)?.let { item.unitPrice = it.item.unitPrice; source = "Ultimo preventivo" }
+            }
+            if (MultiWorkCart.isLump(item)) item.quantity = 1.0 else if (item.quantity <= 0.0) item.quantity = 0.0
+            return MultiWorkCart.Picked(choice.code, item, source)
+        }
+        fun updateBar() {
+            val n = chosen.size
+            chosenLabel.text = when (n) { 0 -> "Tocca le lavorazioni da aggiungere"; 1 -> "1 selezionata"; else -> "$n selezionate" }
+            clearLink.visibility = if (n == 0) View.GONE else View.VISIBLE
+            finish.text = when (n) { 0 -> if (added > 0) "Fatto ($added)" else "Fatto"; 1 -> "Avanti con 1 lavorazione"
+                else -> "Avanti con $n lavorazioni" }
+        }
+        finish = quickButton("Fatto") {
+            if (chosen.isEmpty()) { dialog.dismiss(); return@quickButton }
+            val picked = chosen.values.map(::buildItem).toMutableList()
+            reviewPickedWorks(r, picked) { items ->
+                r.items += items
+                recent = (chosen.keys.toList() + recent).filter { it.isNotBlank() }.distinct().take(20)
+                preferences.edit().putString("recent_codes", recent.joinToString("|")).apply()
+                added += items.size
+                chosen.clear()
+                done()
+                dialog.dismiss()
+                toast(if (items.size == 1) "Aggiunta 1 lavorazione" else "Aggiunte ${items.size} lavorazioni")
+            }
+        }
+        clearLink.setOnClickListener { chosen.clear(); updateBar(); redraw() }
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(8), dp(4), 0)
+            addView(chosenLabel, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(clearLink)
+        })
         root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(quickButton("+ Voce libera", secondary = true) {
                 val item = EstimateItem(ge360Id = UUID.randomUUID().toString(), name = "")
                 editQuickItem(item, r, confirmations, isNew = true, priceMissing = true, roomSession = roomSession) {
-                    r.items += item; added++; finish.text = "Fatto ($added)"; redraw(); done()
+                    r.items += item; added++; updateBar(); redraw(); done()
                 }
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
-            addView(finish, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(finish, LinearLayout.LayoutParams(0, -2, 2f))
         })
+        updateBar()
         redraw = {
             val searchText = query.text.toString()
             browsing = QuickEstimateInput.browsingCategories(searchText, selectedCategory, scope)
@@ -2195,32 +2268,9 @@ class EstimatesActivity : AppCompatActivity() {
                 toast("Voce di capitolato già presente: modifica quella esistente")
                 return@setOnItemClickListener
             }
-            val price = prices.firstOrNull { it.code == choice.code }
-            val saved = custom[choice.code]
-            val item = saved?.item?.let {
-                EstimateItem(ge360Id = UUID.randomUUID().toString(), name = it.name, category = it.category,
-                    unit = it.unit, priceMode = it.priceMode, description = it.description)
-            } ?: standard?.toEstimateItem() ?: EstimateItem(
-                ge360Id = UUID.randomUUID().toString(), priceListCode = choice.code,
-                category = price?.category ?: choice.category, name = choice.name, unit = choice.unit,
-                priceMode = price?.priceMode ?: "unit")
-            if (price != null) {
-                item.unit = price.unit
-                item.priceMode = price.priceMode
-                item.unitPrice = price.suggestedPrice ?: 0.0
-            }
-            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
-                .hideSoftInputFromWindow(query.windowToken, 0)
-            editQuickItem(item, r, confirmations, isNew = true, priceMissing = choice.price == null,
-                historical = saved ?: history.latest(item), roomSession = roomSession) {
-                r.items += item
-                recent = (listOf(choice.code) + recent).filter { it.isNotBlank() }.distinct().take(20)
-                preferences.edit().putString("recent_codes", recent.joinToString("|")).apply()
-                added++
-                finish.text = "Fatto ($added)"
-                redraw()
-                done()
-            }
+            MultiWorkCart.toggle(chosen, choice.code) { choice }
+            updateBar()
+            rows.notifyDataSetChanged()
         }
         redraw()
         showQuickPage(dialog) {
@@ -3210,6 +3260,215 @@ class EstimatesActivity : AppCompatActivity() {
     private fun quickWorkCard(name: String, detail: String, amount: String, actionLabel: String,
                               actionDescription: String, onAction: (() -> Unit)?): View =
         geWorkRow(name, detail, amount, actionLabel, actionDescription, onAction)
+
+    /**
+     * Riga spuntabile (Figma "PV·1"): casella, nome, dettaglio, prezzo proposto.
+     * Spuntata: fondo arancio chiaro e bordo arancione. La stella resta per i preferiti.
+     */
+    private fun selectableWorkRow(name: String, detail: String, price: String, selected: Boolean, starred: Boolean,
+                                  onStar: () -> Unit): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, dp(4), 0, dp(4))
+        addView(MaterialCardView(this@EstimatesActivity).apply {
+            applyGe360Card(fill = if (selected) Ge360Brand.PrimarySoft else Ge360Brand.Surface,
+                stroke = if (selected) Ge360Brand.Primary else Ge360Brand.Surface, radiusDp = GeRadius.ROW)
+            strokeWidth = if (selected) dp(2) else 0
+            contentDescription = (if (selected) "Selezionata: " else "") + "$name. $detail. $price"
+            addView(LinearLayout(this@EstimatesActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(GeTouch.COMFORTABLE)
+                setPadding(dp(14), dp(10), dp(6), dp(10))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                addView(TextView(this@EstimatesActivity).apply {
+                    text = if (selected) "✓" else ""
+                    gravity = Gravity.CENTER
+                    textSize = GeType.H3
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setTextColor(Ge360Brand.OnPrimaryFill)
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = dp(8).toFloat()
+                        if (selected) setColor(Ge360Brand.Primary)
+                        else { setColor(Ge360Brand.Surface); setStroke(dp(2), Ge360Brand.Border) }
+                    }
+                }, LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(12) })
+                addView(LinearLayout(this@EstimatesActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(TextView(this@EstimatesActivity).apply {
+                        text = name
+                        textSize = GeType.BODY
+                        setTextColor(Ge360Brand.Text)
+                        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                        maxLines = 2
+                    })
+                    addView(TextView(this@EstimatesActivity).apply {
+                        text = detail
+                        textSize = GeType.CAPTION
+                        setTextColor(Ge360Brand.TextSecondary)
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    })
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(TextView(this@EstimatesActivity).apply {
+                    text = price
+                    textSize = GeType.BODY_SM
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setTextColor(if (selected) Ge360Brand.Accent else Ge360Brand.TextSecondary)
+                    setPadding(dp(8), 0, 0, 0)
+                })
+                addView(TextView(this@EstimatesActivity).apply {
+                    text = if (starred) "★" else "☆"
+                    textSize = GeType.H2
+                    gravity = Gravity.CENTER
+                    setTextColor(if (starred) Ge360Brand.Primary else Ge360Brand.TextSecondary)
+                    contentDescription = if (starred) "Rimuovi $name dai preferiti" else "Salva $name nei preferiti"
+                    isClickable = true
+                    isFocusable = false
+                    setOnClickListener { onStar() }
+                }, LinearLayout.LayoutParams(dp(GeTouch.MINIMUM), dp(GeTouch.MINIMUM)))
+            })
+        }, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    /**
+     * "Quantita' e prezzi" (Figma "PV·2"): tutte le lavorazioni spuntate in una
+     * pagina, con quantita' e prezzo gia' proposti (listino o ultimo preventivo),
+     * l'ambiente scelto una volta per tutte e il totale. Un tocco le aggiunge.
+     */
+    private fun reviewPickedWorks(r: EstimateRecord, picked: MutableList<MultiWorkCart.Picked>,
+                                  onAdd: (List<EstimateItem>) -> Unit) {
+        val root = quickPage()
+        val dialog = quickPageDialog(root)
+        val scroll = ScrollView(this)
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(16)) }
+        scroll.addView(body)
+        val title = gePageTitle("LAVORAZIONI", "Quantità e prezzi") { dialog.dismiss() }
+        root.addView(title)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val totalText = quickText("", 15, true).apply { setTextColor(Ge360Brand.Accent) }
+        val addButton = quickButton("Aggiungi") {}
+        val error = quickText("", 13).apply { setTextColor(Ge360Brand.Warning); visibility = View.GONE }
+        // Ambiente: uno per tutte, come nel disegno. Le stanze gia' nel preventivo vengono prima.
+        val existingRooms = EstimateCart.rooms(r.items).filter { it.isNotBlank() }
+        val roomOptions = (existingRooms + listOf("Bagno", "Cucina", "Soggiorno", "Camera")).distinct() + "Senza ambiente"
+        var room = picked.firstOrNull { it.item.room.isNotBlank() }?.item?.room ?: existingRooms.lastOrNull() ?: "Senza ambiente"
+        lateinit var refresh: () -> Unit
+        lateinit var renderCards: () -> Unit
+        val cards = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        refresh = {
+            val items = picked.map { it.item }
+            val n = items.size
+            (title.getChildAt(title.childCount - 1) as? LinearLayout)?.let { col ->
+                (col.getChildAt(0) as? TextView)?.text = ("$n lavorazioni · " + room).uppercase(Locale.ITALIAN)
+            }
+            totalText.text = euro(MultiWorkCart.total(items))
+            addButton.text = when (n) { 0 -> "Torna alla lista"; 1 -> "Aggiungi 1 lavorazione"; else -> "Aggiungi $n lavorazioni" }
+        }
+        body.addView(quickText("Prezzi presi dal listino o dall'ultimo preventivo: cambiali solo se serve.", 13).apply {
+            setTextColor(Ge360Brand.TextSecondary)
+        })
+        body.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(10), 0, 0)
+            addView(quickText("Ambiente", 13, true).apply { setTextColor(Ge360Brand.TextSecondary) })
+            addView(geFilterRow(roomOptions, room) { chosen -> room = chosen; refresh() })
+        })
+        body.addView(cards)
+        renderCards = {
+            cards.removeAllViews()
+            picked.forEach { pick ->
+                val item = pick.item
+                val lump = MultiWorkCart.isLump(item)
+                val lineTotal = quickText("", 15, true)
+                fun updateLine() { lineTotal.text = euro(MultiWorkCart.lineTotal(item)) }
+                cards.addView(MaterialCardView(this).apply {
+                    applyGe360Card(stroke = Ge360Brand.Surface, radiusDp = GeRadius.CARD - 2)
+                    strokeWidth = 0
+                    addView(LinearLayout(this@EstimatesActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(14), dp(14), dp(14), dp(14))
+                        addView(LinearLayout(this@EstimatesActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            addView(quickText(item.name, 15, true), LinearLayout.LayoutParams(0, -2, 1f))
+                            addView(quickText("✕", 18, true).apply {
+                                setTextColor(Ge360Brand.TextSecondary)
+                                gravity = Gravity.CENTER
+                                contentDescription = "Togli ${item.name}"
+                                isClickable = true
+                                setOnClickListener { picked.remove(pick); renderCards(); refresh() }
+                            }, LinearLayout.LayoutParams(dp(GeTouch.MINIMUM), dp(GeTouch.MINIMUM)))
+                        })
+                        addView(LinearLayout(this@EstimatesActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            fun field(label: String, initial: String, suffix: String, onChange: (Double?) -> Unit) =
+                                LinearLayout(this@EstimatesActivity).apply {
+                                    orientation = LinearLayout.VERTICAL
+                                    addView(quickText(label + " · " + suffix, 12, true).apply { setTextColor(Ge360Brand.TextSecondary) })
+                                    addView(geInput(hint = "0", inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                                        android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL, initial = initial).apply {
+                                        contentDescription = "$label di ${item.name}"
+                                        addTextChangedListener(object : TextWatcher {
+                                            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+                                            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+                                            override fun afterTextChanged(e: Editable?) {
+                                                onChange(SimpleEstimatePricing.parseNumber(e?.toString().orEmpty()))
+                                                updateLine(); refresh()
+                                            }
+                                        })
+                                    })
+                                }
+                            if (!lump) addView(field("Quantità", if (item.quantity > 0.0) qty(item.quantity) else "", item.unit) {
+                                item.quantity = it ?: 0.0
+                            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
+                            addView(field("Prezzo", if (item.unitPrice > 0.0) qty(item.unitPrice) else "",
+                                if (lump) "€ a corpo" else "€/${item.unit}") { item.unitPrice = it ?: 0.0 },
+                                LinearLayout.LayoutParams(0, -2, 1f))
+                        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                        addView(LinearLayout(this@EstimatesActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            addView(quickText(pick.source.ifBlank { "Prezzo da mettere" }, 12).apply {
+                                setTextColor(Ge360Brand.TextSecondary)
+                            }, LinearLayout.LayoutParams(0, -2, 1f))
+                            addView(lineTotal)
+                        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                    })
+                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+                updateLine()
+            }
+        }
+        // Barra in basso: totale e bottone.
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(10), dp(4), dp(4))
+            addView(LinearLayout(this@EstimatesActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(quickText("Aggiungi al preventivo", 15, true), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(totalText)
+            })
+            addView(error)
+            addView(addButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
+        root.addView(footer)
+        addButton.setOnClickListener {
+            if (picked.isEmpty()) { dialog.dismiss(); return@setOnClickListener }
+            val items = picked.map { it.item }
+            val problems = MultiWorkCart.problems(items)
+            if (problems.isNotEmpty()) {
+                error.text = problems.joinToString("\n"); error.visibility = View.VISIBLE; return@setOnClickListener
+            }
+            items.forEach { it.room = if (room == "Senza ambiente") "" else room }
+            dialog.dismiss()
+            onAdd(items)
+            val missing = MultiWorkCart.withoutPrice(items)
+            if (missing > 0) toast(if (missing == 1) "1 lavorazione senza prezzo: mettilo prima di inviare"
+                else "$missing lavorazioni senza prezzo: mettili prima di inviare")
+        }
+        renderCards()
+        refresh()
+        showQuickPage(dialog) { dialog.dismiss() }
+    }
 
     private inner class ItemAdapter(
         private val edit: (EstimateItem) -> Unit,
