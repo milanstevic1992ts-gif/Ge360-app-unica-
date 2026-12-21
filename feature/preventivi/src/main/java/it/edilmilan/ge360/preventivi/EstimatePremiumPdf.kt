@@ -78,8 +78,7 @@ internal object EstimatePremiumPdf {
     private class Doc(
         val context: Context,
         val r: EstimateRecord,
-        val content: EstimatePdfContent,
-        val plan: EstimatePlanSnapshot?
+        val content: EstimatePdfContent
     ) {
         val issued = Date(r.createdAt)
         val expires = Date(r.createdAt + r.validityDays.coerceAtLeast(1) * 86_400_000L)
@@ -100,12 +99,13 @@ internal object EstimatePremiumPdf {
     // ------------------------------------------------------------------ entry point
 
     @JvmOverloads
-    fun render(context: Context, record: EstimateRecord, content: EstimatePdfContent, plan: EstimatePlanSnapshot?, out: File, photos: List<Bitmap> = emptyList()) {
-        val d = Doc(context, record, content, plan)
+    fun render(context: Context, record: EstimateRecord, content: EstimatePdfContent, plans: List<EstimatePlanSnapshot>, out: File, photos: List<Bitmap> = emptyList()) {
+        val d = Doc(context, record, content)
         try {
             d.pages.add { c: Canvas, n: Int, t: Int -> cover(c, d); footer(c, n, t) }
             coverDetails(d)
-            plan?.rooms?.chunked(14)?.forEachIndexed { index, rows ->
+            // La planimetria c'è solo se al preventivo è collegato un rilievo misurato.
+            for (plan in plans) plan.rooms.chunked(14).forEachIndexed { index, rows ->
                 d.pages.add { c, n, t ->
                     planPage(c, d, plan, rows, index)
                     footer(c, n, t)
@@ -782,15 +782,16 @@ internal object EstimatePremiumPdf {
         header(c, d, "RILIEVO E PLANIMETRIA")
         var y = BODY_TOP + 10f
         c.drawText("RILIEVO IN SOPRALLUOGO", M, y, tp(7.8f, BOLD, BLU2, 0.05f)); y += 8f
-        val title = sl(plan.title.ifBlank { "Planimetria dell'intervento" }, tp(20f, BLACK, BLU), CW, 1.05f)
+        val fallback = "Planimetria dell'intervento"
+        val title = sl(plan.title.ifBlank { fallback }, tp(20f, BLACK, BLU), CW, 1.05f)
+            .let { if (it.height <= 70) it else sl(fallback, tp(20f, BLACK, BLU), CW, 1.05f) }
         c.layout(title, M, y); y += title.height + 11f
-        val intro = sl("Planimetria 2D ricavata dal rilievo eseguito in cantiere: ambienti, misure delle pareti e posizione di porte e finestre. Le quantità del capitolato derivano da queste misure.",
+        val intro = sl("Planimetria 2D ricavata dal rilievo eseguito in cantiere: ambienti, misure delle pareti e posizione di porte e finestre.",
             tp(9.2f, REGULAR, GRIGIO), CW, 1.4f)
         c.layout(intro, M, y); y += intro.height + 14f
         c.drawLine(M, y, W - M, y, stroke(LINEA, 1f)); y += 14f
         val last = (index + 1) * 14 >= plan.rooms.size
         val rows = rowsOnPage.size + if (last && plan.rooms.size > 1) 1 else 0
-        check(title.height <= 70) { "Titolo planimetria troppo lungo" }
         val tableH = 22f + rows * 19f
         val noteH = 22f
         val boxH = (BODY_BOTTOM - y - 14f - tableH - noteH).coerceIn(150f, 380f)
@@ -830,7 +831,8 @@ internal object EstimatePremiumPdf {
                 num(plan.rooms.sumOf { it.wallsM2 }), num(plan.rooms.sumOf { it.perimeterMl }), ""), y + 13f, false, true)
             y += 19f
         }
-        c.drawText("Superfici pareti al lordo: porte e finestre non vengono sottratte dai m². Disegno schematico, non in scala di stampa.",
+        c.drawText("Superfici pareti al lordo: porte e finestre non vengono sottratte dai m². Disegno schematico, non in scala di stampa." +
+                if (plan.rooms.any { room -> room.walls.any { it.open } }) " Tratteggio: lato senza muro." else "",
             M, y + 14f, tp(7f, REGULAR, GRIGIO))
     }
 
@@ -854,7 +856,13 @@ internal object EstimatePremiumPdf {
         shapes.forEach { c.drawPath(path(it), fill(Color.WHITE)) }
         val wall = stroke(BLU, 2.5f).apply { strokeJoin = Paint.Join.MITER }
         val dashed = stroke(BLU, 1.4f).apply { pathEffect = DashPathEffect(floatArrayOf(4.5f, 3f), 0f) }
-        shapes.forEach { c.drawPath(path(it), if (it.manual) dashed else wall) }
+        shapes.forEach { s ->
+            if (s.walls.none { it.open }) c.drawPath(path(s), if (s.manual) dashed else wall)
+            else s.walls.forEachIndexed { i, w ->
+                val a = s.pts[i]; val b = s.pts[i + 1]
+                c.drawLine(X(a[0]), Y(a[1]), X(b[0]), Y(b[1]), if (w.open) dashed else wall)
+            }
+        }
         val labels = mutableListOf<(Canvas) -> Unit>()
         val qp = tp(6.8f, REGULAR, GRIGIO).apply { textAlign = Paint.Align.CENTER }
         fun quota(a: DoubleArray, b: DoubleArray, nx: Int, ny: Int) {

@@ -9,24 +9,26 @@ import it.edilmilan.ge360.preventivi.EstimateRecord
 import it.edilmilan.ge360.preventivi.SurveyEstimateLinks
 
 /**
- * Fornisce al PDF del preventivo la pianta 2D del rilievo collegato.
+ * Fornisce al PDF del preventivo le piante 2D dei rilievi collegati.
  * Sola lettura: non modifica rilievi, ambienti o pareti.
  */
 object FloorPlanEstimateSnapshot {
-    fun read(context: Context, record: EstimateRecord): EstimatePlanSnapshot? {
+    fun read(context: Context, record: EstimateRecord): List<EstimatePlanSnapshot> {
         val store = FloorPlanStore(context)
         try {
             val linked = SurveyEstimateLinks.planIdsOf(record)
             val plans = store.list().filter {
                 (record.ge360Id.isNotBlank() && it.estimateId == record.ge360Id) || it.ge360Id in linked
             }
-            for (plan in plans) {
+            // Prima il rilievo creato per primo: con più rilievi ognuno ha la sua pagina.
+            return plans.sortedBy { it.createdAt }.mapNotNull { plan ->
                 val rooms = store.rooms(plan.ge360Id).sortedBy { it.sortOrder }.mapNotNull { room ->
                     val walls = if (room.mode == FloorPlanRoomModes.WALLS) store.walls(room.ge360Id).sortedBy { it.sortOrder } else emptyList()
                     val profile = walls.map { wall ->
                         EstimatePlanWall(
                             length = wall.length,
                             direction = WallDirections.normalized(wall.direction),
+                            open = OutdoorRooms.isOutdoor(room.roomType, room.name) && OutdoorRooms.isOpen(wall.note),
                             openings = FloorPlanWallOpenings.openings(wall.note).map {
                                 EstimatePlanOpening(
                                     window = it.type == OpeningTypes.WINDOW,
@@ -40,7 +42,7 @@ object FloorPlanEstimateSnapshot {
                     // Terrazza: niente soffitto e solo i lati che sono muri, come nel rilievo.
                     val outdoor = OutdoorRooms.isOutdoor(room.roomType, room.name)
                     val outdoorWalls = OutdoorRooms.skirtingLength(walls.map { it.length to OutdoorRooms.isOpen(it.note) }) * room.height
-                    val drawable = profile.isNotEmpty() || (room.footprintWidth() > 0.0 && room.footprintHeight() > 0.0)
+                    val drawable = profile.isNotEmpty() || room.floorArea() > 0.0 // senza misure non si disegna
                     if (!drawable) null else EstimatePlanRoom(
                         name = room.name,
                         mode = room.mode,
@@ -58,9 +60,8 @@ object FloorPlanEstimateSnapshot {
                         roomHeight = room.height
                     )
                 }
-                if (rooms.isNotEmpty()) return EstimatePlanSnapshot(plan.title, rooms)
+                if (rooms.isEmpty()) null else EstimatePlanSnapshot(plan.title, rooms)
             }
-            return null
         } finally {
             store.close()
         }

@@ -23,7 +23,9 @@ data class EstimatePlanWall(
     val length: Double,
     /** 0 destra, 90 giù, 180 sinistra, 270 su (come il rilievo). */
     val direction: Int,
-    val openings: List<EstimatePlanOpening> = emptyList()
+    val openings: List<EstimatePlanOpening> = emptyList(),
+    /** Lato senza muro (ringhiera o parapetto): si disegna tratteggiato. */
+    val open: Boolean = false
 )
 
 data class EstimatePlanRoom(
@@ -56,13 +58,14 @@ data class EstimatePlanRoom(
 data class EstimatePlanSnapshot(val title: String, val rooms: List<EstimatePlanRoom>)
 
 object EstimatePlanBridge {
-    /** Registrato dall'app: restituisce la pianta del rilievo collegato, oppure null. */
+    /** Registrato dall'app: restituisce le piante dei rilievi collegati, vuoto se non ce ne sono. */
     @Volatile
-    var reader: ((Context, EstimateRecord) -> EstimatePlanSnapshot?)? = null
+    var reader: ((Context, EstimateRecord) -> List<EstimatePlanSnapshot>)? = null
 
     /** Mai bloccante per il PDF: senza pianta disegnata la pagina semplicemente non c'è. */
-    internal fun read(context: Context, record: EstimateRecord): EstimatePlanSnapshot? =
-        runCatching { reader?.invoke(context.applicationContext, record) }.getOrNull()
-            ?.let { plan -> plan.copy(rooms = plan.rooms.filter { it.hasWallProfile || (it.width > 0.0 && it.height > 0.0) }) }
-            ?.takeIf { it.rooms.isNotEmpty() }
+    internal fun read(context: Context, record: EstimateRecord): List<EstimatePlanSnapshot> =
+        runCatching { reader?.invoke(context.applicationContext, record) }
+            .onFailure { android.util.Log.w("GE360", "PDF preventivo: planimetria non leggibile", it) }
+            .getOrNull().orEmpty().map { plan -> plan.copy(rooms = plan.rooms.filter { it.hasWallProfile || (it.width > 0.0 && it.height > 0.0) }) }
+            .filter { it.rooms.isNotEmpty() }
 }
