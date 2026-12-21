@@ -21,6 +21,7 @@ import it.edilmilan.ge360.core.common.ui.geBottomSheet
 import it.edilmilan.ge360.core.common.ui.geHeroCard
 import it.edilmilan.ge360.core.common.ui.geSectionLabel
 import it.edilmilan.ge360.core.common.ui.geStatusRow
+import it.edilmilan.ge360.core.common.ui.geSectionCard
 import it.edilmilan.ge360.core.common.economy.ExpenseInbox
 import it.edilmilan.ge360.giornata.PayReminders
 import it.edilmilan.ge360.core.common.ui.geAdvancedSection
@@ -137,6 +138,15 @@ class TodayFragment : Fragment() {
         }
     }
     private val loader = GeReadLoader<HomeSnapshot>()
+    /** Passo 3: fasi di oggi e carico di domani, letti a parte per non rallentare il resto. */
+    private val siteDayLoader = GeReadLoader<SiteDayToday>()
+    private lateinit var siteDayBody: LinearLayout
+
+    private data class SiteDayToday(
+        val today: List<SiteDayPlanner.PhaseDay>,
+        val tomorrow: SiteDayPlanner.Load,
+        val photos: Map<String, Int>
+    )
     private lateinit var preferences: DashboardPreferences
     private lateinit var dashboard: DashboardPolicy.Layout
     private lateinit var shortcutsBody: LinearLayout
@@ -190,6 +200,9 @@ class TodayFragment : Fragment() {
         hero.show("Adesso", "Lettura timer…")
         hero.setAction("Ore e timer") { startActivity(SmartNavigation.intent(context, SmartNavigation.Route.HOURS)) }
         body.addView(hero.root)
+        // 2b. Passo 3: la fase di oggi per ogni cantiere e il carico di domani.
+        siteDayBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(siteDayBody)
         // 3. I quattro gesti di ogni giorno, scelti in Personalizza.
         shortcutsBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         body.addView(shortcutsBody)
@@ -228,6 +241,7 @@ class TodayFragment : Fragment() {
             dayHeader.text = formattedDate(dashboardDate).uppercase()
         }
         if(!operationsBusy && quickCaptureDialog?.isShowing!=true)loadDay()
+        loadSiteDay()
         insights?.refresh()
         dailySites?.refresh()
         startTicker()
@@ -240,6 +254,7 @@ class TodayFragment : Fragment() {
 
     override fun onStop() {
         loader.cancel()
+        siteDayLoader.cancel()
         insights?.cancel()
         super.onStop()
     }
@@ -250,6 +265,62 @@ class TodayFragment : Fragment() {
         quickCaptureDialog = null
         loader.cancel()
         super.onDestroyView()
+    }
+
+    // -----------------------------------------------------------------------
+    // Passo 3: oggi in cantiere e carico di domani
+    // -----------------------------------------------------------------------
+
+    private fun loadSiteDay() {
+        val app = requireContext().applicationContext
+        siteDayLoader.submit(delayMs = 120, work = {
+            val today = SiteDayStore.today()
+            val sites = SiteDayStore.sites(app).first
+            val phases = SiteDayPlanner.activeOn(sites, today)
+            val photos = phases.map { it.site.id }.distinct().associateWith { id ->
+                runCatching { SiteDayStore.photosToday(app, id, today) }.getOrDefault(0)
+            }
+            SiteDayToday(phases, SiteDayStore.read(app, today.plusDays(1)).load, photos)
+        }) { result ->
+            if (!isAdded || view == null) return@submit
+            // Un archivio illeggibile non deve togliere il resto della schermata: la card sparisce e basta.
+            renderSiteDay(result.getOrNull())
+        }
+    }
+
+    private fun renderSiteDay(data: SiteDayToday?) {
+        val context = context ?: return
+        siteDayBody.removeAllViews()
+        if (data == null) return
+        val today = SiteDayStore.today()
+        data.today.forEach { phase ->
+            val photos = data.photos[phase.site.id] ?: 0
+            val needsPhoto = phase.photosRequired > 0 && photos == 0
+            val detail = listOf(phase.dayLabel.replaceFirstChar { it.uppercase() },
+                "${phase.tasks.count { it.done }} di ${phase.tasks.size} voci fatte",
+                if (needsPhoto) "1 foto richiesta" else "").filter { it.isNotBlank() }.joinToString(" · ")
+            siteDayBody.addView(context.geSectionCard { box ->
+                box.addView(context.ge360Eyebrow("Oggi a " + phase.site.title))
+                box.addView(context.geSignatureText(phase.title, GeType.H2, true))
+                box.addView(context.geSignatureText(detail, GeType.BODY_SM))
+                box.addView(context.geSecondaryButton("Apri fase") {
+                    startActivity(SiteDayPhaseActivity.launch(context, phase.site.id, today, phase.phase))
+                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(GeSpace.SM) })
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(GeSpace.MD) })
+        }
+        val load = data.tomorrow
+        if (!load.empty) {
+            val text = listOfNotNull("${load.loaded} su ${load.total} caricati",
+                load.toBuy.size.takeIf { it > 0 }?.let { "$it da comprare" },
+                load.missing.takeIf { it > 0 }?.let { "$it mancanti" }).joinToString(" · ")
+            siteDayBody.addView(context.geStatusRow("Carico di domani",
+                load.sites.joinToString(", ") { it.site.title } + " · " + text,
+                if (load.total > 0 && load.loaded == load.total) "Pronto" else "Apri",
+                if (load.missing > 0) GeTone.DANGER else if (load.loaded == load.total) GeTone.SUCCESS else GeTone.ACCENT) {
+                startActivity(Intent(context, SiteLoadActivity::class.java)
+                    .putExtra(SiteLoadActivity.EXTRA_DATE, today.plusDays(1).toString()))
+            })
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -1017,6 +1088,9 @@ class TodayFragment : Fragment() {
             addView(shortcutRow(context, title, hint, onClick), LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { if (childCount > 1) topMargin = context.dp(GeSpace.SM) })
+        }
+        add("Carico di domani", "Fase per fase: cosa caricare, cosa manca, cosa comprare") {
+            startActivity(Intent(context, SiteLoadActivity::class.java))
         }
         add("Domani: porto e compro", "Furgone, materiali da prendere") {
             startActivity(Intent(context, TomorrowActivity::class.java))
