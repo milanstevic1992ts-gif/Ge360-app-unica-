@@ -263,6 +263,32 @@ quella configurata in Clienti, con sottocartelle per cliente e cantiere.
 
 ClientStore v4 aggiunge greetings_enabled con valore iniziale 1. Il backup
 JSON include greetingsEnabled. Durante l'unione con un backup precedente
-si mantiene la preferenza già presente. Nessun invio di auguri è attivo.
+si mantiene la preferenza già presente.
+
+## Passo 6 · Auguri ai clienti
+
+Regole pure in `core:common` (`Greetings.kt`, test `GreetingsTest`):
+`GreetingCalendar` (Natale 24/12, Capodanno 31/12, Pasqua con il computus
+gregoriano, compleanni letti dal campo libero, anniversario del lavoro, sveglia
+alle 9:00 ora di Roma), `GreetingAudience` (chi riceve: flag acceso, numero
+valido, cliente acquisito; freddi e tesi esclusi salvo impostazione; un
+messaggio per ricorrenza all'anno) e `GreetingMessage` (modelli in tre toni,
+segnaposto con rimozione della frase se manca il dato, tono automatico,
+controllo dei testi di Qwen). Il compleanno del 29/02 negli anni non bisestili
+cade il 28/02; un 29/02 aggiunto come data fissa cade solo negli anni bisestili.
+
+ClientStore v5 aggiunge `greeting_sends` (UUID, cliente, ricorrenza, anno, stato
+Inviato/Saltato, tono; UNIQUE cliente+ricorrenza+anno). Backup e Data Hub
+includono `greetingSends` e `greetingSettings` (le preferenze di
+`GreetingSettingsStore`). TemplateStore v2 aggiunge i modelli «Auguri» senza
+toccare quelli esistenti.
+
+Nel modulo `app`: `GreetingsReader` (letture), `GreetingsTodayActivity`
+(«Auguri di oggi»), `GreetingSettingsActivity`, `GreetingReminders` +
+`GreetingReminderReceiver` (sveglia giornaliera riprogrammata a boot,
+aggiornamento, cambio ora e fuso), `GreetingsAi` («Personalizza con Qwen» con il
+gateway di `FollowUpAi`). La scheda cliente usa `ClientGreetingsSection` e apre
+le impostazioni con `Ge360Contracts.ACTION_GREETING_SETTINGS`.
+Nessun invio automatico: ogni augurio parte da un tocco in WhatsApp.
 
 [Percorso operativo](docs/NAVIGAZIONE_GE360_2026_09.md)

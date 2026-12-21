@@ -133,4 +133,48 @@ Obiettivo: massimo cinque destinazioni principali e pochi tocchi anche con una m
    nella cartella cliente/cantiere. La struttura completa è dentro lo ZIP.
 
 In **Clienti → Modifica → Email, note e relazione** la preferenza Auguri è
-inizialmente attiva. Non genera messaggi o notifiche.
+inizialmente attiva. Dal Passo 6 decide chi riceve gli auguri (vedi sotto).
+
+## Passo 6 · Auguri ai clienti
+
+Gli auguri partono sempre da Milan, uno per uno, su WhatsApp. L'app prepara
+lista e messaggi; non invia mai niente da sola.
+
+1. **La mattina della ricorrenza** (9:00, orario modificabile, ora di Roma)
+   arriva la notifica, per esempio «Natale: 14 clienti da salutare». Se quel
+   giorno non c'è nessuno, niente notifica. Le ricorrenze: Natale (24 dicembre),
+   Capodanno (31 dicembre), Pasqua (la domenica), il compleanno del cliente e,
+   se acceso, l'anniversario del lavoro (un anno dalla chiusura del cantiere).
+2. La notifica, la riga **«Auguri: N da inviare»** in **Oggi** e la voce
+   **Oggi → Altro → Auguri ai clienti** aprono **«Auguri di oggi»**: in cima
+   «5 di 14 inviati», poi una card per cliente con lavoro fatto, tono e messaggio.
+3. **WhatsApp** apre la chat con il testo pronto. Tornando nell'app compare
+   «L'hai inviato?»: con **Sì** l'augurio è registrato, la riga sparisce e nello
+   storico del cliente resta un'interazione Neutra («Auguri Natale 2026»), che
+   non cambia il polso. Con **No** la riga resta.
+4. **Modifica** apre il pannello con i tre toni, il testo e «Personalizza con
+   Qwen». **Salta quest'anno** toglie il cliente solo da quella ricorrenza.
+   **Rimanda a domani** (solo Natale e Capodanno, entro 3 giorni) rimette in
+   lista domani quelli rimasti.
+5. Il lunedì, in **Oggi**, la riga «Questa settimana: 2 compleanni, Natale (14)».
+
+**Chi li riceve.** Clienti con «Invia auguri» acceso, un numero valido e almeno
+un cantiere chiuso o un preventivo accettato (o fase «Cliente acquisito»). Clienti
+freddi o con ultima impressione «Teso» esclusi. Le due regole si cambiano in
+**Impostazioni auguri**. Un solo messaggio per cliente, ricorrenza e anno.
+
+**Cambiare i messaggi.** In **Messaggi → Auguri** ci sono i modelli, uno per
+ricorrenza e tono (Formale, Cordiale, Amichevole). Segnaposto: `{nome}`,
+`{nome_completo}`, `{lavoro}`, `{anni_cliente}`, `{ricorrenza}`, `{firma}`.
+Se un dato manca, la frase che lo usa sparisce. Il titolo del modello lega il
+testo a ricorrenza e tono: non va cambiato.
+
+**Togliere un cliente.** **Clienti → scheda → Auguri → Invia auguri** spento:
+il cliente non compare più in liste, notifiche e anteprime. Nella stessa sezione
+ci sono il compleanno letto («tra 81 giorni» o «data non riconosciuta») e lo
+storico degli auguri.
+
+**Impostazioni auguri** (da «Auguri di oggi» o dalla scheda cliente): ricorrenze
+accese o spente, date fisse aggiunte a mano (es. Ferragosto), orario, chi riceve,
+firma, modelli, «Prova la notifica adesso».
+
