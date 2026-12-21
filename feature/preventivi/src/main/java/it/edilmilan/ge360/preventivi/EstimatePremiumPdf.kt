@@ -112,6 +112,7 @@ internal object EstimatePremiumPdf {
                 }
             }
             capitolato(d)
+            valueGuide(d)
             quadro(d)
             condizioni(d)
             d.pages.add { c: Canvas, n: Int, t: Int -> closing(c, d); footer(c, n, t) }
@@ -461,6 +462,27 @@ internal object EstimatePremiumPdf {
     }
 
     // ------------------------------------------------------------------ 3. quadro economico
+
+    private fun valueGuide(d: Doc) {
+        val points = EstimateValueGuide.points(d.r)
+        if (points.isEmpty()) return
+        val blocks = points.map { point ->
+            val title = sl(point.title, tp(11.5f, BLACK, BLU), CW - 24f, 1.1f)
+            val benefit = sl(point.benefit, tp(10f, REGULAR, TESTO), CW - 24f, 1.25f)
+            val question = sl(point.check, tp(9.5f, BOLD, BLU2), CW - 24f, 1.2f)
+            val height = 28f + title.height + benefit.height + question.height
+            Block(height) { c, y ->
+                c.drawRoundRect(RectF(M, y, W - M, y + height), 6f, 6f, fill(FONDO))
+                c.drawRect(M, y + 9f, M + 3f, y + 10f + title.height, fill(ORO))
+                c.layout(title, M + 12f, y + 9f)
+                val bodyY = y + 14f + title.height
+                c.layout(benefit, M + 12f, bodyY)
+                c.layout(question, M + 12f, bodyY + benefit.height + 5f)
+            }
+        }
+        flow(d, { "GUIDA AL CONFRONTO" }, "LE LAVORAZIONI IN OFFERTA",
+            EstimateValueGuide.TITLE, EstimateValueGuide.INTRO, blocks, gap = 9f)
+    }
 
     private fun quadro(d: Doc) {
         val r = d.r

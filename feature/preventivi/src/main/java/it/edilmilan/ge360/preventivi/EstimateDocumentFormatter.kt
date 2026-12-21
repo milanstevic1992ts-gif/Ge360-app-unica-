@@ -40,7 +40,7 @@ internal object EstimateDocumentFormatter {
                 if (t.surchargeType == "percent") "${t.surchargeValue}%\n" else "${euro(t.surchargeValue)}\n" else "") +
             (if (t.rounding != 0.0) "Arrotondamento richiesto: ${euro(t.rounding)}\n" else "") +
             "Totale: ${euro(t.finalTotal)} + IVA" +
-            technicalText + notesText
+            technicalText + notesText + EstimateValueGuide.summary(r)
     }
 
     fun customerItem(item: EstimateItem): String {
