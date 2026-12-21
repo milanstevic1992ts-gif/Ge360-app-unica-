@@ -183,7 +183,7 @@ class GreetingsTodayActivity : BaseGeActivity() {
         holder.removeAllViews()
         val person = row.person
         val tone = toneOf(row)
-        val text = textOf(d, row)
+        val preview = textOf(d, row)
         val carried = row.occasion.date != d.date
         val subtitle = listOf(row.occasion.label + if (carried) " (rimandato)" else "", GreetingsReader.jobLabel(person))
             .filter { it.isNotBlank() }.joinToString(" · ")
@@ -194,9 +194,9 @@ class GreetingsTodayActivity : BaseGeActivity() {
                 bind(holder, row, d)
             })
             box.addView(TextView(this).apply {
-                this.text = text ?: "Per questo cliente il modello resta vuoto: tocca «Modifica» e scrivi il messaggio."
+                this.text = preview ?: "Per questo cliente il modello resta vuoto: tocca «Modifica» e scrivi il messaggio."
                 textSize = GeType.BODY
-                setTextColor(if (text == null) Ge360Brand.TextSecondary else Ge360Brand.Text)
+                setTextColor(if (preview == null) Ge360Brand.TextSecondary else Ge360Brand.Text)
                 background = brandRounded(Ge360Brand.SurfaceWarm, Ge360Brand.Border, GeRadius.SMALL, 1)
                 setPadding(dp(GeSpace.MD), dp(GeSpace.SM), dp(GeSpace.MD), dp(GeSpace.SM))
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.SM) })
@@ -208,7 +208,7 @@ class GreetingsTodayActivity : BaseGeActivity() {
             box.addView(geActionBar(
                 gePrimaryButton("WhatsApp") { send(row, toneOf(row), textOf(d, row)) }.apply {
                     backgroundTintList = android.content.res.ColorStateList.valueOf(Ge360Brand.Success)
-                    isEnabled = text != null
+                    isEnabled = preview != null
                 },
                 geSecondaryButton("Modifica") { edit(holder, row, d) }
             ))

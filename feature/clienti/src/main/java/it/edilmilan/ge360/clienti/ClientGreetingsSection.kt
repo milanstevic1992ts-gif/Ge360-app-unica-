@@ -46,10 +46,13 @@ object ClientGreetingsSection {
             val hint = activity.geSignatureText(hintFor(client.greetingsEnabled, client.firstName), GeType.BODY_SM)
             texts.addView(hint)
             row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            // Se il salvataggio fallisce l'interruttore torna com'era, senza rilanciare il salvataggio.
+            var reverting = false
             row.addView(SwitchMaterial(activity).apply {
                 isChecked = client.greetingsEnabled
                 contentDescription = "Invia auguri a ${client.fullName()}"
                 setOnCheckedChangeListener { view, checked ->
+                    if (reverting) return@setOnCheckedChangeListener
                     runCatching { store.setGreetingsEnabled(client.id, checked) }.onSuccess {
                         client.greetingsEnabled = checked
                         hint.text = hintFor(checked, client.firstName)
@@ -57,7 +60,9 @@ object ClientGreetingsSection {
                             else "${client.fullName()} non riceverà più auguri", Toast.LENGTH_SHORT).show()
                         onChanged()
                     }.onFailure {
+                        reverting = true
                         view.isChecked = !checked
+                        reverting = false
                         Toast.makeText(activity, "Non salvato: " + (it.message ?: "riprova"), Toast.LENGTH_LONG).show()
                     }
                 }
