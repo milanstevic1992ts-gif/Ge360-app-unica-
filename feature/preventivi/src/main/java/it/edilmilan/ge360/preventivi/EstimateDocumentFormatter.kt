@@ -55,7 +55,9 @@ internal object EstimateDocumentFormatter {
             append("• ").append(item.name)
             if (item.room.isNotBlank()) append(" (").append(item.room).append(')')
             append(" — ").append(pricing)
-            if (item.description.isNotBlank()) append("\n  ").append(item.description.replace("\n", "\n  "))
+            // Nel preventivo la descrizione e' quella lunga: se la voce non ne ha, si usa quella della lavorazione.
+            val text = WorkDescriptions.forItem(item.priceListCode, item.name, item.description)
+            if (text.isNotBlank()) append("\n  ").append(text.replace("\n", "\n  "))
         }
     }
 

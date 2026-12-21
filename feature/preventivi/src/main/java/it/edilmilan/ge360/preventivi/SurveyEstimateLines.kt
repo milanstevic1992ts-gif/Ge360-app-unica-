@@ -126,6 +126,7 @@ data class SurveyEstimateLine(
             ge360Id = id,
             category = SurveyEstimateContract.CATEGORY,
             name = workName.trim(),
+            description = WorkDescriptions.long(workCode, workName),
             room = surfaces.map { it.roomLabel.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", "),
             internalNote = sourceNote()
         )

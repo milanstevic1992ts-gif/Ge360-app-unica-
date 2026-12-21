@@ -42,6 +42,7 @@ internal object SmartPackages {
             val t = works[p.code]?.item
             val row = t?.copy(name = p.name, category = p.category, unit = p.unit, priceMode = p.priceMode)
                 ?: EstimateItem(priceListCode = p.code, name = p.name, category = p.category, unit = p.unit, priceMode = p.priceMode)
+            row.description = WorkDescriptions.forItem(p.code, p.name, row.description)
             works[p.code] = PackageWork(row, p.suggestedPrice?.takeIf { it.isFinite() && it >= 0.0 })
         }
         return works

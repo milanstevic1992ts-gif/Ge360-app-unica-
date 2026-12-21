@@ -232,3 +232,13 @@ con `[LATO_APERTO]` in testa alla nota del lato (le aperture restano dopo). Si s
 "Quali lati sono muri?" (si apre da solo dopo "Crea i lati"). Il battiscopa della terrazza
 e' la somma dei soli lati muro; in 3D si disegnano solo i lati muro, e una terrazza senza
 lati scelti mostra solo il pavimento (`Plan3D.Room.openEdges` / `noWalls`).
+
+## Descrizioni brevi e lunghe (21/12/2026)
+
+`WorkDescriptions`: ogni lavorazione ha una riga breve per le liste di scelta
+(`short`) e una descrizione lunga per il preventivo (`long`). Capitolato CAP-xx:
+lunga dal catalogo, breve da qui; voci del listino: tutte e due da qui; voci
+scritte a mano: dalle parole del nome (massetto, demolizione, smaltimento...).
+Il testo scritto dall'utente resta sempre (`forItem`). Il documento del cliente
+usa la lunga anche per i preventivi vecchi con voci senza descrizione.
+Test: `WorkDescriptionsTest`.

@@ -74,7 +74,8 @@ internal object VoiceEstimateDraft {
         prices.filter { it.active && it.code.isNotBlank() && !it.code.startsWith("ROOM") &&
             !it.code.startsWith("BAGNO-") }.forEach { p ->
             val t = out[p.code]?.item ?: EstimateItem(priceListCode = p.code)
-            out[p.code] = VoiceWork(t.copy(name = p.name, category = p.category, unit = p.unit, priceMode = p.priceMode),
+            out[p.code] = VoiceWork(t.copy(name = p.name, category = p.category, unit = p.unit, priceMode = p.priceMode,
+                description = WorkDescriptions.forItem(p.code, p.name, t.description)),
                 p.suggestedPrice?.takeIf { it.isFinite() && it >= 0 })
         }
         return out

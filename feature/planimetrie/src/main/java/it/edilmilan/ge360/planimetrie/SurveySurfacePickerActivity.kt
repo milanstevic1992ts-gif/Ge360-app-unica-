@@ -681,7 +681,8 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
     private fun addWorkRow(box: LinearLayout, entry: StandardWorkEntry) {
         run {
             val listPrice = listPrices[entry.code]
-            box.addView(pickRow(entry.title, "${entry.group} · ${entry.unit}" +
+            box.addView(pickRow(entry.title, it.edilmilan.ge360.preventivi.WorkDescriptions.short(entry.code, entry.title)
+                .ifBlank { entry.group } + " · ${entry.unit}" +
                 (listPrice?.let { " · listino ${euro(it)}" } ?: ""), indicator = "+") {
                 chosenWorks[entry.code] = Pick(entry, lump = SurfaceWorkRules.isService(entry.code, entry.title) ||
                     entry.unit.lowercase().let { it == "corpo" || it == "a corpo" || it == "forfait" },

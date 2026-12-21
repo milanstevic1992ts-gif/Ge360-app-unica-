@@ -2138,7 +2138,7 @@ class EstimatesActivity : AppCompatActivity() {
                 val choice = visible[position]
                 val starred = choice.code in favorites
                 return selectableWorkRow(choice.name,
-                    choice.category + " · " + choice.unit + if (choice.code in custom) " · Da storico" else if (choice.code in recent) " · Recente" else "",
+                    WorkDescriptions.short(choice.code, choice.name).ifBlank { choice.category } + " · " + choice.unit + if (choice.code in custom) " · Da storico" else if (choice.code in recent) " · Recente" else "",
                     choice.price?.let { "${euro(it)}/${choice.unit}" }
                         ?: custom[choice.code]?.let { "${euro(it.item.unitPrice)}/${choice.unit}" } ?: "Prezzo da mettere",
                     choice.code in chosen, starred) {
@@ -2186,6 +2186,7 @@ class EstimatesActivity : AppCompatActivity() {
                 history.latest(item)?.let { item.unitPrice = it.item.unitPrice; source = "Ultimo preventivo" }
             }
             if (MultiWorkCart.isLump(item)) item.quantity = 1.0 else if (item.quantity <= 0.0) item.quantity = 0.0
+            item.description = WorkDescriptions.forItem(choice.code, item.name, item.description)
             return MultiWorkCart.Picked(choice.code, item, source)
         }
         fun updateBar() {
