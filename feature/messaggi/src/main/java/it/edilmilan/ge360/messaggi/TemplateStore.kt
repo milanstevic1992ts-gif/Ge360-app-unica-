@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import it.edilmilan.ge360.core.common.GreetingKind
+import it.edilmilan.ge360.core.common.GreetingMessage
 import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
@@ -42,6 +44,40 @@ class TemplateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         db.execSQL("CREATE INDEX idx_templates_usage ON templates(usage_count DESC)")
         db.execSQL("CREATE INDEX idx_templates_last_used ON templates(last_used_at DESC)")
         seed(db)
+        seedGreetings(db)
+    }
+
+    // v2: modelli "Auguri" del Passo 6. Si aggiungono solo quelli che mancano:
+    // un modello con lo stesso titolo, magari gia' cambiato da Milan, resta com'e'.
+    override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) seedGreetings(db)
+        require(newVersion == DB_VERSION) { "Migrazione Messaggi non supportata" }
+    }
+
+    /** Il modello di Milan per ricorrenza e tono, se c'e' ancora (titolo esatto). */
+    fun greetingTemplate(kind: GreetingKind, tone: GreetingMessage.Tone): MessageTemplate? {
+        readableDatabase.query(TABLE, null, "title=? AND category=?",
+            arrayOf(GreetingMessage.templateTitle(kind, tone), GreetingMessage.CATEGORY), null, null, "updated_at DESC", "1").use { c ->
+            return if (c.moveToFirst()) fromCursor(c) else null
+        }
+    }
+
+    private fun seedGreetings(db: SQLiteDatabase) {
+        val now = System.currentTimeMillis()
+        GreetingKind.values().forEach { kind ->
+            GreetingMessage.Tone.values().forEach { tone ->
+                val title = GreetingMessage.templateTitle(kind, tone)
+                val exists = db.query(TABLE, arrayOf("id"), "title=?", arrayOf(title), null, null, null, "1").use { it.moveToFirst() }
+                if (!exists) db.insertOrThrow(TABLE, null, ContentValues().apply {
+                    put("title", title)
+                    put("body", GreetingMessage.defaultTemplate(kind, tone))
+                    put("category", GreetingMessage.CATEGORY)
+                    put("tags", listOf("auguri", GreetingMessage.kindLabel(kind).lowercase(), tone.label.lowercase()).joinToString(", "))
+                    put("favorite", 0); put("usage_count", 0)
+                    put("created_at", now); put("updated_at", now); put("last_used_at", 0)
+                })
+            }
+        }
     }
 
 
@@ -58,7 +94,7 @@ class TemplateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             "Preferiti" -> rows.filter { it.favorite }
             "Recenti" -> rows.filter { it.lastUsedAt > 0 }.sortedByDescending { it.lastUsedAt }
             "Più usati" -> rows.sortedByDescending { it.usageCount }
-            "WhatsApp", "Prompt AI", "Cantiere", "Preventivi", "Social", "Altro" -> rows.filter { it.category.equals(mode, true) }
+            "WhatsApp", "Prompt AI", "Cantiere", "Preventivi", "Social", "Auguri", "Altro" -> rows.filter { it.category.equals(mode, true) }
             else -> rows
         }
         return rows
@@ -264,6 +300,6 @@ class TemplateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
     companion object {
         private const val TABLE = "templates"
         private const val DB_NAME = "ge360_messaggi.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
     }
 }

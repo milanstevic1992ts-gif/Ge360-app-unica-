@@ -79,7 +79,7 @@ class MessagesActivity : AppCompatActivity() {
         }
         root.addView(searchInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(8) })
 
-        val filters = listOf("Tutti", "Preferiti", "Recenti", "Più usati", "WhatsApp", "Prompt AI", "Cantiere", "Preventivi", "Social")
+        val filters = listOf("Tutti", "Preferiti", "Recenti", "Più usati", "WhatsApp", "Auguri", "Prompt AI", "Cantiere", "Preventivi", "Social")
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         filters.forEach { filter ->
             row.addView(MaterialButton(this).apply {
@@ -248,7 +248,7 @@ class MessagesActivity : AppCompatActivity() {
         }
         val title = field("Titolo", item.title)
         body.addView(TextView(this).apply { text = "Categoria"; setTypeface(typeface, Typeface.BOLD) })
-        val categories = listOf("WhatsApp", "Prompt AI", "Cantiere", "Preventivi", "Social", "Altro")
+        val categories = listOf("WhatsApp", "Auguri", "Prompt AI", "Cantiere", "Preventivi", "Social", "Altro")
         val category = Spinner(this).apply {
             adapter = ArrayAdapter(this@MessagesActivity, android.R.layout.simple_spinner_dropdown_item, categories)
             setSelection(categories.indexOf(item.category).takeIf { it >= 0 } ?: categories.lastIndex)
@@ -256,6 +256,12 @@ class MessagesActivity : AppCompatActivity() {
         body.addView(category, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)))
         val tags = field("Tag", item.tags)
         val text = field("Testo", item.body, 5)
+        // Passo 6: i modelli degli auguri usano segnaposto propri e si riconoscono dal titolo.
+        if (item.category == "Auguri") body.addView(TextView(this).apply {
+            this.text = "Auguri: usa {nome}, {nome_completo}, {lavoro}, {anni_cliente}, {ricorrenza} e {firma}, con le graffe singole. " +
+                "Se un dato manca, la frase che lo usa sparisce. Il titolo (es. «Auguri · Natale · Cordiale») lega il modello " +
+                "a ricorrenza e tono: lascialo così."
+        })
 
         body.addView(TextView(this).apply { this.text = "Inserisci variabile"; setTypeface(typeface, Typeface.BOLD); setPadding(0, dp(8), 0, 0) })
         val variables = listOf("nome", "data", "ora", "importo", "lavoro", "indirizzo", "codice_cantiere", "link", "aggiornamento", "prossimo_lavoro", "testo")
