@@ -11,7 +11,7 @@ internal object EstimateClosingLinks {
     fun left(index: Int) = 48 + index * 170
     val urls = listOf(
         "https://wa.me/393478525176",
-        "https://triesteincostruzione.com/lavori-realizzati-a-trieste-bagni-spc-cartongesso-massetti-edil-milan-stevic/",
+        "https://triesteincostruzione.com",
         "https://share.google/1qJzfyxYgWuzSyh7k"
     )
 

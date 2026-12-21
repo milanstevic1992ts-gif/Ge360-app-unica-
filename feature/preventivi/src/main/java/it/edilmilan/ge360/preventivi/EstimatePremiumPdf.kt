@@ -90,7 +90,7 @@ internal object EstimatePremiumPdf {
         var capitolatoPage = 0
         val usedNorms = mutableSetOf<String>()
         val logo: Bitmap? = bitmap(R.drawable.ems_pdf_logo)
-        val codes = listOf(R.drawable.closing_wa, R.drawable.closing_lavori, R.drawable.closing_recensioni)
+        val codes = listOf(R.drawable.closing_wa, R.drawable.ems_pdf_qr_sito, R.drawable.closing_recensioni)
             .map { BitmapFactory.decodeResource(context.resources, it) }
 
         private fun bitmap(id: Int): Bitmap? = runCatching { BitmapFactory.decodeResource(context.resources, id) }.getOrNull()
@@ -676,9 +676,9 @@ internal object EstimatePremiumPdf {
             M, 366f, tp(10.3f, REGULAR, TESTO))
         c.drawLine(M, 380f, W - M, 380f, stroke(LINEA, 1f))
         c.drawText("Hai un dubbio? Parliamone prima di decidere.", M, 403f, tp(15f, BLACK, BLU))
-        c.drawText("Scrivimi, guarda i cantieri o leggi le parole di chi ci ha affidato la propria casa.", M, 423f, tp(10.8f, REGULAR, TESTO))
-        val labels = listOf("WhatsApp", "Lavori realizzati", "Recensioni Google")
-        val captions = listOf(TELEFONO, "Guarda i cantieri", "Apri la scheda Google")
+        c.drawText("Scrivimi, visita il sito o leggi le parole di chi ci ha affidato la propria casa.", M, 423f, tp(10.8f, REGULAR, TESTO))
+        val labels = listOf("WhatsApp", "Sito web", "Recensioni Google")
+        val captions = listOf(TELEFONO, SITO, "Apri la scheda Google")
         with(EstimateClosingLinks) {
             labels.forEachIndexed { i, label ->
                 val x = left(i).toFloat()
