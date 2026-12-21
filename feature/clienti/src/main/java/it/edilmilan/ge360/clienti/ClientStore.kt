@@ -9,6 +9,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import it.edilmilan.ge360.core.common.GreetingSentKey
+import it.edilmilan.ge360.core.common.GreetingSettingsStore
 import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
 import it.edilmilan.ge360.core.common.db.atomicWrite
 import it.edilmilan.ge360.core.common.db.requireSingleUpdate
@@ -63,7 +65,29 @@ data class ClientInteraction(
     val createdAt: Long
 )
 
+/**
+ * Passo 6 — un augurio registrato: inviato su WhatsApp o saltato per quest'anno.
+ * Uno solo per cliente, ricorrenza e anno (vincolo UNIQUE in tabella).
+ */
+data class GreetingSendRecord(
+    val ge360Id: String = UUID.randomUUID().toString(),
+    val clientGe360Id: String,
+    val occasionKey: String,
+    val occasionLabel: String,
+    val year: Int,
+    val status: String = STATUS_SENT,
+    val tone: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    companion object {
+        const val STATUS_SENT = "Inviato"
+        const val STATUS_SKIPPED = "Saltato"
+    }
+}
+
 class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
+    private val appContext: Context = context.applicationContext
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE clients (
@@ -107,6 +131,23 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
         db.execSQL("CREATE INDEX idx_clients_ge360 ON clients(ge360_id)")
         db.execSQL("CREATE INDEX idx_interactions_client ON relationship_interactions(client_id, created_at DESC)")
         createFactualTimeline(db)
+        createGreetingSends(db)
+    }
+
+    /** v5: auguri inviati o saltati. Legati al cliente per UUID, come la cronologia. */
+    private fun createGreetingSends(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS greeting_sends(
+            ge360_id TEXT PRIMARY KEY NOT NULL,
+            client_ge360_id TEXT NOT NULL,
+            occasion_key TEXT NOT NULL,
+            occasion_label TEXT NOT NULL DEFAULT '',
+            year INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'Inviato',
+            tone TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL,
+            UNIQUE(client_ge360_id, occasion_key, year)
+        )""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_greeting_sends_client ON greeting_sends(client_ge360_id, created_at DESC)")
     }
 
     private fun createFactualTimeline(db: SQLiteDatabase) {
@@ -136,6 +177,8 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
         // v3: profilo del cliente per la strategia di sollecito (Passo 2).
         if (oldVersion < 3) db.execSQL("ALTER TABLE clients ADD COLUMN profile TEXT NOT NULL DEFAULT ''")
         if (oldVersion < 4) db.execSQL("ALTER TABLE clients ADD COLUMN greetings_enabled INTEGER NOT NULL DEFAULT 1")
+        // v5: archivio degli auguri (Passo 6).
+        if (oldVersion < 5) createGreetingSends(db)
         require(newVersion == DB_VERSION) { "Migrazione Clienti non supportata" }
     }
 
@@ -209,6 +252,7 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
         try {
             val uuid = get(id)?.ge360Id.orEmpty()
             if (uuid.isNotBlank()) db.delete("factual_client_timeline", "client_ge360_id=?", arrayOf(uuid))
+            if (uuid.isNotBlank()) db.delete("greeting_sends", "client_ge360_id=?", arrayOf(uuid))
             db.delete("clients", "id=?", arrayOf(id.toString()))
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
@@ -231,6 +275,98 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
         }
         requireSingleUpdate(writableDatabase.update("clients", values, "id=?", arrayOf(clientId.toString())))
     }
+
+    /** Interruttore "Invia auguri" della scheda: tocca solo questo campo. */
+    fun setGreetingsEnabled(clientId: Long, enabled: Boolean) {
+        val values = ContentValues().apply {
+            put("greetings_enabled", if (enabled) 1 else 0)
+            put("updated_at", System.currentTimeMillis())
+        }
+        requireSingleUpdate(writableDatabase.update("clients", values, "id=?", arrayOf(clientId.toString())))
+    }
+
+    /** Auguri registrati, i piu' recenti per primi. Filtri facoltativi per cliente e anni. */
+    fun greetingSends(clientGe360Id: String? = null, years: Collection<Int>? = null): List<GreetingSendRecord> {
+        val where = mutableListOf<String>()
+        val args = mutableListOf<String>()
+        if (!clientGe360Id.isNullOrBlank()) { where += "client_ge360_id=?"; args += clientGe360Id }
+        if (years != null) {
+            if (years.isEmpty()) return emptyList()
+            where += "year IN (" + years.joinToString(",") { "?" } + ")"
+            args += years.map { it.toString() }
+        }
+        val rows = mutableListOf<GreetingSendRecord>()
+        readableDatabase.query("greeting_sends", null, where.joinToString(" AND ").ifBlank { null },
+            args.toTypedArray().takeIf { it.isNotEmpty() }, null, null, "created_at DESC, ge360_id DESC").use { c ->
+            while (c.moveToNext()) rows += greetingFromCursor(c)
+        }
+        return rows
+    }
+
+    /** Chiavi gia' chiuse (inviate o saltate) negli anni dati: quelle righe non tornano in lista. */
+    fun greetingDoneKeys(years: Collection<Int>): Set<GreetingSentKey> =
+        greetingSends(years = years).map { GreetingSentKey(it.clientGe360Id, it.occasionKey, it.year) }.toSet()
+
+    /**
+     * Registra un augurio. Se e' "Inviato" aggiunge anche un'interazione Neutra
+     * (motivo [interactionReason]) nello stesso passaggio: resta nello storico
+     * senza cambiare il polso. False se per quel cliente, ricorrenza e anno
+     * c'era gia' una registrazione: niente doppioni.
+     */
+    fun recordGreeting(clientId: Long, record: GreetingSendRecord, interactionReason: String): Boolean =
+        writableDatabase.atomicWrite {
+            val client = get(clientId) ?: error("Cliente non disponibile")
+            require(client.ge360Id == record.clientGe360Id) { "Cliente cambiato, riapri la lista" }
+            val inserted = writableDatabase.insertWithOnConflict("greeting_sends", null, greetingValues(record),
+                SQLiteDatabase.CONFLICT_IGNORE) != -1L
+            if (inserted && record.status == GreetingSendRecord.STATUS_SENT)
+                addInteraction(clientId, "Neutro", interactionReason, "Auguri inviati su WhatsApp")
+            inserted
+        }
+
+    private fun greetingValues(r: GreetingSendRecord) = ContentValues().apply {
+        put("ge360_id", r.ge360Id)
+        put("client_ge360_id", r.clientGe360Id)
+        put("occasion_key", r.occasionKey)
+        put("occasion_label", r.occasionLabel)
+        put("year", r.year)
+        put("status", r.status)
+        put("tone", r.tone)
+        put("created_at", r.createdAt)
+    }
+
+    private fun greetingFromCursor(c: Cursor) = GreetingSendRecord(
+        ge360Id = c.getString(c.getColumnIndexOrThrow("ge360_id")),
+        clientGe360Id = c.getString(c.getColumnIndexOrThrow("client_ge360_id")),
+        occasionKey = c.getString(c.getColumnIndexOrThrow("occasion_key")),
+        occasionLabel = c.getString(c.getColumnIndexOrThrow("occasion_label")),
+        year = c.getInt(c.getColumnIndexOrThrow("year")),
+        status = c.getString(c.getColumnIndexOrThrow("status")),
+        tone = c.getString(c.getColumnIndexOrThrow("tone")),
+        createdAt = c.getLong(c.getColumnIndexOrThrow("created_at"))
+    )
+
+    private fun greetingToJson(r: GreetingSendRecord) = JSONObject()
+        .put("ge360Id", r.ge360Id)
+        .put("clientGe360Id", r.clientGe360Id)
+        .put("occasionKey", r.occasionKey)
+        .put("occasionLabel", r.occasionLabel)
+        .put("year", r.year)
+        .put("status", r.status)
+        .put("tone", r.tone)
+        .put("createdAt", r.createdAt)
+
+    private fun greetingFromJson(o: JSONObject) = GreetingSendRecord(
+        ge360Id = o.optString("ge360Id", "").ifBlank { UUID.randomUUID().toString() },
+        clientGe360Id = o.optString("clientGe360Id", ""),
+        occasionKey = o.optString("occasionKey", ""),
+        occasionLabel = o.optString("occasionLabel", ""),
+        year = o.optInt("year", 0),
+        status = o.optString("status", GreetingSendRecord.STATUS_SENT)
+            .takeIf { it == GreetingSendRecord.STATUS_SENT || it == GreetingSendRecord.STATUS_SKIPPED } ?: GreetingSendRecord.STATUS_SENT,
+        tone = o.optString("tone", ""),
+        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+    )
 
     fun updateTemperature(clientId: Long, value: String) {
         val current = get(clientId) ?: return
@@ -414,6 +550,11 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
             }
         }
         root.put("factualTimeline", timeline)
+        // Passo 6: auguri inviati o saltati e impostazioni degli auguri.
+        val greetings = JSONArray()
+        greetingSends().sortedBy { it.createdAt }.forEach { greetings.put(greetingToJson(it)) }
+        root.put("greetingSends", greetings)
+        runCatching { root.put("greetingSettings", GreetingSettingsStore.exportJson(appContext)) }
         return root.toString(2)
     }
 
@@ -422,6 +563,7 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
         val rows = root.getJSONArray("clients")
         val history = root.optJSONArray("relationshipInteractions")
         val factualArray = root.optJSONArray("factualTimeline")
+        val greetingArray = root.optJSONArray("greetingSends")
         val factualEvents = if (factualArray == null) null else {
             (0 until factualArray.length()).map {
                 ClientFactualEventV1.fromJson(factualArray.getJSONObject(it))
@@ -439,6 +581,7 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
         try {
             if (replaceAll) {
                 if (factualEvents != null) db.delete("factual_client_timeline", null, null)
+                if (greetingArray != null) db.delete("greeting_sends", null, null)
                 db.delete("relationship_interactions", null, null)
                 db.delete("clients", null, null)
             }
@@ -503,9 +646,20 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
                     }
                 } else db.insertOrThrow("factual_client_timeline", null, factualEventValues(event))
             }
+            if (greetingArray != null) for (i in 0 until greetingArray.length()) {
+                val record = greetingFromJson(greetingArray.getJSONObject(i))
+                // Senza cliente o senza ricorrenza la riga non significa niente: si salta.
+                if (record.occasionKey.isBlank() || record.year <= 0 || getByGe360Id(record.clientGe360Id) == null) continue
+                // Gia' presente (stesso UUID o stesso cliente/ricorrenza/anno): si tiene quella locale.
+                db.insertWithOnConflict("greeting_sends", null, greetingValues(record), SQLiteDatabase.CONFLICT_IGNORE)
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
+        }
+        // Fuori dalla transazione: sono preferenze, non righe SQLite.
+        root.optJSONObject("greetingSettings")?.let { settings ->
+            runCatching { GreetingSettingsStore.importJson(appContext, settings) }
         }
         return imported
     }
@@ -617,7 +771,7 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
 
     companion object {
         private const val DB_NAME = "ge360_clienti.db"
-        private const val DB_VERSION = 4
+        private const val DB_VERSION = 5
 
         fun normalizePhone(phone: String): String {
             var value = PhoneNumberUtils.normalizeNumber(phone.trim()) ?: ""

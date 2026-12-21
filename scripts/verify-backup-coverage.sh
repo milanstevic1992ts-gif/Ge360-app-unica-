@@ -87,4 +87,8 @@ client_store="feature/clienti/src/main/java/it/edilmilan/ge360/clienti/ClientSto
 for field in 'ALTER TABLE clients ADD COLUMN greetings_enabled' 'put("greetingsEnabled", c.greetingsEnabled)' 'optBoolean("greetingsEnabled", true)' 'getColumnIndexOrThrow("greetings_enabled")'; do
   grep -Fq "$field" "$client_store" || { echo "Preferenza auguri mancante: $field" >&2; exit 1; }
 done
+# Passo 6: auguri inviati/saltati e impostazioni degli auguri nel backup Clienti.
+for field in 'CREATE TABLE IF NOT EXISTS greeting_sends' 'if (oldVersion < 5) createGreetingSends(db)' 'root.put("greetingSends", greetings)' 'optJSONArray("greetingSends")' 'GreetingSettingsStore.exportJson(appContext)' 'GreetingSettingsStore.importJson(appContext, settings)'; do
+  grep -Fq "$field" "$client_store" || { echo "Archivio auguri mancante dal backup: $field" >&2; exit 1; }
+done
 echo "Copertura backup e Data Hub verificata."

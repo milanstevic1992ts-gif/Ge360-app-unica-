@@ -43,6 +43,7 @@ app/src/main/java/it/edilmilan/ge360/FollowUpStrategyActivity.kt
 feature/clienti/src/main/java/it/edilmilan/ge360/clienti/ClientProfileSheet.kt
 core/common/src/main/java/it/edilmilan/ge360/core/common/Greetings.kt
 core/common/src/test/java/it/edilmilan/ge360/core/common/GreetingsTest.kt
+core/common/src/main/java/it/edilmilan/ge360/core/common/GreetingSettingsStore.kt
 "
 
 failures=0
