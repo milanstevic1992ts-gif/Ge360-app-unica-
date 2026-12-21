@@ -140,6 +140,22 @@ object Ge360Brand {
     val PrintAccent: Int get() = Ge360Palette.LIGHT_FALLBACK.accent
     val PrintSecondary: Int get() = Ge360Palette.LIGHT_FALLBACK.textSecondary
 
+    // Preventivo ufficiale in PDF: colori di stampa fissi, uguali in tema chiaro e scuro.
+    val PdfBlue: Int = Color.rgb(27, 58, 82)
+    val PdfBlueSoft: Int = Color.rgb(61, 102, 128)
+    val PdfGold: Int = Color.rgb(232, 165, 49)
+    val PdfGoldText: Int = Color.rgb(200, 134, 26)
+    val PdfText: Int = Color.rgb(36, 49, 61)
+    val PdfInk: Int = Color.rgb(20, 34, 46)
+    val PdfGrey: Int = Color.rgb(107, 122, 134)
+    val PdfLine: Int = Color.rgb(223, 229, 234)
+    val PdfPanel: Int = Color.rgb(238, 243, 246)
+    val PdfDraft: Int = Color.rgb(196, 62, 28)
+    val PdfPlanPaper: Int = Color.rgb(251, 252, 253)
+    val PdfPlanGrid: Int = Color.rgb(230, 236, 240)
+    val PdfPaper: Int = Color.WHITE
+    val PdfOnBlue: Int = Color.argb(220, 255, 255, 255)
+
     @Volatile
     private var palette: Ge360Palette = Ge360Palette.LIGHT_FALLBACK
 

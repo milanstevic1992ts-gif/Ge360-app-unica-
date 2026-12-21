@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
@@ -18,6 +17,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -51,16 +51,16 @@ internal object EstimatePremiumPdf {
     private const val FOOT_Y = 798f
     private const val MAX_PAGES = 60
 
-    private val BLU = Color.rgb(27, 58, 82)
-    private val BLU2 = Color.rgb(61, 102, 128)
-    private val ORO = Color.rgb(232, 165, 49)
-    private val ORO_T = Color.rgb(200, 134, 26)
-    private val TESTO = Color.rgb(36, 49, 61)
-    private val SCURO = Color.rgb(20, 34, 46)
-    private val GRIGIO = Color.rgb(107, 122, 134)
-    private val LINEA = Color.rgb(223, 229, 234)
-    private val FONDO = Color.rgb(238, 243, 246)
-    private val BOZZA = Color.rgb(196, 62, 28)
+    private val BLU = Ge360Brand.PdfBlue
+    private val BLU2 = Ge360Brand.PdfBlueSoft
+    private val ORO = Ge360Brand.PdfGold
+    private val ORO_T = Ge360Brand.PdfGoldText
+    private val TESTO = Ge360Brand.PdfText
+    private val SCURO = Ge360Brand.PdfInk
+    private val GRIGIO = Ge360Brand.PdfGrey
+    private val LINEA = Ge360Brand.PdfLine
+    private val FONDO = Ge360Brand.PdfPanel
+    private val BOZZA = Ge360Brand.PdfDraft
 
     private const val NOME = "EDIL MILAN STEVIC"
     private const val SOTTO = "Restauri & Costruzioni"
@@ -122,7 +122,7 @@ internal object EstimatePremiumPdf {
                 d.pages.forEachIndexed { i, draw ->
                     val page = document.startPage(PdfDocument.PageInfo.Builder(W.toInt(), H.toInt(), i + 1).create())
                     try {
-                        page.canvas.drawColor(Color.WHITE)
+                        page.canvas.drawColor(Ge360Brand.PdfPaper)
                         draw(page.canvas, i + 1, d.pages.size)
                     } finally { document.finishPage(page) }
                 }
@@ -193,12 +193,12 @@ internal object EstimatePremiumPdf {
     private fun header(c: Canvas, d: Doc, label: String) {
         c.drawRect(0f, 0f, W, HEADER_H, fill(BLU))
         c.drawRect(0f, 0f, 6f, HEADER_H, fill(ORO))
-        c.drawText(NOME, M, 42f, tp(14.5f, BLACK, Color.WHITE, 0.01f))
-        c.drawText("$SOTTO · $TAG", M, 58f, tp(7.4f, REGULAR, Color.argb(220, 255, 255, 255), 0.03f))
+        c.drawText(NOME, M, 42f, tp(14.5f, BLACK, Ge360Brand.PdfPaper, 0.01f))
+        c.drawText("$SOTTO · $TAG", M, 58f, tp(7.4f, REGULAR, Ge360Brand.PdfOnBlue, 0.03f))
         val right = W - M
-        c.drawText(label, right, 38f, tp(7.8f, BLACK, Color.WHITE, 0.04f).apply { textAlign = Paint.Align.RIGHT })
+        c.drawText(label, right, 38f, tp(7.8f, BLACK, Ge360Brand.PdfPaper, 0.04f).apply { textAlign = Paint.Align.RIGHT })
         c.drawText("Preventivo n. ${d.number} · ${dateShort(d.issued)}", right, 52f,
-            tp(7.4f, REGULAR, Color.argb(220, 255, 255, 255)).apply { textAlign = Paint.Align.RIGHT })
+            tp(7.4f, REGULAR, Ge360Brand.PdfOnBlue).apply { textAlign = Paint.Align.RIGHT })
         if (d.content.draft) c.drawText(d.content.heading, right, 68f, tp(7.6f, BLACK, ORO).apply { textAlign = Paint.Align.RIGHT })
     }
 
@@ -219,9 +219,9 @@ internal object EstimatePremiumPdf {
     private fun priceBox(c: Canvas, d: Doc, y: Float, badge: String): Float {
         val h = 64f
         c.drawRoundRect(RectF(M, y, W - M, y + h), 9f, 9f, fill(BLU))
-        c.drawText("IMPORTO COMPLESSIVO", M + 17f, y + 22f, tp(7.4f, BOLD, Color.WHITE, 0.04f))
+        c.drawText("IMPORTO COMPLESSIVO", M + 17f, y + 22f, tp(7.4f, BOLD, Ge360Brand.PdfPaper, 0.04f))
         val amount = if (SimpleEstimatePricing.pendingItems(d.r).isEmpty()) "${euro(d.taxable)} + IVA" else "Importo da definire"
-        val paint = tp(23f, BLACK, Color.WHITE)
+        val paint = tp(23f, BLACK, Ge360Brand.PdfPaper)
         paint.textSize *= min(1f, 290f / paint.measureText(amount))
         c.drawText(amount, M + 17f, y + 50f, paint)
 
@@ -274,7 +274,7 @@ internal object EstimatePremiumPdf {
         brand(c, d, 30f)
         var y = 143f
         if (d.content.draft) {
-            val p = tp(8.6f, BLACK, Color.WHITE, 0.03f)
+            val p = tp(8.6f, BLACK, Ge360Brand.PdfPaper, 0.03f)
             val left = W - M - p.measureText(d.content.heading) - 22f
             c.drawRoundRect(RectF(left, y - 14f, W - M, y + 6f), 4f, 4f, fill(BOZZA))
             c.drawText(d.content.heading, left + 11f, y, p)
@@ -301,7 +301,7 @@ internal object EstimatePremiumPdf {
         )
         val rowH = 38f
         val box = RectF(M, y, W - M, y + rowH * 3 + 8f)
-        c.drawRoundRect(box, 11f, 11f, fill(Color.WHITE))
+        c.drawRoundRect(box, 11f, 11f, fill(Ge360Brand.PdfPaper))
         c.drawRoundRect(box, 11f, 11f, stroke(LINEA, 2f))
         val colW = (CW - 28f) / 2
         cells.forEachIndexed { i, (k, v) ->
@@ -582,7 +582,7 @@ internal object EstimatePremiumPdf {
                 }
             }
         }
-        val promise = sl(EstimateValueGuide.PROMISE, tp(10.5f, BOLD, Color.WHITE), CW - 30f, 1.2f)
+        val promise = sl(EstimateValueGuide.PROMISE, tp(10.5f, BOLD, Ge360Brand.PdfPaper), CW - 30f, 1.2f)
         blocks += Block(promise.height + 24f) { c, y ->
             c.drawRoundRect(RectF(M, y, W - M, y + promise.height + 24f), 7f, 7f, fill(BLU))
             c.layout(promise, M + 15f, y + 12f)
@@ -619,7 +619,7 @@ internal object EstimatePremiumPdf {
                 c.drawCircle(M + 10.5f, y + 14f, 10.5f, fill(ORO))
                 c.drawText("${i + 1}", M + 10.5f, y + 17.5f, tp(9f, BLACK, BLU).apply { textAlign = Paint.Align.CENTER })
                 val box = RectF(M + 31f, y, W - M, y + h)
-                c.drawRoundRect(box, 11f, 11f, fill(Color.WHITE))
+                c.drawRoundRect(box, 11f, 11f, fill(Ge360Brand.PdfPaper))
                 c.drawRoundRect(box, 11f, 11f, stroke(LINEA, 2f))
                 c.drawText(k, box.left + 20f, y + 22f, tp(8.8f, BOLD, BLU, 0.02f))
                 c.drawText("${rate.percent}%", box.right - 20f, y + 22f, tp(12f, BLACK, BLU2).apply { textAlign = Paint.Align.RIGHT })
@@ -720,7 +720,7 @@ internal object EstimatePremiumPdf {
                 val center = x + WIDTH / 2f
                 val y = TOP.toFloat()
                 c.drawRoundRect(RectF(x, y, x + WIDTH, BOTTOM.toFloat()), 8f, 8f, fill(BLU))
-                c.drawText(label, center, y + 17f, tp(11f, BLACK, Color.WHITE).apply { textAlign = Paint.Align.CENTER })
+                c.drawText(label, center, y + 17f, tp(11f, BLACK, Ge360Brand.PdfPaper).apply { textAlign = Paint.Align.CENTER })
                 c.drawBitmap(d.codes[i], null, RectF(center - 42f, y + 24f, center + 42f, y + 108f), null)
                 c.drawText(captions[i], center, y + 123f, tp(9.4f, BOLD, ORO).apply { textAlign = Paint.Align.CENTER })
             }
@@ -797,7 +797,7 @@ internal object EstimatePremiumPdf {
         val noteH = 22f
         val boxH = (BODY_BOTTOM - y - 14f - tableH - noteH).coerceIn(150f, 380f)
         val box = RectF(M, y, W - M, y + boxH)
-        c.drawRoundRect(box, 8f, 8f, fill(Color.rgb(251, 252, 253)))
+        c.drawRoundRect(box, 8f, 8f, fill(Ge360Brand.PdfPlanPaper))
         c.drawRoundRect(box, 8f, 8f, stroke(LINEA, 1.5f))
         drawPlan(c, shapes(plan), RectF(box.left + 8f, box.top + 8f, box.right - 8f, box.bottom - 8f))
         y = box.bottom + 14f
@@ -847,14 +847,14 @@ internal object EstimatePremiumPdf {
         val oy = area.top + pad + ((area.height() - 2 * pad - 16f) - (mxY - mnY).toFloat() * k) / 2
         fun X(x: Double) = ox + (x - mnX).toFloat() * k
         fun Y(y: Double) = oy + (y - mnY).toFloat() * k
-        val grid = stroke(Color.rgb(230, 236, 240), 0.5f)
+        val grid = stroke(Ge360Brand.PdfPlanGrid, 0.5f)
         var gx = ceil(mnX); while (gx <= mxX) { c.drawLine(X(gx), Y(mnY), X(gx), Y(mxY), grid); gx += 1.0 }
         var gy = ceil(mnY); while (gy <= mxY) { c.drawLine(X(mnX), Y(gy), X(mxX), Y(gy), grid); gy += 1.0 }
         fun path(s: Shape) = Path().apply {
             s.pts.forEachIndexed { i, p -> if (i == 0) moveTo(X(p[0]), Y(p[1])) else lineTo(X(p[0]), Y(p[1])) }
             close()
         }
-        shapes.forEach { c.drawPath(path(it), fill(Color.WHITE)) }
+        shapes.forEach { c.drawPath(path(it), fill(Ge360Brand.PdfPaper)) }
         val wall = stroke(BLU, 2.5f).apply { strokeJoin = Paint.Join.MITER }
         val dashed = stroke(BLU, 1.4f).apply { pathEffect = DashPathEffect(floatArrayOf(4.5f, 3f), 0f) }
         shapes.forEach { s ->
@@ -880,7 +880,7 @@ internal object EstimatePremiumPdf {
                 cv.restore()
             }
         }
-        val gap = stroke(Color.WHITE, 4.5f)
+        val gap = stroke(Ge360Brand.PdfPaper, 4.5f)
         val win = stroke(BLU, 1f)
         val leaf = stroke(ORO, 1.3f)
         val arc = stroke(ORO, 0.9f).apply { pathEffect = DashPathEffect(floatArrayOf(2.2f, 1.7f), 0f) }
