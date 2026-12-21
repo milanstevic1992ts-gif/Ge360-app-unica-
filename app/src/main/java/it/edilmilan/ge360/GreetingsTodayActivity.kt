@@ -168,7 +168,9 @@ class GreetingsTodayActivity : BaseGeActivity() {
     }
 
     private fun addSettingsLink() {
-        /*SETTINGS*/
+        body.addView(geSecondaryButton("Impostazioni auguri") {
+            startActivity(Intent(this, GreetingSettingsActivity::class.java))
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.LG) })
     }
 
     private fun toneOf(row: GreetingsReader.Row) = tones[row.key] ?: row.person.autoTone

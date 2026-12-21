@@ -29,6 +29,8 @@ object Ge360Contracts {
     const val ACTION_SCAN_EXPENSE = "it.edilmilan.ge360.action.SCAN_EXPENSE"
     const val ACTION_DOCUMENT_EXPENSES = "it.edilmilan.ge360.action.DOCUMENT_EXPENSES"
     const val ACTION_REVIEW_DDT = "it.edilmilan.ge360.action.REVIEW_DDT"
+    /** Passo 6: impostazioni degli auguri (nel modulo app), aperte dalla scheda cliente. */
+    const val ACTION_GREETING_SETTINGS = "it.edilmilan.ge360.action.GREETING_SETTINGS"
     const val EXTRA_DDT_DOCUMENT_ID = "ge360_ddt_document_uuid"
 }
 

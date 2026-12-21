@@ -29,6 +29,13 @@
         <activity android:name=".JobsiteClosingActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" />
         <activity android:name=".FollowUpStrategyActivity" android:exported="false" />
         <activity android:name=".GreetingsTodayActivity" android:exported="false" />
+        <activity android:name=".GreetingSettingsActivity" android:exported="false">
+            <!-- La scheda cliente (modulo Clienti) apre le impostazioni con questa azione. -->
+            <intent-filter>
+                <action android:name="it.edilmilan.ge360.action.GREETING_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
         <!-- Non esportato: gli eventi di sistema arrivano comunque, le altre app no. -->
         <receiver
             android:name=".GreetingReminderReceiver"

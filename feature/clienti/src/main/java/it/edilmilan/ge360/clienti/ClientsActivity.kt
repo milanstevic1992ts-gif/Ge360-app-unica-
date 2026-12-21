@@ -310,10 +310,11 @@ class ClientsActivity : AppCompatActivity() {
         info("Telefono", client.phone)
         info("Email", client.email)
         info("Cantiere", client.address)
-        info("Compleanno", client.birthday)
         info("Follow-up", client.followUp)
         info("IA", client.aiTemperature)
         info("Note", client.notes)
+        // Passo 6: interruttore «Invia auguri», compleanno letto e storico degli auguri.
+        ClientGreetingsSection.addTo(this, body, client, store) { backupAfterChange() }
 
         body.addView(sectionTitle("Temperatura rapida"))
         val tempRow = wrapButtons(listOf("Caldo", "Da coltivare", "Freddo", "Dormiente")) { value ->
