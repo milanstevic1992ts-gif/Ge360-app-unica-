@@ -61,6 +61,7 @@ import it.edilmilan.ge360.core.common.ui.geAdvancedSection
 import it.edilmilan.ge360.core.common.ui.geActionBar
 import it.edilmilan.ge360.core.common.ui.geStatRow
 import it.edilmilan.ge360.core.common.ui.geSectionLabel
+import it.edilmilan.ge360.core.common.ui.geFilterRow
 
 class JobsiteHubActivity : AppCompatActivity() {
     private lateinit var jobsiteStore: JobsiteStore
@@ -71,6 +72,8 @@ class JobsiteHubActivity : AppCompatActivity() {
     private val summaryLoader = GeReadLoader<HubSummary>()
     private var showAllSignals = false
     private var showSummary = false
+    /** Tab shown: one of [TABS]. Survives rotation. */
+    private var tab = TAB_OVERVIEW
     private lateinit var summaryButton: com.google.android.material.button.MaterialButton
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,6 +81,7 @@ class JobsiteHubActivity : AppCompatActivity() {
         jobsiteStore = JobsiteStore(this)
         showAllSignals = savedInstanceState?.getBoolean("all_signals") ?: false
         showSummary = savedInstanceState?.getBoolean("show_summary") ?: false
+        tab = savedInstanceState?.getString("tab")?.takeIf { it in TABS } ?: TAB_OVERVIEW
 
         jobsite = resolveJobsite() ?: run {
             Toast.makeText(this, "Cantiere non trovato", Toast.LENGTH_LONG).show()
@@ -96,6 +100,7 @@ class JobsiteHubActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("all_signals", showAllSignals)
         outState.putBoolean("show_summary", showSummary)
+        outState.putString("tab", tab)
         super.onSaveInstanceState(outState)
     }
 
@@ -126,30 +131,46 @@ class JobsiteHubActivity : AppCompatActivity() {
         val scroll = ScrollView(this).apply { clipToPadding = false }
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 0, 0, dp(18))
+            setPadding(0, 0, 0, dp(GeSpace.XL))
         }
         scroll.addView(body)
+        // Four tabs instead of one long page with folded sections: the page you
+        // open is the one used on site, the others are one tap away.
+        val overview = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val works = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val files = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val economy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val pages = mapOf(TAB_OVERVIEW to overview, TAB_WORKS to works, TAB_FILES to files, TAB_MONEY to economy)
+        fun showTab(value: String) {
+            tab = value
+            pages.forEach { (key, page) -> page.visibility = if (key == value) View.VISIBLE else View.GONE }
+            scroll.post { scroll.scrollTo(0, 0) }
+        }
+        root.addView(geFilterRow(TABS, tab) { showTab(it) })
 
-        body.addView(geSignatureText(listOf(jobsite.clientName, jobsite.address)
+        overview.addView(geSignatureText(listOf(jobsite.clientName, jobsite.address)
             .filter { it.isNotBlank() }.distinct().joinToString(" · "), GeType.BODY_SM))
-        body.addView(contactsRow())
-        body.addView(geSectionLabel("Oggi"))
-        body.addView(actionRow(
+        overview.addView(contactsRow())
+        overview.addView(geSectionLabel("Oggi"))
+        overview.addView(actionRow(
             ActionSpec("", "Ore e squadra", "Calendario e operatori") { openContext(JobsiteLaborActivity::class.java) },
             ActionSpec("", "Nuova spesa", "Movimento con cantiere precompilato") { openExpense() }
         ))
-        body.addView(actionRow(
+        overview.addView(actionRow(
             ActionSpec("", "Foto", "Galleria di questo cantiere") { openContext(GalleryActivity::class.java) },
             ActionSpec("", "Materiali e attrezzi", "Preparazione del lavoro") { openContext(WorkPreparationActivity::class.java) }
         ))
-        body.addView(geActionBar(
+        overview.addView(geActionBar(
             gePrimaryButton("Da fare e appunti") { JobsiteTodoActivity.open(this, jobsite) },
             geSecondaryButton("+ Attività in agenda") { openAgenda("TASK") }
         ))
 
-        body.addView(geSectionLabel("Situazione del cantiere"))
+        overview.addView(geSectionLabel("Situazione del cantiere"))
         controlContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(controlContainer)
+        overview.addView(controlContainer)
+        overview.addView(geSecondaryButton("Chiedi a Jarvis") {
+            JarvisContextLink.open(this, JarvisContextLink.Kind.JOBSITE, jobsite.ge360Id)
+        })
 
         val planning = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -163,7 +184,8 @@ class JobsiteHubActivity : AppCompatActivity() {
             ))
             addView(geSecondaryButton("Note e Agenda del cantiere") { openAgenda(null) })
         }
-        geAdvancedSection(body, planning, false, "Lavori e pianificazione")
+        works.addView(geSectionLabel("Lavori e pianificazione"))
+        works.addView(planning)
 
         val documents = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -174,7 +196,8 @@ class JobsiteHubActivity : AppCompatActivity() {
             addView(geSecondaryButton("Magazzino materiali · generale") { openContext(MaterialsActivity::class.java) })
             addView(geSecondaryButton("Evidenze materiali") { openContext(MaterialEvidenceActivityV13::class.java) })
         }
-        geAdvancedSection(body, documents, false, "Documenti e archivio")
+        files.addView(geSectionLabel("Documenti e archivio"))
+        files.addView(documents)
 
         val economics = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -187,11 +210,9 @@ class JobsiteHubActivity : AppCompatActivity() {
                 ActionSpec("", "Compensi", "Prestazioni collegate e riconciliazione") { openContext(CompensationActivity::class.java) }
             ))
         }
-        geAdvancedSection(body, economics, false, "Preventivi, spese e compensi")
-        body.addView(geSecondaryButton("Chiedi a Jarvis") {
-            JarvisContextLink.open(this, JarvisContextLink.Kind.JOBSITE, jobsite.ge360Id)
-        })
-        body.addView(sectionTitle("RIEPILOGO", "Dati amministrativi e archivio completo."))
+        economy.addView(geSectionLabel("Preventivi, spese e compensi"))
+        economy.addView(economics)
+        economy.addView(sectionTitle("RIEPILOGO", "Dati amministrativi e archivio completo."))
         summaryContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = if (showSummary) View.VISIBLE else View.GONE
@@ -202,8 +223,10 @@ class JobsiteHubActivity : AppCompatActivity() {
             summaryButton.text = if (showSummary) "Nascondi riepilogo" else "Mostra riepilogo"
             if (showSummary) refreshSummary() else summaryLoader.cancel()
         }
-        body.addView(summaryButton)
-        body.addView(summaryContainer)
+        economy.addView(summaryButton)
+        economy.addView(summaryContainer)
+        listOf(overview, works, files, economy).forEach { body.addView(it) }
+        showTab(tab)
 
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         return root
@@ -662,4 +685,12 @@ class JobsiteHubActivity : AppCompatActivity() {
     private fun money(value: Double): String = NumberFormat.getCurrencyInstance(Locale.ITALY).format(value)
     private fun space(height: Int) = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, height) }
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private companion object {
+        const val TAB_OVERVIEW = "Panoramica"
+        const val TAB_WORKS = "Lavori"
+        const val TAB_FILES = "Documenti"
+        const val TAB_MONEY = "Economia"
+        val TABS = listOf(TAB_OVERVIEW, TAB_WORKS, TAB_FILES, TAB_MONEY)
+    }
 }
