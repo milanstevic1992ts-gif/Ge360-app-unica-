@@ -157,7 +157,7 @@ class JobsiteHubActivity : AppCompatActivity() {
         overview.addView(contactsRow())
         overview.addView(geSectionLabel("Oggi"))
         overview.addView(actionRow(
-            ActionSpec("", "Ore e squadra", "Calendario e operatori") { openContext(JobsiteLaborActivity::class.java) },
+            ActionSpec("", "Ore e squadra", "Presenze e costi di oggi") { openContext(JobsiteLaborActivity::class.java) },
             ActionSpec("", "Nuova spesa", "Movimento con cantiere precompilato") { openExpense() }
         ))
         overview.addView(actionRow(

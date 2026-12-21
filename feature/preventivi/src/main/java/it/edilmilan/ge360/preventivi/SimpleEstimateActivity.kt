@@ -62,7 +62,12 @@ class SimpleEstimateActivity : BaseGeActivity() {
     /** Il rilievo restituisce le superfici scelte: diventano voci normali del preventivo. */
     private val surveyLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK) {
-            addSurveyLines(result.data?.getStringExtra(SurveyEstimateContract.EXTRA_LINES).orEmpty())
+            val data = result.data
+            if (data?.getBooleanExtra(SurveyEstimateContract.PICK_PLAN, false) == true) {
+                record.surveyId = data.getStringExtra(SurveyEstimateContract.PLAN_ID).orEmpty()
+                record.surveyTitle = data.getStringExtra(SurveyEstimateContract.PLAN_TITLE).orEmpty()
+                render(scrollTop = false)
+            } else addSurveyLines(data?.getStringExtra(SurveyEstimateContract.EXTRA_LINES).orEmpty())
         }
     }
 
@@ -294,6 +299,16 @@ class SimpleEstimateActivity : BaseGeActivity() {
         body.addView(label("Tutti i campi sono facoltativi: scrivi quello che sai.", GeType.BODY_SM,
             color = Ge360Brand.TextSecondary), lp(top = GeSpace.SM))
 
+        body.addView(card(fill = Ge360Brand.Inverse, stroke = Ge360Brand.Inverse, onClick = { openSurvey(true) }) {
+            val linkedPlan = record.surveyId.isNotBlank()
+            addView(label(if (linkedPlan) "RILIEVO COLLEGATO" else "RILIEVO FACOLTATIVO",
+                GeType.BODY_SM, bold = true, color = Ge360Brand.OnInverse))
+            addView(label(record.surveyTitle.ifBlank { "Seleziona un rilievo" }, GeType.H3,
+                bold = true, color = Ge360Brand.OnInverse), lp(top = GeSpace.XS))
+            if (linkedPlan) addView(label("Cambia o scollega la pianta", GeType.BODY_SM,
+                color = Ge360Brand.OnInverse), lp(top = GeSpace.XS))
+        }, lp(top = GeSpace.SM))
+
         val linked = record.clientId > 0 || record.clientGe360Id.isNotBlank()
         body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -441,9 +456,9 @@ class SimpleEstimateActivity : BaseGeActivity() {
         stepsBar(STEP_WORKS)
         body.addView(choiceCard(
             title = "Prendi le misure dal rilievo",
-            detail = "Scegli pavimenti, soffitti e muri dalla pianta: le m² le calcola il rilievo",
-            filled = false,
-            onClick = ::openSurvey
+            detail = record.surveyTitle.ifBlank { "Scegli pavimenti, soffitti e pareti sulla pianta" },
+            filled = record.surveyId.isNotBlank(),
+            onClick = { openSurvey() }
         ), lp(top = GeSpace.SM))
         body.addView(geSearchInput("Cerca un lavoro, es. piastrelle").apply {
             setText(query)
@@ -465,9 +480,12 @@ class SimpleEstimateActivity : BaseGeActivity() {
         renderWorksFooter()
     }
 
-    private fun openSurvey() {
+    private fun openSurvey(pickOnly: Boolean = false) {
         hideKeyboard()
         val intent = Intent().setClassName(this, SurveyEstimateContract.PICKER_CLASS)
+            .putExtra(SurveyEstimateContract.PICK_PLAN, pickOnly)
+            .putExtra(SurveyEstimateContract.PLAN_ID, record.surveyId)
+            .putExtra(SurveyEstimateContract.PLAN_SITE, record.jobsiteId)
         runCatching { surveyLauncher.launch(intent) }
             .onFailure { toast("Il rilievo non è disponibile in questa versione dell'app") }
     }
@@ -833,6 +851,8 @@ class SimpleEstimateActivity : BaseGeActivity() {
         recalc()
         header("Riepilogo", subtitleText())
         stepsBar(STEP_SUMMARY)
+        if (record.surveyId.isNotBlank()) body.addView(choiceCard("Rilievo collegato",
+            record.surveyTitle, true) { openSurvey(true) }, lp(top = GeSpace.SM))
         val pending = SimpleEstimatePricing.pendingItems(record)
         if (pending.isNotEmpty()) {
             body.addView(card(fill = Ge360Brand.WarningSoft, stroke = Ge360Brand.Warning,

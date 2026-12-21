@@ -27,6 +27,23 @@ class CollaboratorStorageTest {
         JobsiteStore(app).use { it.save(job) }
     }
 
+    @Test fun todayUpdatesOnePresenceAndKeepsSitesSeparate() {
+        val other = JobsiteRecord(title = "Altro cantiere")
+        JobsiteStore(app).use { it.save(other) }
+        DailyStore(app).use { store ->
+            val first = store.saveLaborDayEntry(job, person, today, 4.0, 92.0)
+            assertEquals(46.0, first.laborCost(), 0.001)
+            val full = store.saveLaborDayEntry(job, person, today, 8.0, 92.0)
+            assertEquals(first.ge360Id, full.ge360Id)
+            assertEquals(92.0, store.laborCostForJobsite(job.ge360Id), 0.001)
+            assertTrue(runCatching { store.startPersonnelSession(job, person) }.isFailure)
+            assertTrue(runCatching { store.startSession(job, person.name) }.isFailure)
+            assertTrue(runCatching { store.saveLaborDayEntry(job, person, today.plusDays(1), 4.0, 92.0) }.isFailure)
+            assertEquals(28.75, store.saveLaborDayEntry(other, person, today, 2.5, 92.0).laborCost(), 0.001)
+            assertEquals(2, store.sessionsForPersonnel(person, today, today).size)
+        }
+    }
+
     private fun work(type: PersonnelPayType = PersonnelPayType.SQUARE_METRE): CompensationAccrualV1 {
         val (agreement, row) = PieceworkPay.build(person.ge360Id, type, 1200,
             if (type == PersonnelPayType.SQUARE_METRE) SquareMetres.parse("42,5") else null,

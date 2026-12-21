@@ -106,8 +106,16 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         setContentView(buildFrame())
         val plans = store.list()
         hasManyPlans = plans.size > 1
-        if (plans.size == 1) {
-            plan = plans.first()
+        val requested = intent.getStringExtra(SurveyEstimateContract.PLAN_ID).orEmpty()
+        val preferred = plans.firstOrNull { it.ge360Id == requested }
+        if (!pickOnly && requested.isNotBlank() && preferred == null) {
+            toast("Rilievo non disponibile. Scegline un altro dal preventivo.")
+            finish()
+            return
+        }
+        if (!pickOnly && (preferred != null || plans.size == 1)) {
+            plan = preferred ?: plans.first()
+            if (preferred != null) hasManyPlans = false
             screen = SCREEN_SURFACES
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -197,9 +205,18 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
     // 1. Scelta del rilievo
     // ---------------------------------------------------------------------
 
+    private val pickOnly get() = intent.getBooleanExtra(SurveyEstimateContract.PICK_PLAN, false)
+
     private fun renderPlans() {
         header("Scegli il rilievo", "Da quale pianta prendi le superfici?")
-        val plans = store.list()
+        val site = intent.getStringExtra(SurveyEstimateContract.PLAN_SITE).orEmpty()
+        val plans = store.list().sortedByDescending { site.isNotBlank() && it.jobsiteId == site }
+        if (pickOnly && !intent.getStringExtra(SurveyEstimateContract.PLAN_ID).isNullOrBlank()) {
+            body.addView(geSecondaryButton("Scollega il rilievo senza cancellare i lavori") {
+                setResult(Activity.RESULT_OK, Intent().putExtra(SurveyEstimateContract.PICK_PLAN, true))
+                finish()
+            })
+        }
         if (plans.isEmpty()) {
             body.addView(label("Non ci sono rilievi. Crea prima un rilievo nella sezione Planimetrie, poi torna qui.",
                 GeType.BODY, color = Ge360Brand.TextSecondary), lp(top = GeSpace.MD))
@@ -207,7 +224,7 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         plans.forEach { record ->
             body.addView(pickRow(
                 title = record.title.ifBlank { "Rilievo" },
-                detail = listOf(record.kind, record.clientName).filter { it.isNotBlank() }.joinToString(" · ")
+                detail = listOf(if (site.isNotBlank() && site == record.jobsiteId) "Questo cantiere" else "", record.kind, record.clientName).filter { it.isNotBlank() }.joinToString(" · ")
                     .ifBlank { "Rilievo senza dettagli" }
             ) { selectPlan(record) }, lp(top = GeSpace.SM))
         }
@@ -216,6 +233,21 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
     }
 
     private fun selectPlan(record: FloorPlanRecord) {
+        if (pickOnly) {
+            val site = intent.getStringExtra(SurveyEstimateContract.PLAN_SITE).orEmpty()
+            fun confirm() {
+                setResult(Activity.RESULT_OK, Intent().putExtra(SurveyEstimateContract.PICK_PLAN, true)
+                    .putExtra(SurveyEstimateContract.PLAN_ID, record.ge360Id)
+                    .putExtra(SurveyEstimateContract.PLAN_TITLE, record.title.ifBlank { "Rilievo" }))
+                finish()
+            }
+            if (site.isNotBlank() && record.jobsiteId.isNotBlank() && record.jobsiteId != site) {
+                androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Rilievo di un altro cantiere")
+                    .setMessage("Vuoi usare questa pianta senza cambiare cantiere?")
+                    .setNegativeButton("Annulla", null).setPositiveButton("Usa rilievo") { _, _ -> confirm() }.show()
+            } else confirm()
+            return
+        }
         plan = record
         selected.clear()
         screen = SCREEN_SURFACES

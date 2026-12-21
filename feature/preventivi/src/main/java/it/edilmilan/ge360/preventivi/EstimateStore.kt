@@ -25,6 +25,7 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
     override fun onCreate(db: SQLiteDatabase) {
         EstimateSqlSchema.createBaseTables(db)
         EstimateSqlSchema.addClientPlaceColumns(db)
+        EstimateSqlSchema.addSurveyColumns(db)
         EstimateSqlSchema.createMetricTables(db)
         EstimateSqlSchema.createMetricVariantTables(db)
         EstimateSqlSchema.createMetricEconomicsTables(db)
@@ -46,6 +47,7 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         if (oldVersion < 7) db.execSQL("ALTER TABLE estimates ADD COLUMN calculation_version INTEGER NOT NULL DEFAULT 1 CHECK(calculation_version IN (1,2))")
         if (oldVersion < 8) EstimateSqlSchema.createIntegrityTables(db)
         if (oldVersion < 9) EstimateSqlSchema.addClientPlaceColumns(db)
+        if (oldVersion < 10) EstimateSqlSchema.addSurveyColumns(db)
     }
 
 
@@ -1987,7 +1989,8 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         jobsiteId=c.str("jobsite_id"),jobsiteCode=c.str("jobsite_code"),jobsiteTitle=c.str("jobsite_title"),title=c.str("title"),workType=c.str("work_type"),status=c.str("status"),documentType=c.str("document_type"),validityDays=c.int("validity_days"),
         generalDescription=c.str("general_description"),materialsIncluded=c.str("materials_included"),materialsClient=c.str("materials_client"),exclusions=c.str("exclusions"),finalNotes=c.str("final_notes"),
         discountType=c.str("discount_type"),discountValue=c.dbl("discount_value"),surchargeType=c.str("surcharge_type"),surchargeValue=c.dbl("surcharge_value"),rounding=c.dbl("rounding"),subtotal=c.dbl("subtotal"),finalTotal=c.dbl("final_total"),createdAt=c.long("created_at"),updatedAt=c.long("updated_at"),items=if(withItems)loadRecordItems(c.long("id"))else mutableListOf(),calculationVersion=c.int("calculation_version"),
-        clientFirstName=c.str("client_first_name"),clientLastName=c.str("client_last_name"),workAddress=c.str("work_address"),workFloor=c.str("work_floor")
+        clientFirstName=c.str("client_first_name"),clientLastName=c.str("client_last_name"),workAddress=c.str("work_address"),workFloor=c.str("work_floor"),
+        surveyId=c.str("survey_id"),surveyTitle=c.str("survey_title")
     )
 
     private fun itemFromCursor(c:Cursor)=EstimateItem(id=c.long("id"),ge360Id=c.str("ge360_id"),estimateId=c.long("estimate_id"),priceListCode=c.str("price_list_code"),section=c.str("section_name"),room=c.str("room_name"),category=c.str("category"),name=c.str("name"),description=c.str("description"),quantity=c.dbl("quantity"),unit=c.str("unit"),unitPrice=c.dbl("unit_price"),priceMode=c.str("price_mode"),included=c.int("included")==1,optional=c.int("optional")==1,internalNote=c.str("internal_note"),total=c.dbl("total"))
@@ -1996,6 +1999,7 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
     private fun recordValues(r:EstimateRecord)=ContentValues().apply{
         put("ge360_id",r.ge360Id);put("legacy_id",r.legacyId);put("number",r.number);put("client_id",r.clientId);put("client_ge360_id",r.clientGe360Id);put("client_name",r.clientName);put("jobsite_id",r.jobsiteId);put("jobsite_code",r.jobsiteCode);put("jobsite_title",r.jobsiteTitle);put("title",r.title);put("work_type",r.workType);put("status",r.status);put("document_type",r.documentType);put("validity_days",r.validityDays);put("general_description",r.generalDescription);put("materials_included",r.materialsIncluded);put("materials_client",r.materialsClient);put("exclusions",r.exclusions);put("final_notes",r.finalNotes);put("discount_type",r.discountType);put("discount_value",r.discountValue);put("surcharge_type",r.surchargeType);put("surcharge_value",r.surchargeValue);put("rounding",r.rounding);put("subtotal",r.subtotal);put("final_total",r.finalTotal);put("calculation_version",r.calculationVersion);put("created_at",r.createdAt);put("updated_at",r.updatedAt)
         put("client_first_name",r.clientFirstName);put("client_last_name",r.clientLastName);put("work_address",r.workAddress);put("work_floor",r.workFloor)
+        put("survey_id",r.surveyId);put("survey_title",r.surveyTitle)
     }
     private fun itemValues(i:EstimateItem)=ContentValues().apply{put("ge360_id",i.ge360Id);put("estimate_id",i.estimateId);put("price_list_code",i.priceListCode);put("section_name",i.section);put("room_name",i.room);put("category",i.category);put("name",i.name);put("description",i.description);put("quantity",i.quantity);put("unit",i.unit);put("unit_price",i.unitPrice);put("price_mode",i.priceMode);put("included",if(i.included)1 else 0);put("optional",if(i.optional)1 else 0);put("internal_note",i.internalNote);put("total",i.total)}
 
@@ -2010,6 +2014,6 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         val UNITS=listOf("corpo","m²","ml","cad.","ora","giornata","forfait")
         val SECTIONS=listOf("Bagno","Resto della casa","Esterni","Opere extra")
         private const val DB_NAME="ge360_preventivi.db"
-        private const val DB_VERSION=9
+        private const val DB_VERSION=10
     }
 }

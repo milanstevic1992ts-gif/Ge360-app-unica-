@@ -353,6 +353,9 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
     fun startPersonnelSession(jobsite: JobsiteRecord, personnel: PersonnelRecord): WorkSession = writableDatabase.atomicWrite {
         require(personnel.ge360Id.isNotBlank()) { "Persona senza UUID GE360" }
         runningSessionForPersonnel(personnel.ge360Id, personnel.name)?.let { return@atomicWrite it }
+        require(laborDayEntry(personnel, jobsite.ge360Id, LocalDate.now()) == null) {
+            "Presenza già registrata oggi. Modifica le ore dalla scheda del cantiere."
+        }
         require(jobsite.ge360Id.isNotBlank()) { "Cantiere senza UUID GE360" }
         val now = System.currentTimeMillis()
         val session = WorkSession(
@@ -548,6 +551,11 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
         require(jobsite.ge360Id.isNotBlank()) { "Cantiere senza UUID GE360" }
         val now = System.currentTimeMillis()
         val name = collaborator.trim().ifBlank { "Milan" }
+        personnelByName(name)?.let { person ->
+            require(laborDayEntry(person, jobsite.ge360Id, LocalDate.now()) == null) {
+                "Presenza già registrata oggi. Modifica le ore dalla scheda del cantiere."
+            }
+        }
         val session = WorkSession(
             ge360Id = UUID.randomUUID().toString(),
             personnelId = "",

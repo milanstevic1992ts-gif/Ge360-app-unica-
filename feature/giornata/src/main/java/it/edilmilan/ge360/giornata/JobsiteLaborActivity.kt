@@ -2,6 +2,7 @@ package it.edilmilan.ge360.giornata
 
 import androidx.appcompat.app.AlertDialog
 import android.content.Intent
+import androidx.core.widget.doAfterTextChanged
 import android.graphics.Typeface
 import android.os.Bundle
 import android.text.InputType
@@ -50,6 +51,10 @@ class JobsiteLaborActivity : AppCompatActivity() {
     private lateinit var rateInput: EditText
     private lateinit var hoursInput: EditText
     private lateinit var noteInput: EditText
+    private lateinit var preview: TextView
+    private lateinit var dayTotal: TextView
+    private lateinit var saveButton: MaterialButton
+    private lateinit var scroller: ScrollView
     private lateinit var dateLabel: TextView
     private lateinit var summaryBox: LinearLayout
     private lateinit var historyBox: LinearLayout
@@ -85,34 +90,30 @@ class JobsiteLaborActivity : AppCompatActivity() {
         val root = geScreen()
         root.addView(buildScreenHeaderWithSubtitle(
             context = this,
-            title = "Ore / manodopera",
+            title = "Presenze e costi",
             subtitle = "${jobsite.code} · ${jobsite.displayTitle()}",
             onBack = { finish() }
         ))
 
         val scroll = ScrollView(this).apply { clipToPadding = false }
+        scroller = scroll
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, dp(20))
         }
         scroll.addView(body)
 
-        body.addView(infoCard(
-            "Costo gestionale del cantiere",
-            "Registra anche a ritroso chi ha lavorato. Queste giornate entrano nelle ore e nel costo manodopera del cantiere, ma non creano un pagamento in Spese."
-        ))
-
-        body.addView(gePrimaryButton("TIMER ORE REALI / RAPPORTINO") { openDailyTimer() })
-
-        body.addView(geSecondaryButton("Personale e compensi del cantiere") {
-            startActivity(Intent(this, CompensationActivity::class.java)
-                .putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, jobsite.ge360Id))
-        })
-        summaryBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(summaryBox)
-
-        body.addView(sectionTitle("REGISTRA GIORNO", "Scegli l'operatore e una data anche nel passato. 8 ore = una giornata intera."))
-
+        dayTotal = TextView(this).apply {
+            textSize = 18f
+            setTextColor(Ge360Brand.OnInverse)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+        }
+        body.addView(MaterialCardView(this).apply {
+            applyGe360Card(fill = Ge360Brand.Inverse, stroke = Ge360Brand.Inverse, radiusDp = 16)
+            addView(dayTotal)
+        }, full(-2))
+        body.addView(sectionTitle("CHI HA LAVORATO?", "Scegli il dipendente e indica il tempo in cantiere."))
         if (people.isEmpty()) {
             body.addView(infoCard("Nessun operatore", "Aggiungi prima un collaboratore nel reparto Collaboratori."))
         }
@@ -133,12 +134,14 @@ class JobsiteLaborActivity : AppCompatActivity() {
         body.addView(personnelSpinner, full(dp(54)))
 
         calendarView = CalendarView(this).apply {
+            visibility = View.GONE
             firstDayOfWeek = java.util.Calendar.MONDAY
             maxDate = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() - 1
             minDate = LocalDate.of(2020, 1, 1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
             date = selectedDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
             setOnDateChangeListener { _, year, month, dayOfMonth ->
                 selectedDate = LocalDate.of(year, month + 1, dayOfMonth)
+                visibility = View.GONE
                 dateLabel.text = selectedDate.format(DATE_FORMAT)
                 loadExistingForSelectedDay()
             }
@@ -154,41 +157,62 @@ class JobsiteLaborActivity : AppCompatActivity() {
             setTextColor(Ge360Brand.ForestDark)
             setPadding(dp(4), dp(8), dp(4), dp(6))
         }
+        body.addView(geActionBar(
+            geSecondaryButton("Oggi") {
+                selectedDate = LocalDate.now()
+                calendarView.visibility = View.GONE
+                calendarView.date = selectedDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                dateLabel.text = selectedDate.format(DATE_FORMAT)
+                loadExistingForSelectedDay()
+            },
+            geSecondaryButton("Cambia data") {
+                calendarView.visibility = if (calendarView.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            }
+        ))
         body.addView(dateLabel)
 
-        body.addView(geSecondaryButton("Ieri · registra giornata precedente") {
-            selectedDate = LocalDate.now().minusDays(1)
-            calendarView.date = selectedDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            dateLabel.text = selectedDate.format(DATE_FORMAT)
-            loadExistingForSelectedDay()
-        })
         rateInput = numberField("Costo giornata €")
         hoursInput = numberField("Ore lavorate").apply { setText("8") }
-        body.addView(geStatRow(labeledField("Tariffa giornaliera", rateInput), labeledField("Ore", hoursInput)))
-        body.addView(geActionBar(geSecondaryButton("4 ore") { hoursInput.setText("4") },
-            geSecondaryButton("8 ore") { hoursInput.setText("8") }))
-
-        body.addView(TextView(this).apply {
-            text = "Il costo è proporzionale a una giornata standard di 8 ore. Slobodan parte da 92 €/giorno: 8h = 92 €, 4h = 46 €. La tariffa resta congelata nello storico."
-            textSize = 12f
-            setTextColor(Ge360Brand.TextSecondary)
-            setPadding(dp(4), dp(3), dp(4), dp(8))
-        })
+        body.addView(geActionBar(
+            geSecondaryButton("Mezza · 4 h") { hoursInput.setText("4") },
+            geSecondaryButton("Intera · 8 h") { hoursInput.setText("8") }
+        ))
+        body.addView(geStatRow(labeledField("Costo per 8 h (€)", rateInput), labeledField("Ore effettive", hoursInput)))
+        preview = TextView(this).apply {
+            textSize = 18f
+            setTextColor(Ge360Brand.ForestDark)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(6), dp(12), dp(6), dp(12))
+        }
+        body.addView(MaterialCardView(this).apply {
+            applyGe360Card(fill = Ge360Brand.ForestSoft, stroke = Ge360Brand.ForestSoft, radiusDp = 14)
+            addView(preview)
+        }, full(-2))
+        hoursInput.doAfterTextChanged { updatePreview() }
+        rateInput.doAfterTextChanged { updatePreview() }
 
         noteInput = EditText(this).apply {
             applyGe360Input()
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            hint = "Nota facoltativa (es. demolizioni, posa, mezza giornata…)"
-            minLines = 2
+            hint = "Nota facoltativa"
+            minLines = 1
             maxLines = 4
             gravity = Gravity.TOP
         }
         body.addView(noteInput, full(-2))
 
-        body.addView(gePrimaryButton("REGISTRA / AGGIORNA GIORNO") { saveSelectedDay() }.apply {
+        saveButton = gePrimaryButton("Salva presenza") { saveSelectedDay() }.apply {
             isEnabled = people.isNotEmpty()
-        })
+        }
+        body.addView(saveButton)
 
+        body.addView(geSecondaryButton("TIMER ORE REALI / RAPPORTINO") { openDailyTimer() })
+        body.addView(geSecondaryButton("Personale e compensi del cantiere") {
+            startActivity(Intent(this, CompensationActivity::class.java)
+                .putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, jobsite.ge360Id))
+        })
+        summaryBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(summaryBox)
         body.addView(sectionTitle("STORICO CANTIERE", "Tocca una riga per modificarla. Tieni premuto per eliminarla."))
         historyBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(historyBox)
@@ -197,27 +221,35 @@ class JobsiteLaborActivity : AppCompatActivity() {
         return root
     }
 
+    private fun updatePreview() {
+        val hours = parseNumber(hoursInput.text.toString())
+        val rate = parseNumber(rateInput.text.toString())
+        preview.text = when {
+            !rate.isFinite() || rate <= 0 -> "Inserisci il costo di una giornata"
+            hours !in 0.25..24.0 -> "Inserisci da 0,25 a 24 ore"
+            else -> "Costo presenza  ·  " + money(Math.round(hours * 60) * rate / 480.0)
+        }
+    }
+
+    private fun refreshDayTotal() {
+        val rows = dailyStore.sessionsForJobsite(jobsite.ge360Id).filter { it.workDate == selectedDate.toString() }
+        val prefix = if (selectedDate == LocalDate.now()) "Oggi" else selectedDate.format(DATE_FORMAT)
+        dayTotal.text = "$prefix  ·  ${formatMinutes(rows.sumOf { it.durationMinutes() })}  ·  ${money(rows.sumOf { it.laborCost() })}"
+    }
+
     private fun refreshPersonRate() {
         val person = selectedPerson() ?: return
-        if (!::rateInput.isInitialized) return
+        if (!::saveButton.isInitialized) return
         val existing = dailyStore.laborDayEntry(person, jobsite.ge360Id, selectedDate)
+        saveButton.text = if (existing == null) "Salva presenza" else "Aggiorna presenza"
         rateInput.setText(decimal(existing?.dailyRateSnapshot() ?: dailyStore.defaultDailyRateFor(person)))
         if (::hoursInput.isInitialized) hoursInput.setText(decimal(existing?.durationMinutes()?.toDouble()?.div(60.0) ?: 8.0))
         if (::noteInput.isInitialized) noteInput.setText(existing?.laborDayUserNote().orEmpty())
     }
 
     private fun loadExistingForSelectedDay() {
-        val person = selectedPerson() ?: return
-        val existing = dailyStore.laborDayEntry(person, jobsite.ge360Id, selectedDate)
-        if (existing != null) {
-            rateInput.setText(decimal(existing.dailyRateSnapshot()))
-            hoursInput.setText(decimal(existing.durationMinutes().toDouble() / 60.0))
-            noteInput.setText(existing.laborDayUserNote())
-        } else {
-            rateInput.setText(decimal(dailyStore.defaultDailyRateFor(person)))
-            hoursInput.setText("8")
-            noteInput.setText("")
-        }
+        refreshDayTotal()
+        refreshPersonRate()
     }
 
     private fun saveSelectedDay() {
@@ -228,7 +260,7 @@ class JobsiteLaborActivity : AppCompatActivity() {
             rateInput.error = "Inserisci il costo giornaliero"
             return
         }
-        if (!hours.isFinite() || hours <= 0.0 || hours > 24.0) {
+        if (!hours.isFinite() || hours < 0.25 || hours > 24.0) {
             hoursInput.error = "Ore non valide"
             return
         }
@@ -245,12 +277,14 @@ class JobsiteLaborActivity : AppCompatActivity() {
             toast(error.message ?: "Impossibile registrare la giornata")
             return
         }
+        saveButton.text = "Aggiorna presenza"
         toast("${saved.collaborator} · ${selectedDate.format(DATE_FORMAT)} · ${money(saved.laborCost())}")
         refreshSummaryAndHistory()
     }
 
     private fun refreshSummaryAndHistory() {
         if (!::summaryBox.isInitialized || !::historyBox.isInitialized) return
+        refreshDayTotal()
         val rows = dailyStore.laborDayEntriesForJobsite(jobsite.ge360Id)
         val calendarHours = rows.sumOf { it.durationMinutes() }.toDouble() / 60.0
         val equivalentDays = calendarHours / 8.0
@@ -295,7 +329,7 @@ class JobsiteLaborActivity : AppCompatActivity() {
 
         historyBox.removeAllViews()
         if (rows.isEmpty()) {
-            historyBox.addView(infoCard("Ancora nessuna giornata retroattiva", "Scegli operatore e data dal calendario, poi registra la presenza."))
+            historyBox.addView(infoCard("Nessuna presenza manuale", "Scegli operatore e data dal calendario, poi registra la presenza."))
             return
         }
         rows.forEach { row ->
@@ -348,7 +382,11 @@ class JobsiteLaborActivity : AppCompatActivity() {
     private fun loadEntry(row: WorkSession) {
         selectedDate = runCatching { LocalDate.parse(row.workDate) }.getOrDefault(LocalDate.now())
         val index = people.indexOfFirst { it.ge360Id == row.personnelId || it.name.equals(row.collaborator, ignoreCase = true) }
-        if (index >= 0) personnelSpinner.setSelection(index)
+        if (index < 0) return toast("Operatore non attivo")
+        saveButton.text = "Aggiorna presenza"
+        personnelSpinner.setSelection(index)
+        refreshDayTotal()
+        scroller.smoothScrollTo(0, 0)
         rateInput.setText(decimal(row.dailyRateSnapshot()))
         hoursInput.setText(decimal(row.durationMinutes().toDouble() / 60.0))
         noteInput.setText(row.laborDayUserNote())
