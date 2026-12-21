@@ -43,6 +43,24 @@ Sono presenti `gradlew`, `gradlew.bat` e `gradle/wrapper/gradle-wrapper.properti
 
 Tutti i dati operativi ruotano attorno al `jobsiteId` UUID stabile del Cantiere.
 
+## Passo 4 · Scheda cantiere viva
+
+Apri **Cantieri → cantiere → Panoramica** per vedere avanzamento, saldo, SAL,
+variazioni, rapporto con il cliente e ultimi cinque movimenti. I dati sono locali.
+L’invio di messaggi si completa in WhatsApp.
+
+Il ponte `JobsiteFlow` monta la vista del modulo app nel centro cantiere.
+`JobsiteMoneyBoard` lavora in centesimi. Il residuo sottrae gli incassi dal
+totale confermato, il margine stimato sottrae le uscite registrate in Spese.
+Senza un unico preventivo base accettato i totali dipendenti restano da completare.
+
+La cronologia preventivi passa alla versione SQLite 2. La tabella `site_extras`
+associa ogni rettifica al preventivo e al cantiere. Le varianti metriche richiedono
+una fonte tecnica e le righe ordinarie hanno prezzi non negativi. Il nuovo archivio
+consente anche storni e lavori senza superficie originale. Il backup della cronologia
+include `siteExtras` e accetta gli archivi precedenti. In unione, una proposta
+pendente non annulla una conferma già salvata.
+
 ## Giornata e costo manodopera
 
 Giornata registra:

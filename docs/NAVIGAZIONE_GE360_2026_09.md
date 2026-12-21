@@ -43,7 +43,30 @@ La dashboard completa (`HomeFragment`: KPI, cantieri da controllare, furgone, ec
 
 La pagina Cantieri mostra conteggi per stato e una shortlist dei lavori da continuare. L'Activity Cantieri resta il centro operativo completo del lavoro.
 
-Evoluzione prevista: dentro il singolo cantiere usare sezioni contestuali come Panoramica, Cronologia, File/Foto ed Economia senza aggiungerle alla barra globale.
+### Scheda cantiere viva
+
+La scheda conserva la sezione aperta fra Panoramica, Lavori, Documenti ed Economia.
+In **Panoramica** il conteggio usa giorni di calendario inclusivi. Per oggi e
+domani compaiono solo attività con date operative registrate. Le azioni esistenti
+per spese, ore, foto e appunti restano sotto gli ultimi movimenti.
+
+- **SAL e acconti**. Aggiungi le rate da Lavori → Avanzamento e SAL. Tocca
+  una rata aperta per preparare il testo, includere le foto locali di oggi
+  (esclusa la fase Documenti) o registrare la richiesta senza invio. L’apertura
+  di WhatsApp imposta Richiesto. Verifica destinatario e contenuto prima di inviare.
+  Non è disponibile un campo IBAN nelle impostazioni aziendali.
+- **Segna pagato**. Controlla data e metodo e conferma l’importo intero.
+  L’entrata in Spese precede la chiusura del SAL. In caso di interruzione ripeti
+  l’operazione sullo stesso SAL. Il riferimento univoco consente di riusare
+  l’entrata. Gli incassi manuali senza riferimento vanno verificati prima.
+- **Lavori aggiunti e tolti**. Indica quantità, unità e prezzo unitario positivo.
+  Tolto applica il segno meno. Voce e firma incidono subito. Per WhatsApp il
+  riepilogo è una simulazione finché non tocchi Confermato dopo la risposta.
+  Puoi riaprire WhatsApp dalla proposta in attesa.
+- **Impressione**. Tocca il motivo e salva. Il polso e lo storico restano in
+  Clienti, la temperatura mantiene la scelta manuale. La variazione di sette
+  giorni somma le variazioni effettive del cliente su tutti i cantieri. La nota
+  di nuova richiesta viene aggiunta solo spuntando la proposta.
 
 ## Preventivi
 
