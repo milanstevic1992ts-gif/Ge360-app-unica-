@@ -86,7 +86,26 @@ object EstimateLifecycleUi {
         textDialog(context, "Storico ${estimate.number}", text)
     }
 
+    /**
+     * Passo 1b: l'accettazione apre "Preventivo accettato", che crea anche il
+     * cantiere con fasi, materiali e promemoria. Se quella schermata non c'e'
+     * (build senza modulo app) resta il popup di sempre.
+     */
     private fun acceptDialog(context: Context, estimate: EstimateRecord, onApplied: () -> Unit) {
+        if (estimate.ge360Id.isNotBlank()) {
+            val opened = runCatching {
+                context.startActivity(android.content.Intent().setClassName(context.packageName, ACCEPTED_SCREEN)
+                    .putExtra(ACCEPTED_EXTRA, estimate.ge360Id))
+            }.isSuccess
+            if (opened) return
+        }
+        classicAcceptDialog(context, estimate, onApplied)
+    }
+
+    private const val ACCEPTED_SCREEN = "it.edilmilan.ge360.EstimateAcceptedActivity"
+    private const val ACCEPTED_EXTRA = "it.edilmilan.ge360.extra.ACCEPT_ESTIMATE_ID"
+
+    private fun classicAcceptDialog(context: Context, estimate: EstimateRecord, onApplied: () -> Unit) {
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 18), dp(context, 10), dp(context, 18), dp(context, 8))

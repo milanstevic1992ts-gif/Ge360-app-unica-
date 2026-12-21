@@ -21,6 +21,7 @@
         android:theme="@style/Theme.GE360">
 
         <activity android:name=".LogisticsActivity" android:exported="false" />
+        <activity android:name=".EstimateAcceptedActivity" android:exported="false" />
         <activity android:name=".DailyReportEngineActivity" android:exported="false" />
         <activity android:name=".JarvisOperationsActivity" android:exported="false" />
         <activity android:name=".AgentInboxActivity" android:exported="false" />

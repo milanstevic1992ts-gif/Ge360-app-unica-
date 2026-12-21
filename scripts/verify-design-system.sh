@@ -18,6 +18,9 @@ core/common/src/main/java/it/edilmilan/ge360/core/common/ui/GeBlocks.kt
 app/src/main/java/it/edilmilan/ge360/TodayFragment.kt
 app/src/main/java/it/edilmilan/ge360/TodayList.kt
 feature/spese/src/main/java/it/edilmilan/ge360/spese/ExpensesActivity.kt
+feature/clienti/src/main/java/it/edilmilan/ge360/clienti/ClientJourneyUi.kt
+feature/preventivi/src/main/java/it/edilmilan/ge360/preventivi/EstimateWhatsApp.kt
+app/src/main/java/it/edilmilan/ge360/EstimateAcceptedActivity.kt
 "
 
 failures=0
