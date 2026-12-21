@@ -49,6 +49,7 @@ object TerraceConfigurator {
             TerraceTemplate.voices(options).any { it.code == item.priceListCode && it.measure == m }
         }?.quantity ?: 0.0
         val numberInput = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        val extras = TerraceTemplate.extrasOf(estimate.items).toMutableList()
 
         fun caption(text: String) = TextView(context).apply {
             this.text = text
@@ -71,7 +72,7 @@ object TerraceConfigurator {
                     isChecked = v.key !in skip
                     setOnCheckedChangeListener { _, on -> if (on) skip.remove(v.key) else skip.add(v.key) }
                 }
-                val price = context.geInput(hint = "€/${v.measure.unit}", inputType = numberInput, initial = prices[v.key].orEmpty())
+                val price = context.geInput(hint = if (v.measure == TerraceTemplate.Measure.BODY) "€" else "€/${v.measure.unit}", inputType = numberInput, initial = prices[v.key].orEmpty())
                 price.doAfterTextChanged { prices[v.key] = it?.toString().orEmpty() }
                 voiceBox.addView(LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -116,14 +117,69 @@ object TerraceConfigurator {
         }
 
         root.addView(context.geSectionLabel("Lavorazioni e prezzi"), params(GeSpace.LG))
-        root.addView(caption("Togli la spunta a quello che non serve. Il prezzo vuoto si mette dopo nel carrello."))
+        root.addView(caption("Allestimento e smaltimenti sono già spuntati, a corpo. Togli la spunta a quello che non " +
+            "serve. Il prezzo vuoto si mette dopo nel carrello."))
         root.addView(voiceBox)
         renderVoices()
+
+        root.addView(context.geSectionLabel("Fuori standard"), params(GeSpace.LG))
+        val extraBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        fun renderExtras() {
+            extraBox.removeAllViews()
+            if (extras.isEmpty()) extraBox.addView(caption("Nessuna lavorazione in più."))
+            extras.toList().forEach { x ->
+                extraBox.addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(TextView(context).apply {
+                        text = x.title + " · " + (if (x.unit == "corpo") "a corpo" else money(x.quantity) + " " + x.unit) +
+                            (if (x.price > 0.0) " · " + money(x.price) + " €" else " · prezzo da mettere")
+                        textSize = GeType.BODY
+                        setTextColor(Ge360Brand.Text)
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(context.geLinkButton("Togli") { extras.remove(x); renderExtras() })
+                }, params(GeSpace.XS))
+            }
+        }
+        root.addView(extraBox)
+        renderExtras()
+        root.addView(context.geSecondaryButton("+ Altra lavorazione") {
+            var unit = "corpo"
+            context.geBottomSheet("Altra lavorazione", "Una lavorazione fuori standard, con il suo prezzo") { body, sheet ->
+                val title = context.geInput(hint = "Nome, es. Sostituzione scarico")
+                val text = context.geInput(hint = "Descrizione per il cliente", singleLine = false)
+                val qty = context.geInput(hint = "Quantità", inputType = numberInput)
+                val price = context.geInput(hint = "Prezzo €", inputType = numberInput)
+                body.addView(title, params())
+                body.addView(text, params())
+                body.addView(context.geFilterRow(listOf("A corpo", "m²", "m"), "A corpo") {
+                    unit = if (it == "A corpo") "corpo" else it
+                    qty.visibility = if (unit == "corpo") android.view.View.GONE else android.view.View.VISIBLE
+                }, params())
+                qty.visibility = android.view.View.GONE
+                body.addView(qty, params())
+                body.addView(price, params())
+                body.addView(context.gePrimaryButton("Aggiungi") {
+                    val q = if (unit == "corpo") 1.0 else parseOrNull(qty.text.toString())
+                    val p = if (price.text.isBlank()) 0.0 else parseOrNull(price.text.toString())
+                    when {
+                        title.text.isBlank() -> title.error = "Scrivi il nome"
+                        q == null || q <= 0.0 -> qty.error = "Metti la quantità"
+                        p == null -> price.error = "Prezzo non valido"
+                        else -> {
+                            extras += TerraceTemplate.Extra(java.util.UUID.randomUUID().toString(), title.text.toString(),
+                                text.text.toString(), unit, q, p)
+                            renderExtras(); sheet.dismiss()
+                        }
+                    }
+                }, context.geButtonParams(GeSpace.LG))
+            }.show()
+        }, context.geButtonParams())
 
         root.addView(context.geLinkButton("Vedi tutta la scritta") {
             context.geBottomSheet(TerraceTemplate.TITLE.uppercase(Locale.ITALY), "Come la legge il cliente") { body, _ ->
                 body.addView(TextView(context).apply {
-                    text = TerraceTemplate.description(options, skip)
+                    text = TerraceTemplate.description(options, skip, extras)
                     textSize = GeType.BODY_SM
                     setTextColor(Ge360Brand.Text)
                     setTextIsSelectable(true)
@@ -143,7 +199,8 @@ object TerraceConfigurator {
             }
             val active = TerraceTemplate.voices(options).filterNot { it.key in skip }
             if (active.isEmpty()) { Toast.makeText(context, "Spunta almeno una lavorazione", Toast.LENGTH_LONG).show(); return }
-            val missing = active.map { it.measure }.distinct().filter { (quantities[it] ?: 0.0) <= 0.0 }
+            val missing = active.map { it.measure }.distinct()
+                .filter { it != TerraceTemplate.Measure.BODY && (quantities[it] ?: 0.0) <= 0.0 }
             if (missing.isNotEmpty()) {
                 inputs[missing.first()]?.error = "Metti la misura"; return
             }
@@ -153,10 +210,10 @@ object TerraceConfigurator {
                 if (p == null) { Toast.makeText(context, "${v.title}: prezzo non valido", Toast.LENGTH_LONG).show(); return }
                 unitPrices[v.key] = p
             }
-            TerraceTemplate.apply(estimate, options, quantities, unitPrices, skip)
+            TerraceTemplate.apply(estimate, options, quantities, unitPrices, skip, extras)
             sheet.dismiss()
             onApplied()
-            Toast.makeText(context, "Terrazza nel preventivo: ${active.size} lavorazioni", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Terrazza nel preventivo: ${active.size + extras.size} lavorazioni", Toast.LENGTH_LONG).show()
         }
 
         context.geBottomSheet(TerraceTemplate.TITLE, "Ogni lavorazione con il suo prezzo") { body, sheet ->
@@ -167,6 +224,9 @@ object TerraceConfigurator {
             body.addView(context.geSecondaryButton("Annulla") { sheet.dismiss() }, context.geButtonParams())
         }.show()
     }
+
+    private fun parseOrNull(text: String): Double? =
+        SimpleEstimatePricing.parseNumber(text)?.takeIf { it.isFinite() && it >= 0.0 }
 
     private fun money(v: Double): String = if (v % 1.0 == 0.0) v.toLong().toString()
         else String.format(Locale.ITALY, "%.2f", v)

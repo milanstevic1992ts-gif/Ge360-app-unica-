@@ -211,7 +211,9 @@ Test: `BathroomTemplateTest`, `SurfaceWorkRulesTest`.
 - Strada B, posa su posa: rimozione delle piastrelle che suonano a vuoto,
   raschiatura, livellamento con Geolite, aggrappante, impermeabilizzazione tipo
   Nanoflex con rete.
-- Sempre: posa piastrelle, fugatura, battiscopa.
+- Sempre: allestimento del cantiere, smaltimento macerie secondo legge e smaltimento dei
+  rifiuti delle lavorazioni (a corpo, attivi di default); posa piastrelle, fugatura, battiscopa.
+- "Altra lavorazione": voci fuori standard `TERRAZZA-ALTRO` (nome, descrizione, a corpo/m²/m, prezzo).
 - Pareti: niente, rasatura oppure rasatura armata (una o l'altra), poi fissativo e pittura.
 - Ogni voce si puo' togliere; le scelte stanno nella nota della prima voce
   (`[GE360_TERRAZZA]`) e riaprendo si ritrovano. Test: `TerraceTemplateTest`.

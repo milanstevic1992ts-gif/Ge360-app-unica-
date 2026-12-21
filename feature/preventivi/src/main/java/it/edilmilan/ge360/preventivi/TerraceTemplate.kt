@@ -10,7 +10,9 @@ import java.util.UUID
  * - strada A (demolizione: piastrelle, massetto, nuovo massetto, guaina) oppure
  *   strada B (posa su posa); con la guaina il Nanoflex non serve, quindi e' solo in B;
  * - pareti: niente, rasatura normale oppure rasatura armata (una o l'altra),
- *   poi fissativo e pittura.
+ *   poi fissativo e pittura;
+ * - allestimento e smaltimenti (macerie e rifiuti) a corpo, attivi di default;
+ * - ogni voce si toglie; "Altra lavorazione" per quelle fuori standard.
  *
  * Regole pure con test ([TerraceTemplateTest]).
  */
@@ -23,12 +25,30 @@ object TerraceTemplate {
     enum class Path { DEMOLISH, OVERLAY }
     enum class Walls { NONE, NORMAL, ARMED }
     /** Da quale misura prende la quantita' la voce. */
-    enum class Measure(val unit: String) { FLOOR("m²"), SKIRTING("m"), WALLS("m²") }
+    enum class Measure(val unit: String) { FLOOR("m²"), SKIRTING("m"), WALLS("m²"), BODY("corpo") }
+
+    /** Lavorazione fuori standard scritta a mano ("Altra lavorazione"). */
+    data class Extra(val id: String, val title: String, val text: String, val unit: String, val quantity: Double, val price: Double)
+    const val EXTRA_CODE = PREFIX + "ALTRO"
 
     data class Options(val path: Path = Path.DEMOLISH, val walls: Walls = Walls.NONE)
     data class Voice(val key: String, val title: String, val text: String, val measure: Measure) {
         val code: String get() = PREFIX + key
     }
+
+    private val setup = Voice("S1", "Allestimento del cantiere",
+        "Protezione con teli e cartoni dei pavimenti e delle parti lungo il percorso dall'ingresso alla terrazza. " +
+            "Delimitazione della zona di lavoro e predisposizione dei punti di carico e scarico del materiale. Le " +
+            "protezioni restano per tutta la durata dei lavori e vengono tolte alla fine.", Measure.BODY)
+    private val disposal = listOf(
+        Voice("S2", "Smaltimento e trasporto delle macerie secondo legge",
+            "Insacco, carico e trasporto delle macerie delle demolizioni a un impianto di recupero autorizzato, come " +
+                "previsto dal D.Lgs. 152/2006. Il materiale viaggia accompagnato dal formulario di identificazione dei " +
+                "rifiuti (FIR), di cui viene consegnata copia.", Measure.BODY),
+        Voice("S3", "Smaltimento dei rifiuti delle lavorazioni",
+            "Raccolta, separazione, trasporto e smaltimento a norma degli imballi, degli sfridi e di tutti i materiali di " +
+                "risulta prodotti durante i lavori. Non resta niente in cantiere.", Measure.BODY)
+    )
 
     private val demolish = listOf(
         Voice("A1", "Rimozione delle piastrelle esistenti",
@@ -90,6 +110,7 @@ object TerraceTemplate {
 
     /** Tutte le voci possibili per le scelte fatte, nell'ordine di cantiere. */
     fun voices(o: Options): List<Voice> = buildList {
+        add(setup)
         addAll(if (o.path == Path.DEMOLISH) demolish else overlay)
         addAll(floorCommon)
         when (o.walls) {
@@ -97,18 +118,26 @@ object TerraceTemplate {
             Walls.NORMAL -> { add(normalSkim); addAll(wallFinish) }
             Walls.ARMED -> { add(armedSkim); addAll(wallFinish) }
         }
+        addAll(disposal)
     }
 
     fun intro(o: Options): String =
         if (o.path == Path.DEMOLISH) "Rifacimento completo con demolizione del pavimento e del massetto."
         else "Posa su posa: le nuove piastrelle si posano sulle vecchie, preparate per l'aggrappo."
 
-    fun description(o: Options, skip: Set<String> = emptySet()): String = buildString {
+    fun description(o: Options, skip: Set<String> = emptySet(), extras: List<Extra> = emptyList()): String = buildString {
         append(intro(o)).append(" Ogni lavorazione è una voce separata, con il suo prezzo.")
-        voices(o).filterNot { it.key in skip }.forEachIndexed { i, v ->
-            append("\n\n").append(i + 1).append(". ").append(v.title).append(" (").append(v.measure.unit).append(").\n")
-                .append(v.text)
+        val all = voices(o).filterNot { it.key in skip }.map { Triple(it.title, it.measure.unit, it.text) } +
+            extras.map { Triple(it.title, it.unit, it.text) }
+        all.forEachIndexed { i, (title, unit, text) ->
+            append("\n\n").append(i + 1).append(". ").append(title).append(" (").append(unit).append(")")
+            if (text.isNotBlank()) append(".\n").append(text)
         }
+    }
+
+    /** Le lavorazioni fuori standard gia' nel preventivo. */
+    fun extrasOf(items: List<EstimateItem>): List<Extra> = items.filter { it.priceListCode == EXTRA_CODE }.map {
+        Extra(it.ge360Id, it.name, it.description, it.unit, it.quantity, it.unitPrice)
     }
 
     fun encode(o: Options): String = "$NOTE_MARKER path=${o.path.name};walls=${o.walls.name}"
@@ -136,29 +165,43 @@ object TerraceTemplate {
         quantities: Map<Measure, Double>,
         prices: Map<String, Double>,
         skip: Set<String> = emptySet(),
-        existing: List<EstimateItem> = emptyList()
+        existing: List<EstimateItem> = emptyList(),
+        extras: List<Extra> = emptyList()
     ): List<EstimateItem> {
-        val byCode = existing.filter(::isTemplateItem).associateBy { it.priceListCode }
+        val byCode = existing.filter { isTemplateItem(it) && it.priceListCode != EXTRA_CODE }.associateBy { it.priceListCode }
+        val extraById = existing.filter { it.priceListCode == EXTRA_CODE }.associateBy { it.ge360Id }
+        val extraItems = extras.filter { it.title.isNotBlank() }.map { x ->
+            (extraById[x.id]?.copy() ?: EstimateItem(ge360Id = x.id.ifBlank { UUID.randomUUID().toString() })).apply {
+                priceListCode = EXTRA_CODE
+                section = ROOM; room = ROOM; category = "Terrazza · fuori standard"
+                name = x.title.trim(); description = x.text.trim()
+                unit = x.unit.ifBlank { "corpo" }
+                priceMode = if (unit == "corpo") "body" else "unit"
+                quantity = if (unit == "corpo") 1.0 else x.quantity.coerceAtLeast(0.0)
+                unitPrice = x.price.coerceAtLeast(0.0)
+                included = true; optional = false
+            }
+        }
         return voices(o).filterNot { it.key in skip }.mapIndexed { i, v ->
             (byCode[v.code]?.copy() ?: EstimateItem(ge360Id = UUID.randomUUID().toString())).apply {
                 priceListCode = v.code
                 section = ROOM; room = ROOM; category = "Terrazza"
                 name = v.title
                 description = v.text
-                quantity = (quantities[v.measure] ?: 0.0).coerceAtLeast(0.0)
-                unit = v.measure.unit; priceMode = "unit"
+                quantity = if (v.measure == Measure.BODY) 1.0 else (quantities[v.measure] ?: 0.0).coerceAtLeast(0.0)
+                unit = v.measure.unit; priceMode = if (v.measure == Measure.BODY) "body" else "unit"
                 unitPrice = (prices[v.key] ?: 0.0).coerceAtLeast(0.0)
                 included = true; optional = false
                 val kept = internalNote.lineSequence().filterNot { it.startsWith(NOTE_MARKER) }.filter { it.isNotBlank() }.toList()
                 internalNote = (if (i == 0) kept + encode(o) else kept).joinToString("\n")
             }
-        }
+        } + extraItems
     }
 
     /** Toglie le voci della terrazza di prima e mette le nuove; il resto resta com'e'. */
     fun apply(record: EstimateRecord, o: Options, quantities: Map<Measure, Double>, prices: Map<String, Double>,
-              skip: Set<String> = emptySet()) {
-        val fresh = items(o, quantities, prices, skip, record.items)
+              skip: Set<String> = emptySet(), extras: List<Extra> = emptyList()) {
+        val fresh = items(o, quantities, prices, skip, record.items, extras)
         val keep = record.items.filterNot(::isTemplateItem)
         record.items.clear()
         record.items.addAll(keep + fresh)

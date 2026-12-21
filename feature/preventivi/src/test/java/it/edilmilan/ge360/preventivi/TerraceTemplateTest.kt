@@ -13,19 +13,19 @@ class TerraceTemplateTest {
     private fun keys(o: Options) = TerraceTemplate.voices(o).map { it.key }
 
     @Test fun demolitionRebuildsScreedAndMembraneWithoutNanoflex() {
-        assertEquals(listOf("A1", "A2", "A3", "A4", "C2", "C3", "C4"), keys(Options(Path.DEMOLISH)))
+        assertEquals(listOf("S1", "A1", "A2", "A3", "A4", "C2", "C3", "C4", "S2", "S3"), keys(Options(Path.DEMOLISH)))
     }
 
     @Test fun overlayPreparesOldTilesAndUsesNanoflex() {
-        assertEquals(listOf("B1", "B2", "B3", "B4", "C1", "C2", "C3", "C4"), keys(Options(Path.OVERLAY)))
+        assertEquals(listOf("S1", "B1", "B2", "B3", "B4", "C1", "C2", "C3", "C4", "S2", "S3"), keys(Options(Path.OVERLAY)))
         assertTrue(TerraceTemplate.description(Options(Path.OVERLAY)).contains("Nanoflex"))
         assertFalse(TerraceTemplate.description(Options(Path.DEMOLISH)).contains("Nanoflex"))
     }
 
     @Test fun wallsAreNormalOrArmedThenPrimerAndPaint() {
-        assertEquals(listOf("D1", "D3", "D4"), keys(Options(walls = Walls.NORMAL)).takeLast(3))
+        assertEquals(listOf("D1", "D3", "D4"), keys(Options(walls = Walls.NORMAL)).dropLast(2).takeLast(3))
         val armed = keys(Options(walls = Walls.ARMED))
-        assertEquals(listOf("D2", "D3", "D4"), armed.takeLast(3))
+        assertEquals(listOf("D2", "D3", "D4"), armed.dropLast(2).takeLast(3))
         assertFalse("D1" in armed)
     }
 
@@ -33,13 +33,16 @@ class TerraceTemplateTest {
         val r = EstimateRecord(items = mutableListOf(EstimateItem(ge360Id = "altro", name = "Voce mia", unitPrice = 50.0, priceMode = "body", unit = "corpo")))
         TerraceTemplate.apply(r, Options(Path.DEMOLISH, Walls.NORMAL),
             mapOf(Measure.FLOOR to 20.0, Measure.SKIRTING to 15.0, Measure.WALLS to 30.0),
-            mapOf("A1" to 10.0, "C4" to 8.0, "D4" to 6.0), skip = setOf("D3"))
+            mapOf("A1" to 10.0, "C4" to 8.0, "D4" to 6.0, "S1" to 300.0), skip = setOf("D3", "S3"),
+            extras = listOf(TerraceTemplate.Extra("", "Sostituzione scarico", "Nuovo scarico a pavimento.", "corpo", 0.0, 150.0)))
         val t = r.items.filter(TerraceTemplate::isTemplateItem)
-        assertEquals(9, t.size)
+        assertEquals(12, t.size)
+        assertEquals(1.0, t.first { it.priceListCode == "TERRAZZA-S1" }.quantity, 0.0)
+        assertEquals("Sostituzione scarico", TerraceTemplate.extrasOf(r.items).single().title)
         assertEquals("m", t.first { it.priceListCode == "TERRAZZA-C4" }.unit)
         assertEquals(15.0, t.first { it.priceListCode == "TERRAZZA-C4" }.quantity, 0.0)
         assertFalse(t.any { it.priceListCode == "TERRAZZA-D3" })
-        assertEquals(50.0 + 200.0 + 120.0 + 180.0, recalculateEstimate(r).finalTotal, 0.001)
+        assertEquals(50.0 + 200.0 + 120.0 + 180.0 + 300.0 + 150.0, recalculateEstimate(r).finalTotal, 0.001)
     }
 
     @Test fun reopeningKeepsChoicesAndIds() {
