@@ -235,35 +235,34 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
         save(current)
     }
 
-    fun addInteraction(clientId: Long, signal: String, reason: String, detail: String): Int {
-        val client = get(clientId) ?: return 50
+    fun addInteraction(clientId: Long, signal: String, reason: String, detail: String,
+                       requestNote: String? = null, expected: ClientRecord? = null): Int = writableDatabase.atomicWrite {
+        val db = writableDatabase
+        val client = get(clientId) ?: error("Cliente non disponibile")
+        require(expected == null || (client.ge360Id == expected.ge360Id && client.pulse == expected.pulse &&
+            client.temperature == expected.temperature)) { "Cliente aggiornato, riapri la scheda" }
         val newPulse = RelationshipRules.preview(client.pulse, client.temperature, signal).pulse
         val actualDelta = newPulse - client.pulse
         val now = System.currentTimeMillis()
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            val row = ContentValues().apply {
-                put("client_id", clientId)
-                put("signal", signal.trim())
-                put("reason", reason.trim())
-                put("detail", detail.trim())
-                put("delta", actualDelta)
-                put("pulse_after", newPulse)
-                put("created_at", now)
-            }
-            db.insertOrThrow("relationship_interactions", null, row)
-            val update = ContentValues().apply {
-                put("pulse", newPulse)
-                put("last_interaction_at", now)
-                put("updated_at", now)
-            }
-            db.update("clients", update, "id=?", arrayOf(clientId.toString()))
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
+        val row = ContentValues().apply {
+            put("client_id", clientId)
+            put("signal", signal.trim())
+            put("reason", reason.trim())
+            put("detail", detail.trim())
+            put("delta", actualDelta)
+            put("pulse_after", newPulse)
+            put("created_at", now)
         }
-        return newPulse
+        db.insertOrThrow("relationship_interactions", null, row)
+        val update = ContentValues().apply {
+            put("pulse", newPulse)
+            if (!requestNote.isNullOrBlank()) put("notes",
+                listOf(client.notes, requestNote).filter { it.isNotBlank() }.joinToString("\n"))
+            put("last_interaction_at", now)
+            put("updated_at", now)
+        }
+        requireSingleUpdate(db.update("clients", update, "id=?", arrayOf(clientId.toString())))
+        newPulse
     }
 
     fun pulseChange(clientId: Long, since: Long): Int = readableDatabase.rawQuery(

@@ -74,6 +74,7 @@ internal fun LiveJobsite.renderOverview(body: LinearLayout, data: LiveDataSet) =
         body.addView(geStatusRow("${client.temperature} · polso ${client.pulse}",
             "Ultimi 7 giorni", (if (delta > 0) "+" else "") + delta,
             if (delta < 0) GeTone.DANGER else GeTone.SUCCESS))
+        body.addView(impressionChoices(data))
         data.last?.let { hint("Ultima · ${it.reason} · ${stampText(it.createdAt)}") }
             ?: hint("Nessuna impressione registrata")
     }
