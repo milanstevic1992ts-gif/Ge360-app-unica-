@@ -109,3 +109,14 @@ internal object DocumentReconciliation {
         return Report(rows,false,warnings)
     }
 }
+
+fun unresolvedSiteDocuments(rows: List<ScannerDocument>, expenses: Set<String>): Int = rows.count { row ->
+    when {
+        row.type == "DDT" -> DocumentReconciliation.owners(rows, row.ge360Id).singleOrNull()
+            ?.let { DocumentReconciliation.validLinks(it, rows) } != true
+        row.ddtReconciliation.isNotBlank() && !DocumentReconciliation.validLinks(row, rows) -> true
+        row.expenseGe360Id.isNotBlank() -> row.expenseGe360Id !in expenses
+        else -> row.type in setOf("FATTURA", "SCONTRINO", "RICEVUTA") &&
+            row.status !in setOf(DocumentStore.STATUS_NO_EXPENSE, DocumentStore.STATUS_INVOICE_PAID)
+    }
+}
