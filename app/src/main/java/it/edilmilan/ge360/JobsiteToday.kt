@@ -1,0 +1,97 @@
+package it.edilmilan.ge360
+
+import it.edilmilan.ge360.SiteDayPlanner.PhaseDay
+import it.edilmilan.ge360.SiteDayPlanner.Site
+import it.edilmilan.ge360.SiteDayPlanner.Task
+import it.edilmilan.ge360.centrocantiere.JobsiteTodoPolicy
+import java.text.Normalizer
+import java.time.LocalDate
+import java.util.Locale
+
+/** Regole della pagina «Oggi», della chiusura giornata e della ricerca in archivio. Senza Android, con test. */
+internal object JobsiteToday {
+    /** [late]: voci con la data passata e non ancora fatte. [undated]: la prima fase, se il cantiere non ha date. */
+    data class Focus(val current: List<PhaseDay>, val late: List<Task>, val next: PhaseDay?, val undated: List<Task>)
+
+    /** Burocrazia e pratiche hanno la loro lista: non sono fasi di lavoro. */
+    fun works(site: Site): Site = site.copy(tasks = site.tasks.filter { it.phase !in JobsiteTodoPolicy.PHASES && it.counts })
+
+    fun focus(all: Site, today: LocalDate): Focus {
+        val site = works(all)
+        val late = site.tasks.filter { task ->
+            !task.done && !SiteDayPlanner.covers(task, today) && lastDay(task)?.isBefore(today) == true
+        }.sortedBy { it.order }
+        val dated = site.tasks.any { it.start != null }
+        val open = site.tasks.filter { !it.done }.sortedBy { it.order }
+        return Focus(SiteDayPlanner.phasesOn(site, today), late, SiteDayPlanner.nextPhase(site, today),
+            if (dated) emptyList() else open.filter { it.phase == open.first().phase })
+    }
+
+    private fun lastDay(task: Task): LocalDate? = task.start?.let { start -> task.end?.takeIf { !it.isBefore(start) } ?: start }
+
+    /** Il prossimo giorno, entro una settimana, in cui su questo cantiere c'e' ancora da fare. */
+    fun nextWorkDay(all: Site, today: LocalDate): LocalDate? {
+        val site = works(all)
+        return (1L..7L).map { today.plusDays(it) }.firstOrNull { day -> SiteDayPlanner.phasesOn(site, day).any { !it.done } }
+    }
+
+    enum class Kind { LATE, RATE, FIR, BUY, TODO, EXTRA, FINISH }
+    data class Alert(val kind: Kind, val title: String, val detail: String, val value: String = "", val urgent: Boolean = false)
+    data class RateFact(val title: String, val amount: String, val toRequest: Boolean, val threshold: Int?)
+    data class Facts(val late: Int = 0, val rates: List<RateFact> = emptyList(), val progress: Int? = null, val firOpen: Int = 0,
+        val buy: List<String> = emptyList(), val todos: List<String> = emptyList(), val pendingExtras: Int = 0, val allDone: Boolean = false)
+
+    /** Solo quello che chiede qualcosa a Milan: se non c'e' niente la lista e' vuota. */
+    fun alerts(facts: Facts): List<Alert> = buildList {
+        if (facts.late > 0) add(Alert(Kind.LATE, if (facts.late == 1) "1 lavoro in ritardo" else "${facts.late} lavori in ritardo",
+            "Spuntali se sono fatti, oppure sposta la data", urgent = true))
+        facts.rates.filter { it.toRequest }.forEach { add(Alert(Kind.RATE, it.title, "Puoi chiederla adesso", it.amount, true)) }
+        if (facts.progress != null) facts.rates.firstOrNull { !it.toRequest && it.threshold != null && it.threshold - facts.progress in 1..NEAR }
+            ?.let { add(Alert(Kind.RATE, it.title, "Quasi raggiunta: sei al ${facts.progress}%, si chiede al ${it.threshold}%", it.amount)) }
+        if (facts.firOpen > 0) add(Alert(Kind.FIR, if (facts.firOpen == 1) "1 FIR da chiudere" else "${facts.firOpen} FIR da chiudere",
+            "Manca la copia completa", urgent = true))
+        if (facts.buy.isNotEmpty()) add(Alert(Kind.BUY, "Da comprare", shortList(facts.buy), facts.buy.size.toString()))
+        if (facts.todos.isNotEmpty()) add(Alert(Kind.TODO, "In scadenza", shortList(facts.todos), facts.todos.size.toString(), true))
+        if (facts.pendingExtras > 0) add(Alert(Kind.EXTRA, "Modifiche da far confermare",
+            "Lavori aggiunti o tolti senza il sì del cliente", facts.pendingExtras.toString()))
+        if (facts.allDone) add(Alert(Kind.FINISH, "Lavori tutti fatti", "Puoi chiudere il cantiere"))
+    }
+
+    private const val NEAR = 5
+
+    fun shortList(names: List<String>, max: Int = 3): String =
+        names.take(max).joinToString(", ") + when (val left = names.size - max) {
+            in Int.MIN_VALUE..0 -> ""
+            1 -> " e un altro"
+            else -> " e altri $left"
+        }
+
+    const val HALF = 4.0
+    const val FULL = 8.0
+    fun hours(value: Double): String = when (value) {
+        FULL -> "intera"
+        HALF -> "mezza"
+        else -> SiteDayPlanner.number(value) + " h"
+    }
+
+    /** Aggiunge al rapportino solo le righe nuove: quello che c'e' gia' scritto non si tocca. */
+    fun merge(old: String, lines: List<String>): String {
+        fun key(line: String) = line.trim().removePrefix("•").trim().lowercase(Locale.ITALIAN)
+        val present = old.lines().map(::key).toMutableSet()
+        val fresh = lines.filter { it.isNotBlank() && present.add(key(it)) }.map { "• " + it.trim() }
+        return (listOf(old.trim()) + fresh).filter { it.isNotBlank() }.joinToString("\n")
+    }
+
+    data class Item(val at: Long, val kind: String, val title: String, val detail: String, val search: String = "", val id: String = "")
+
+    private fun plain(text: String) = Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ITALIAN)
+
+    /** Tutte le parole cercate devono comparire, in qualunque ordine; accenti e maiuscole non contano. */
+    fun find(items: List<Item>, kind: String?, query: String): List<Item> {
+        val words = plain(query).split(Regex("\\s+")).filter { it.isNotBlank() }
+        return items.filter { item ->
+            (kind == null || item.kind == kind) &&
+                (words.isEmpty() || plain("${item.kind} ${item.title} ${item.detail} ${item.search}").let { text -> words.all { it in text } })
+        }.sortedByDescending { it.at }
+    }
+}

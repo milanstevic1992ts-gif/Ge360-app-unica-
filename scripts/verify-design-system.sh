@@ -45,7 +45,16 @@ feature/preventivi/src/main/java/it/edilmilan/ge360/preventivi/SiteExtra.kt
 app/src/test/java/it/edilmilan/ge360/SiteExtraTest.kt
 app/src/main/java/it/edilmilan/ge360/LiveExtra.kt
 app/src/main/java/it/edilmilan/ge360/LiveImpression.kt
-app/src/main/java/it/edilmilan/ge360/LiveOverview.kt
+app/src/main/java/it/edilmilan/ge360/JobsiteMoneyPage.kt
+app/src/main/java/it/edilmilan/ge360/JobsitePageKit.kt
+app/src/main/java/it/edilmilan/ge360/JobsiteTodayPage.kt
+app/src/main/java/it/edilmilan/ge360/JobsitePhasesPage.kt
+app/src/main/java/it/edilmilan/ge360/JobsiteArchivePage.kt
+app/src/main/java/it/edilmilan/ge360/JobsiteToday.kt
+app/src/main/java/it/edilmilan/ge360/JobsiteDayStore.kt
+app/src/main/java/it/edilmilan/ge360/CloseDayActivity.kt
+app/src/test/java/it/edilmilan/ge360/JobsiteTodayTest.kt
+feature/centrocantiere/src/main/java/it/edilmilan/ge360/centrocantiere/JobsiteHubActivity.kt
 core/common/src/main/java/it/edilmilan/ge360/core/common/JobsiteFlow.kt
 app/src/main/java/it/edilmilan/ge360/LiveJobsite.kt
 feature/clienti/src/main/java/it/edilmilan/ge360/clienti/RelationshipRules.kt

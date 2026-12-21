@@ -15,7 +15,7 @@ import java.time.LocalDate
 
 internal fun LiveJobsite.requestSal(data: LiveDataSet, sal: Sal) = with(screen) {
     val cents = Money.cents(sal.amount)
-    if (cents <= 0 || sal.title.isBlank()) return@with alert("Completa il SAL in Lavori")
+    if (cents <= 0 || sal.title.isBlank()) return@with alert("Completa il SAL in Avanzamento e SAL")
     val due = LiveRules.date(sal.dueDate)?.format(liveDate) ?: "da completare"
     val message = LiveRules.sal(data.client?.firstName.orEmpty(), sal.title, cents,
         data.progress, data.done, data.next, PaymentRates.threshold(sal.note) != null)

@@ -142,3 +142,86 @@ fun Context.geButtonParams(top: Int = GeSpace.SM): LinearLayout.LayoutParams =
     LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         topMargin = dp(top)
     }
+
+/**
+ * Riga da spuntare, comoda anche con i guanti: tutta la riga si tocca, non solo
+ * la casella. TalkBack legge titolo, dettaglio e se e' fatta.
+ */
+fun Context.geCheckRow(title: String, detail: String = "", checked: Boolean, onToggle: () -> Unit): LinearLayout =
+    LinearLayout(this).apply {
+        Ge360Brand.sync(context)
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(GeTouch.COMFORTABLE)
+        isClickable = true
+        isFocusable = true
+        contentDescription = listOf(title, detail, if (checked) "fatto" else "da fare").filter { it.isNotBlank() }.joinToString(", ")
+        setOnClickListener { onToggle() }
+        addView(android.widget.CheckBox(context).apply {
+            isChecked = checked
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            buttonTintList = android.content.res.ColorStateList.valueOf(if (checked) Ge360Brand.Success else Ge360Brand.Accent)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = dp(GeSpace.SM)
+        })
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            setPadding(0, dp(GeSpace.SM), 0, dp(GeSpace.SM))
+            addView(TextView(context).apply {
+                text = title
+                textSize = GeType.H3
+                setTextColor(if (checked) Ge360Brand.TextSecondary else Ge360Brand.Text)
+            })
+            if (detail.isNotBlank()) addView(TextView(context).apply {
+                text = detail
+                textSize = GeType.BODY_SM
+                setTextColor(Ge360Brand.TextSecondary)
+            })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    }
+
+/** Schede in alto a larghezza uguale, tutte visibili senza scorrere, con la riga sotto quella aperta. */
+class GeTabRow internal constructor(context: Context, private val options: List<String>, onSelect: (String) -> Unit) : LinearLayout(context) {
+    private val labels = linkedMapOf<String, TextView>()
+    private val lines = linkedMapOf<String, View>()
+
+    init {
+        Ge360Brand.sync(context)
+        orientation = HORIZONTAL
+        options.forEach { option ->
+            val label = TextView(context).apply {
+                text = option
+                textSize = GeType.BODY
+                gravity = Gravity.CENTER
+                minimumHeight = context.dp(GeTouch.MINIMUM)
+            }
+            val line = View(context)
+            labels[option] = label
+            lines[option] = line
+            addView(LinearLayout(context).apply {
+                orientation = VERTICAL
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { select(option); onSelect(option) }
+                addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                addView(line, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(GeSpace.XS)))
+            }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        }
+    }
+
+    fun select(value: String) = options.forEach { option ->
+        val on = option == value
+        labels.getValue(option).apply {
+            setTextColor(if (on) Ge360Brand.Accent else Ge360Brand.TextSecondary)
+            typeface = Typeface.create("sans-serif-medium", if (on) Typeface.BOLD else Typeface.NORMAL)
+            contentDescription = if (on) "$option, scheda aperta" else option
+        }
+        lines.getValue(option).setBackgroundColor(if (on) Ge360Brand.Accent else Ge360Brand.Border)
+    }
+}
+
+fun Context.geTabRow(options: List<String>, selected: String, onSelect: (String) -> Unit): GeTabRow =
+    GeTabRow(this, options, onSelect).apply { select(selected) }

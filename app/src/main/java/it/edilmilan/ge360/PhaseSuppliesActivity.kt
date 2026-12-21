@@ -68,6 +68,7 @@ class PhaseSuppliesActivity : BaseGeActivity() {
 
     private fun render(read: PhaseSuppliesStore.Read) {
         body.addView(gePageTitle(read.job.displayTitle().uppercase(Locale.ITALIAN), "Materiali e attrezzi") { finish() })
+        others(read)
         if (read.steps.isEmpty()) {
             body.addView(geEmptyState("Nessuna fase", "Le fasi arrivano dal preventivo accettato o dalla checklist del cantiere."))
             return
@@ -88,6 +89,18 @@ class PhaseSuppliesActivity : BaseGeActivity() {
                 body.addView(geGroupTitle(title, step.moment.label + "  ·  " + dates))
                 details(read, step)
             }
+        }
+    }
+
+    /** Quello segnato con «Manca qualcosa?» o a mano, fuori dal calcolo delle fasi. */
+    private fun others(read: PhaseSuppliesStore.Read) {
+        val counted = read.steps.flatMap { step -> step.buy.mapNotNull { PhaseSuppliesStore.requestFor(read, step.phase, it)?.ge360Id } }.toSet()
+        val open = read.requests.filter { it.ge360Id !in counted && it.status in setOf("Richiesto", "Approvato") }
+        if (open.isEmpty()) return
+        body.addView(geSectionLabel("Segnati a mano, da comprare"))
+        open.forEach { request ->
+            body.addView(geStatusRow(request.name, SiteDayPlanner.number(request.quantity) + " " + request.unit + " · tocca quando l'hai comprato",
+                "Da comprare", GeTone.ACCENT) { SiteDayUi.write(this, { PhaseSuppliesStore.setBought(this, request, true) }) { load() } })
         }
     }
 

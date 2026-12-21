@@ -5,11 +5,13 @@ helper="feature/giornata/src/main/java/it/edilmilan/ge360/giornata/LaborDaySessi
 activity="feature/giornata/src/main/java/it/edilmilan/ge360/giornata/JobsiteLaborActivity.kt"
 daily="feature/giornata/src/main/java/it/edilmilan/ge360/giornata/DailyStore.kt"
 manifest="feature/giornata/src/main/AndroidManifest.xml"
-hub="feature/centrocantiere/src/main/java/it/edilmilan/ge360/centrocantiere/JobsiteHubActivity.kt"
+# Ore e squadra stanno nella pagina «Soldi»; il costo lo legge LiveJobsite.
+hub="app/src/main/java/it/edilmilan/ge360/JobsiteMoneyPage.kt"
+live="app/src/main/java/it/edilmilan/ge360/LiveJobsite.kt"
 main="app/src/main/java/it/edilmilan/ge360/MainActivity.kt"
 safehome="app/src/main/java/it/edilmilan/ge360/SafeHomeFragment.kt"
 
-for file in "$helper" "$activity" "$daily" "$manifest" "$hub"; do
+for file in "$helper" "$activity" "$daily" "$manifest" "$hub" "$live"; do
   test -s "$file" || { echo "File manodopera cantiere mancante: $file" >&2; exit 1; }
 done
 
@@ -35,8 +37,8 @@ grep -Fq 'dailyStore.laborCostForJobsite' "$activity"
 grep -Fq 'android:name=".JobsiteLaborActivity"' "$manifest"
 grep -Fq 'Ore e squadra' "$hub"
 grep -Fq 'JobsiteLaborActivity::class.java' "$hub"
-grep -Fq 'MANODOPERA' "$hub"
-grep -Fq 'laborCostForJobsite' "$hub"
+grep -Fq 'data.labor' "$hub"
+grep -Fq 'laborCostForJobsite' "$live"
 
 # Le giornate retroattive usano work_sessions, già esportato/importato da Giornata.
 grep -Fq 'root.put("sessions"' "$daily"

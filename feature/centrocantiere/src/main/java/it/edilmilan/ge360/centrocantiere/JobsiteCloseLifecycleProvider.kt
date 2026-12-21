@@ -29,12 +29,11 @@ import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.scanner.FirStore
 
 /**
- * Aggiunge il comando di chiusura direttamente in fondo alle schermate Centro Cantiere.
+ * Aggiunge il comando di chiusura in fondo a Cronologia / lavori.
  *
  * Il provider viene inizializzato da Android all'avvio dell'app e registra un callback
- * leggero sul lifecycle. In questo modo il comando resta unico e coerente sia nel vero
- * Hub Cantiere sia nella schermata Cronologia / lavori, senza duplicare la logica di
- * archiviazione nelle due Activity.
+ * leggero sul lifecycle e aggiunge il comando a Cronologia / lavori. La scheda del cantiere
+ * apre la stessa chiusura ([JobsiteFlow.closing]) dal menu «Altro».
  */
 class JobsiteCloseLifecycleProvider : ContentProvider(), Application.ActivityLifecycleCallbacks {
 
@@ -45,7 +44,8 @@ class JobsiteCloseLifecycleProvider : ContentProvider(), Application.ActivityLif
     }
 
     override fun onActivityResumed(activity: Activity) {
-        if (activity !is JobsiteHubActivity && activity !is JobsiteCenterActivity) return
+        // Nella scheda del cantiere «Fine cantiere» sta nel menu «Altro».
+        if (activity !is JobsiteCenterActivity) return
         refreshCard(activity)
     }
 

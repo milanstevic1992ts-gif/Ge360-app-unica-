@@ -12,6 +12,7 @@ import it.edilmilan.ge360.attrezzi.ResourceRequest
 import it.edilmilan.ge360.attrezzi.ToolsStore
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
+import it.edilmilan.ge360.centrocantiere.JobsiteTodoPolicy
 import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
 import it.edilmilan.ge360.centrocantiere.WorkPhaseRules
 import it.edilmilan.ge360.centrocantiere.WorkflowStatuses
@@ -49,7 +50,7 @@ internal object PhaseSuppliesStore {
     fun read(context: Context, jobsiteId: String, today: LocalDate = SiteDayStore.today()): Read {
         val job = JobsiteStore(context).use { it.getByGe360Id(jobsiteId) } ?: error("Cantiere non trovato")
         val phases = JobsiteWorkflowStore(context).use { it.tasks(jobsiteId) }
-            .filter { it.status != WorkflowStatuses.NOT_NEEDED }
+            .filter { it.status != WorkflowStatuses.NOT_NEEDED && it.phase !in JobsiteTodoPolicy.PHASES }
             .groupBy { it.phase.trim().ifBlank { "Lavorazioni" } }
             .map { (name, tasks) ->
                 PhaseSupplies.PhaseInput(name, tasks.mapNotNull { LiveRules.date(it.operationsDate) }.minOrNull(),
@@ -75,6 +76,17 @@ internal object PhaseSuppliesStore {
         return read.requests.firstOrNull { it.ge360Id == id } ?: read.requests.firstOrNull {
             it.requestedBy == BULK_ORIGIN && PhaseSupplies.key(PhaseSupplies.packName(it.name)) == PhaseSupplies.key(need.name)
         }
+    }
+
+    /** Cosa manca da comprare adesso: richieste aperte e acquisti delle fasi vicine. Legge soltanto. */
+    fun toBuy(context: Context, read: Read): List<String> {
+        val prepared = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY_PREPARED, emptySet()).orEmpty()
+        val open = read.requests.filter { it.status == ResourceRequest.REQUESTED || it.status == "Approvato" }.map { it.name }
+        val soon = read.steps.filter { it.moment == PhaseSupplies.Moment.NOW || it.moment == PhaseSupplies.Moment.NEXT }.flatMap { step ->
+            step.buy.filter { !it.client && requestFor(read, step.phase, it) == null &&
+                requestId(read.job.ge360Id, step.phase, it.name) !in prepared }.map { it.name }
+        }
+        return (open + soon).filter { it.isNotBlank() }.map(PhaseSupplies::packName).distinctBy(PhaseSupplies::key)
     }
 
     /** Mette in lista gli acquisti di una fase. Restituisce solo quelli nuovi. */

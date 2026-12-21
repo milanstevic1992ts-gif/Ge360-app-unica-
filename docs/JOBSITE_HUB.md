@@ -2,22 +2,19 @@
 
 Ogni cantiere usa `jobsiteId` come chiave unica e si apre nel nuovo `JobsiteHubActivity`.
 
-## Hub Cantiere
+## Scheda del cantiere
 
-Il nuovo hub raccoglie gli accessi a:
+`JobsiteHubActivity` ha testata (Chiama, Naviga, Altro) e quattro pagine. Il contenuto lo disegna l'app tramite `JobsiteFlow.page`:
 
-- lavori / avanzamento (Centro Cantiere esistente)
-- ore / giornata
-- preventivi
-- spese
-- documenti / FIR
-- foto
-- attrezzi / materiali
-- planimetrie e documenti cliente
-- appunti cliente
-- appunti interni
+- **Oggi** (`JobsiteTodayPage`): lavori del giorno da spuntare, ritardi, Foto / Presenze / Spesa / Nota, solo gli avvisi che chiedono qualcosa, «Chiudi la giornata».
+- **Fasi** (`JobsitePhasesPage`): tutte le fasi in ordine, aperta quella in corso; piani, checklist, materiali e SAL.
+- **Soldi** (`JobsiteMoneyPage`): da incassare, rate, speso, margine, lavori aggiunti o tolti, ore e compensi.
+- **Archivio** (`JobsiteArchivePage`): una ricerca unica su documenti, FIR, foto, appunti, accordi e planimetrie.
 
-L'azione `it.edilmilan.ge360.action.OPEN_JOBSITE` ora apre `JobsiteHubActivity`; il precedente `JobsiteCenterActivity` resta disponibile come schermata lavori/avanzamento.
+`CloseDayActivity` chiude il giorno in cinque passi e scrive il rapportino già esistente (`daily_reports`). Ogni tocco salva subito.
+Regole senza Android e con test: `JobsiteToday`. Per aprire una pagina precisa: `JobsiteFlow.EXTRA_PAGE`.
+
+L'azione `it.edilmilan.ge360.action.OPEN_JOBSITE` apre `JobsiteHubActivity`; `JobsiteCenterActivity` resta la schermata checklist e cronologia.
 
 ## Cartella cantiere
 

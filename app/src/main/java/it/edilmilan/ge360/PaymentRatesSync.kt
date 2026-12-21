@@ -17,6 +17,7 @@ import it.edilmilan.ge360.centrocantiere.WorkflowStatuses
 import it.edilmilan.ge360.core.common.economy.EconomicEngine as Money
 import it.edilmilan.ge360.preventivi.EstimatePaymentPlan
 import it.edilmilan.ge360.preventivi.EstimateRecord
+import it.edilmilan.ge360.core.common.JobsiteFlow
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Locale
@@ -107,6 +108,7 @@ internal object PaymentRatesSync {
         val id = NOTIFICATION_BASE + (job.id % 1000).toInt()
         val open = PendingIntent.getActivity(app, id,
             SmartNavigation.jobsiteIntent(app, SmartNavigation.Route.JOBSITE_HUB, job.ge360Id)
+                .putExtra(JobsiteFlow.EXTRA_PAGE, JobsiteFlow.MONEY)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val text = lines.joinToString("\n")

@@ -12,6 +12,7 @@ import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
 import it.edilmilan.ge360.centrocantiere.WorkflowStatuses
+import it.edilmilan.ge360.centrocantiere.WorkflowTask
 import it.edilmilan.ge360.galleria.GalleryPhases
 import it.edilmilan.ge360.galleria.GalleryStore
 import java.time.Instant
@@ -38,17 +39,16 @@ internal object SiteDayStore {
     private fun kindOf(kind: ResourceKind) = if (kind == ResourceKind.TOOL) Kind.TOOL else Kind.MATERIAL
     private fun kindOf(kind: Kind) = if (kind == Kind.TOOL) ResourceKind.TOOL else ResourceKind.MATERIAL
 
+    fun plannerTask(t: WorkflowTask) = SiteDayPlanner.Task(t.ge360Id, t.phase, t.title, t.detail, t.status, t.workPackId,
+        t.photoRequired, t.documentRequired, LiveRules.date(t.operationsDate), LiveRules.date(t.operationsEndDate), t.sortOrder)
+
     /** I cantieri aperti, con le voci della checklist e le loro date. */
     fun sites(context: Context): Pair<List<SiteDayPlanner.Site>, Map<String, JobsiteRecord>> {
         val jobs = JobsiteStore(context).use { it.list() }.filter { it.status !in closed && it.ge360Id.isNotBlank() }
         val sites = JobsiteWorkflowStore(context).use { store ->
             jobs.map { job ->
                 SiteDayPlanner.Site(job.ge360Id, job.code, job.displayTitle(), job.clientName,
-                    store.tasks(job.ge360Id).map { t ->
-                        SiteDayPlanner.Task(t.ge360Id, t.phase, t.title, t.detail, t.status, t.workPackId,
-                            t.photoRequired, t.documentRequired, LiveRules.date(t.operationsDate),
-                            LiveRules.date(t.operationsEndDate), t.sortOrder)
-                    })
+                    store.tasks(job.ge360Id).map(::plannerTask))
             }
         }
         return sites to jobs.associateBy { it.ge360Id }

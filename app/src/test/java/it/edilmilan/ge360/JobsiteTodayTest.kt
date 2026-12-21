@@ -1,0 +1,79 @@
+package it.edilmilan.ge360
+
+import it.edilmilan.ge360.JobsiteToday.Facts
+import it.edilmilan.ge360.JobsiteToday.Item
+import it.edilmilan.ge360.JobsiteToday.Kind
+import it.edilmilan.ge360.JobsiteToday.RateFact
+import it.edilmilan.ge360.SiteDayPlanner.Site
+import it.edilmilan.ge360.SiteDayPlanner.Task
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.LocalDate
+
+class JobsiteTodayTest {
+    private val monday = LocalDate.of(2027, 1, 11)
+    private fun task(id: String, phase: String, start: LocalDate?, end: LocalDate? = start, status: String = "Da fare", order: Int = 0) =
+        Task(id, phase, id, status = status, start = start, end = end, order = order)
+    private fun site(vararg tasks: Task) = Site("s", "C1", "Bagno", "Rossi", tasks.toList())
+
+    @Test fun focusShowsTodayLateAndNext() {
+        val focus = JobsiteToday.focus(site(
+            task("Demolizioni", "Demolizione", monday.minusDays(4)),
+            task("Macerie", "Demolizione", monday.minusDays(4), status = "Fatto"),
+            task("Tracce", "Ripristini", monday, monday.plusDays(1)),
+            task("Posa", "Posa", monday.plusDays(3)),
+            task("CILA", "Burocrazia e pratiche", monday)), monday)
+        assertEquals(listOf("Ripristini"), focus.current.map { it.phase })
+        assertEquals(listOf("Demolizioni"), focus.late.map { it.id })
+        assertEquals("Posa", focus.next?.phase)
+        assertTrue(focus.undated.isEmpty())
+    }
+
+    @Test fun weekendInsideAPhaseIsNotLate() {
+        val saturday = monday.plusDays(5)
+        val focus = JobsiteToday.focus(site(task("Posa", "Posa", monday.plusDays(4), monday.plusDays(7))), saturday)
+        assertTrue(focus.current.isEmpty() && focus.late.isEmpty())
+    }
+
+    @Test fun siteWithoutDatesStillShowsTheFirstPhase() {
+        val focus = JobsiteToday.focus(site(task("B", "Posa", null, order = 2), task("A", "Demolizione", null, order = 1)), monday)
+        assertEquals(listOf("A"), focus.undated.map { it.id })
+        assertTrue(JobsiteToday.focus(site(), monday).undated.isEmpty())
+        assertTrue(JobsiteToday.focus(site(task("A", "X", null, status = "Fatto")), monday).undated.isEmpty())
+    }
+
+    @Test fun nextWorkDaySkipsWeekendAndDonePhases() {
+        val friday = monday.plusDays(4)
+        assertEquals(monday.plusDays(7), JobsiteToday.nextWorkDay(site(task("Posa", "Posa", friday, monday.plusDays(8))), friday))
+        assertNull(JobsiteToday.nextWorkDay(site(task("Posa", "Posa", monday.plusDays(1), status = "Fatto")), monday))
+    }
+
+    @Test fun alertsOnlyWhenSomethingIsNeeded() {
+        val far = RateFact("2ª rata", "€ 100", false, 80)
+        assertTrue(JobsiteToday.alerts(Facts(rates = listOf(far), progress = 38)).isEmpty())
+        val near = JobsiteToday.alerts(Facts(rates = listOf(RateFact("1ª rata", "€ 100", false, 40), far), progress = 38)).single()
+        assertEquals(Kind.RATE, near.kind)
+        assertFalse(near.urgent)
+        val all = JobsiteToday.alerts(Facts(late = 1, rates = listOf(RateFact("1ª rata", "€ 100", true, 40)), progress = 41, firOpen = 2,
+            buy = listOf("Colla", "Stucco", "Rasante", "Rete"), todos = listOf("CILA"), pendingExtras = 1, allDone = true))
+        assertEquals(listOf(Kind.LATE, Kind.RATE, Kind.FIR, Kind.BUY, Kind.TODO, Kind.EXTRA, Kind.FINISH), all.map { it.kind })
+        assertEquals("Colla, Stucco, Rasante e un altro", all[3].detail)
+    }
+
+    @Test fun closingTwiceDoesNotRepeatOrErase() {
+        val first = JobsiteToday.merge("Pioggia al mattino", listOf("Tracce chiuse"))
+        assertEquals("Pioggia al mattino\n• Tracce chiuse", first)
+        assertEquals("$first\n• Massetto", JobsiteToday.merge(first, listOf("tracce chiuse", "Massetto", "")))
+        assertEquals("", JobsiteToday.merge("", emptyList()))
+    }
+
+    @Test fun presenceWords() =
+        assertEquals(listOf("intera", "mezza", "6,5 h"), listOf(8.0, 4.0, 6.5).map(JobsiteToday::hours))
+
+    @Test fun searchIgnoresAccentsAndOrder() {
+        val items = listOf(Item(1, "Documenti", "DDT Ferramenta", "n. 12"), Item(3, "Foto", "Umidità parete", "lun 11"), Item(2, "Appunti", "Altezza specchio", ""))
+        assertEquals(listOf(3L), JobsiteToday.find(items, null, "PARETE umidita").map { it.at })
+        assertEquals(listOf(3L, 2L, 1L), JobsiteToday.find(items, null, " ").map { it.at })
+        assertEquals(listOf(1L), JobsiteToday.find(items, "Documenti", "").map { it.at })
+    }
+}

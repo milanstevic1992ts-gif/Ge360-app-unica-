@@ -36,7 +36,7 @@ class Ge360Application : Application() {
         ExpenseInbox.reader = DocumentExpenses::summary
         // Cliente → sopralluogo → preventivo → cantiere: Clienti e Preventivi scrivono in Agenda.
         ClientFlowWiring.install()
-        it.edilmilan.ge360.core.common.JobsiteFlow.overview = LiveJobsite::mount
+        it.edilmilan.ge360.core.common.JobsiteFlow.page = LiveJobsite::mount
         JobsiteClosingActivity.install()
         ClientFolderActivity.install()
         ClientFolderActivity.export = ::exportSheet

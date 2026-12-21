@@ -84,6 +84,8 @@ class GalleryActivity : BaseGeActivity() {
     private var replaceOnImport = false
     private var selectedPhase = PHASE_ALL
     private var cameraTempFile: File? = null
+    /** Arrivo da «Foto» del cantiere: si apre subito la fotocamera, una volta sola. */
+    private var captureOnOpen = false
     private var thumbSizePx = 0
 
     private val galleryLoader = GeReadLoader<Screen>()
@@ -101,6 +103,7 @@ class GalleryActivity : BaseGeActivity() {
         store = GalleryStore(this).managed()
         jobsites = JobsiteStore(this).managed()
         archive = GalleryArchive(this)
+        captureOnOpen = savedInstanceState == null && intent.getBooleanExtra(EXTRA_CAPTURE_NOW, false)
         setContentView(buildScreen())
     }
 
@@ -204,6 +207,10 @@ class GalleryActivity : BaseGeActivity() {
                 jobRows = if (requestedJobId.isBlank()) rows else rows.filter { it.ge360Id == requestedJobId }
                 installJobSpinner(requestedJobId.ifBlank { keepId.orEmpty() })
                 refresh()
+                if (captureOnOpen && selectedJob() != null) {
+                    captureOnOpen = false
+                    capturePhoto()
+                }
             }.onFailure {
                 jobRows = emptyList()
                 installJobSpinner(null)
@@ -838,6 +845,7 @@ class GalleryActivity : BaseGeActivity() {
     }
 
     companion object {
+        const val EXTRA_CAPTURE_NOW = "ge360_gallery_capture_now"
         private const val PHASE_ALL = "TUTTE"
         private const val FAVORITES = "★ Preferite"
 

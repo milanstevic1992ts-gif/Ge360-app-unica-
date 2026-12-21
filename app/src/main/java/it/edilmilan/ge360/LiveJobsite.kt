@@ -7,9 +7,11 @@ import android.widget.Toast
 import it.edilmilan.ge360.cantieri.*
 import it.edilmilan.ge360.centrocantiere.*
 import it.edilmilan.ge360.clienti.*
+import it.edilmilan.ge360.core.common.JobsiteFlow
 import it.edilmilan.ge360.core.common.economy.EconomicEngine as Money
 import it.edilmilan.ge360.core.common.ui.*
 import it.edilmilan.ge360.galleria.*
+import it.edilmilan.ge360.giornata.*
 import it.edilmilan.ge360.preventivi.*
 import it.edilmilan.ge360.scanner.*
 import it.edilmilan.ge360.spese.*
@@ -23,13 +25,23 @@ internal data class LiveDataSet(
     val done: String?, val next: String?, val quote: EstimateRecord?, val changes: List<LiveChange>,
     val board: JobsiteMoneyBoard, val milestones: List<JobsiteMilestone>, val client: ClientRecord?,
     val delta: Int?, val last: ClientInteraction?, val recent: List<Movement>, val photos: List<GalleryPhoto>,
-    val receipts: Map<String, FinanceRecord>
+    val receipts: Map<String, FinanceRecord>, val labor: Long, val laborHours: Double,
+    val recentMoney: List<Movement>
 )
 
-internal class LiveJobsite(val screen: Activity, private val body: LinearLayout, private val id: String) {
+internal class LiveJobsite(
+    val screen: Activity, private val body: LinearLayout, val id: String,
+    private val page: String = JobsiteFlow.MONEY,
+    /** Chi ospita le azioni in un'altra schermata si aggiorna da solo. */
+    private val onChanged: (() -> Unit)? = null
+) {
     val context: Context = screen.applicationContext
     private var generation = 0
     private var saving = false
+    /** Stato della pagina che deve restare dopo ogni aggiornamento. */
+    val toggled = mutableSetOf<String>()
+    var archiveKind: String? = null
+    var archiveQuery = ""
     fun alert(text: String) = Toast.makeText(screen, text, Toast.LENGTH_LONG).show()
 
     fun <T> write(work: () -> T, success: (T) -> Unit) {
@@ -44,26 +56,38 @@ internal class LiveJobsite(val screen: Activity, private val body: LinearLayout,
         }
     }
 
+    fun reload() = refresh()
+
+    /** Passa a un'altra scheda dello stesso cantiere. */
+    fun openPage(value: String) { (screen as? JobsiteHubActivity)?.showPage(value) }
+
     private fun refresh() {
+        if (onChanged != null) return onChanged.invoke()
+        if (body.childCount == 0) body.addView(screen.geSignatureText("Un attimo…", GeType.BODY))
+        when (page) {
+            JobsiteFlow.TODAY -> show({ JobsiteDayStore.read(context, id) }) { renderToday(body, it) }
+            JobsiteFlow.PHASES -> show({ JobsitePhasesRead.read(context, id) }) { renderPhases(body, it) }
+            JobsiteFlow.FILES -> show({ JobsiteArchiveRead.read(context, id) }) { renderArchive(body, it) }
+            else -> show({ read(context, id) }) { renderMoney(body, it) }
+        }
+    }
+
+    private fun <T> show(work: () -> T, draw: (T) -> Unit) {
         val token = ++generation
-        screen.geLoad({ read(context, id) }) { result ->
+        screen.geLoad(work) { result ->
             if (screen.geIsAlive() && token == generation && body.tag === this) {
                 body.removeAllViews()
-                result.onSuccess { render(body, it) }.onFailure {
-                    body.addView(screen.geSecondaryButton("Panoramica non disponibile · Riprova") { refresh() })
+                result.onSuccess(draw).onFailure {
+                    body.addView(screen.geEmptyState("Pagina non disponibile", it.message ?: "Archivi non leggibili", "Riprova") { refresh() })
                 }
             }
         }
     }
 
-    private fun render(body: LinearLayout, data: LiveDataSet) {
-        renderOverview(body, data)
-    }
-
     companion object {
         val zone: ZoneId = ZoneId.of("Europe/Rome")
-        fun mount(screen: Activity, body: LinearLayout, id: String) {
-            val view = body.tag as? LiveJobsite ?: LiveJobsite(screen, body, id).also { body.tag = it }
+        fun mount(screen: Activity, body: LinearLayout, id: String, page: String) {
+            val view = body.tag as? LiveJobsite ?: LiveJobsite(screen, body, id, page).also { body.tag = it }
             view.refresh()
         }
 
@@ -153,11 +177,15 @@ internal class LiveJobsite(val screen: Activity, private val body: LinearLayout,
             }.joinToString(", ") { it.title }.ifBlank { "nessuna fase datata" }
             val timeline = if (active.none { start(it) != null }) "Date fasi da completare"
                 else "Oggi · ${phases(today)}\nDomani · ${phases(today.plusDays(1))}"
+            val (labor, laborHours) = DailyStore(context).use {
+                Money.cents(it.laborCostForJobsite(id)) to it.totalMinutesForJobsite(id) / 60.0
+            }
             return LiveDataSet(site, today, progress, timeline,
                 lines.filter { it.status == WorkflowStatuses.DONE }.maxByOrNull { it.updatedAt }?.title,
                 active.filter { start(it)?.isAfter(today) == true }.minByOrNull { start(it)!! }?.title,
                 quote, changes, board, milestones, client, delta, last,
-                moves.sortedByDescending { it.at }.take(5), photos, rows.associateBy { it.ge360Id })
+                moves.sortedByDescending { it.at }.take(5), photos, rows.associateBy { it.ge360Id }, labor, laborHours,
+                moves.filter { it.amount != null }.sortedByDescending { it.at }.take(5))
         }
     }
 }

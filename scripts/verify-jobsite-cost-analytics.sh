@@ -3,7 +3,8 @@ set -euo pipefail
 
 activity="feature/centrocantiere/src/main/java/it/edilmilan/ge360/centrocantiere/JobsiteCostAnalyticsActivity.kt"
 chart="feature/centrocantiere/src/main/java/it/edilmilan/ge360/centrocantiere/CostDonutView.kt"
-hub="feature/centrocantiere/src/main/java/it/edilmilan/ge360/centrocantiere/JobsiteHubActivity.kt"
+# Le statistiche si aprono dalla pagina «Soldi» della scheda cantiere.
+hub="app/src/main/java/it/edilmilan/ge360/JobsiteMoneyPage.kt"
 manifest="feature/centrocantiere/src/main/AndroidManifest.xml"
 materials="feature/attrezzi/src/main/java/it/edilmilan/ge360/attrezzi/MaterialsActivity.kt"
 main="app/src/main/java/it/edilmilan/ge360/MainActivity.kt"

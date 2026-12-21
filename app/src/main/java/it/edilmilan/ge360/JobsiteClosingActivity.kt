@@ -93,7 +93,8 @@ class JobsiteClosingActivity : BaseGeActivity() {
             Target.EXPENSES -> ExpensesActivity::class.java
             Target.SAL, Target.EXTRA -> JobsiteHubActivity::class.java
         }
-        startActivity(Intent(this,screen).putExtra(Ge360Contracts.EXTRA_JOBSITE_ID,id))
+        startActivity(Intent(this,screen).putExtra(Ge360Contracts.EXTRA_JOBSITE_ID,id)
+            .putExtra(JobsiteFlow.EXTRA_PAGE, JobsiteFlow.MONEY))
         finish()
     }
 

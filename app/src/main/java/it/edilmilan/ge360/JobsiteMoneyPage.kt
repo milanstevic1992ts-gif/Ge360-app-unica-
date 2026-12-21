@@ -3,9 +3,15 @@ package it.edilmilan.ge360
 import android.view.View
 import android.widget.LinearLayout
 import it.edilmilan.ge360.cantieri.JobsiteMilestone as Sal
+import it.edilmilan.ge360.cantieri.JobsiteProgressActivity
+import it.edilmilan.ge360.centrocantiere.JobsiteCostAnalyticsActivity
 import it.edilmilan.ge360.core.common.economy.EconomicEngine as Money
 import it.edilmilan.ge360.core.common.ui.*
 import it.edilmilan.ge360.LiveRules.euro
+import it.edilmilan.ge360.giornata.CompensationActivity
+import it.edilmilan.ge360.giornata.JobsiteLaborActivity
+import it.edilmilan.ge360.preventivi.EstimatesActivity
+import it.edilmilan.ge360.spese.ExpensesActivity
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -13,42 +19,39 @@ import java.util.Locale
 internal val liveDate = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ITALY)
 internal fun stampText(at: Long): String = Instant.ofEpochMilli(at).atZone(LiveJobsite.zone).format(liveDate)
 
-internal fun LiveJobsite.renderOverview(body: LinearLayout, data: LiveDataSet) = with(screen) {
+/** «Soldi»: quanto manca da incassare, le rate, quanto resta, i lavori aggiunti o tolti. */
+internal fun LiveJobsite.renderMoney(body: LinearLayout, data: LiveDataSet) = with(screen) {
     val site = data.site
     val board = data.board
     fun section(label: String) = body.addView(geSectionLabel(label))
-    fun hint(text: String) = body.addView(geSignatureText(text, GeType.BODY_SM))
-    val end = LiveRules.date(site.targetEndDate)
-    val day = LiveRules.day(LiveRules.date(site.startDate), end, data.today)
+    fun hint(text: String) = body.addView(geSignatureText(text, GeType.BODY))
     val hero = geHeroCard()
-    hero.show("Avanzamento · $day", data.progress?.let { "$it%" } ?: "Avanzamento da completare",
-        detailText = "Fine prevista · ${end?.format(liveDate) ?: "da completare"}\n${data.phases}")
+    hero.show("Da incassare", euro(board.remaining), detailText = if (data.quote == null)
+        "Collega al cantiere un solo preventivo base accettato."
+        else "Incassato ${euro(board.paid)} su ${euro(board.total)}")
     hero.action.visibility = View.GONE
-    data.progress?.let { hero.extra.addView(geProgressLine(it, 100, Ge360Brand.Primary)) }
+    board.total?.takeIf { it > 0 }?.let { total ->
+        hero.extra.addView(geProgressLine((board.paid * 100 / total).toInt().coerceIn(0, 100), 100, Ge360Brand.Primary))
+    }
     body.addView(hero.root)
-
-    section("Preparazione")
-    body.addView(geStatusRow("Materiali e attrezzi per fase", "Cosa serve adesso e cosa comprare per la prossima fase", "Apri", GeTone.ACCENT) {
-        startActivity(PhaseSuppliesActivity.launch(this, site.ge360Id))
-    })
-
-    section("Soldi del cantiere")
     fun tile(label: String, amount: Long?, signed: Boolean = false) =
         geStatTile(label) { value, detail ->
             value.text = (if (signed && amount != null && amount > 0) "+" else "") + euro(amount)
             value.textSize = GeType.H2
             detail.visibility = View.GONE
         }
-    body.addView(geStatRow(tile("Preventivo", board.quote), tile("Extra accettati", board.extras.takeIf { board.quote != null }, true)))
-    body.addView(geStatRow(tile("Incassato", board.paid), tile("Da incassare", board.remaining)))
-    hint("Speso finora ${euro(board.spent)} · margine stimato ${euro(board.margin)}")
-    if (data.quote == null) hint("Serve un solo preventivo base accettato collegato al cantiere.")
+    body.addView(geStatRow(tile("Preventivo", board.quote), tile("Aggiunte e tolte", board.extras.takeIf { board.quote != null }, true)), geButtonParams(GeSpace.SM))
+    body.addView(geStatRow(tile("Speso", board.spent), tile("Margine stimato", board.margin)), geButtonParams(GeSpace.SM))
+    if (data.labor > 0) hint("Squadra: ${JobsiteToday.hours(data.laborHours)}, ${euro(data.labor)}. Non è compresa nello speso né nel margine.")
 
-    section("SAL e acconti")
+    section("Rate")
     val priority = LiveRules.highlight(data.milestones.map {
         LiveRules.Due(it.ge360Id, it.status, LiveRules.date(it.dueDate))
     }, data.today)
-    if (data.milestones.isEmpty()) hint("Nessun SAL · aggiungilo in Lavori → Avanzamento e SAL")
+    if (data.milestones.isEmpty()) {
+        hint("Nessuna rata. Arrivano da sole quando segni accettato il preventivo.")
+        body.addView(geSecondaryButton("Aggiungi a mano") { openOn(site, JobsiteProgressActivity::class.java) }, geButtonParams(GeSpace.SM))
+    }
     for (sal in data.milestones) {
         val tone = when {
             sal.status == Sal.STATUS_CLOSED -> GeTone.SUCCESS
@@ -93,21 +96,22 @@ internal fun LiveJobsite.renderOverview(body: LinearLayout, data: LiveDataSet) =
         gePrimaryButton("+ Lavoro aggiunto") { extra(data, false) },
         geSecondaryButton("− Lavoro tolto") { extra(data, true) }))
 
-    val client = data.client
-    section("Com’è ${client?.firstName?.ifBlank { null } ?: "il cliente"} oggi?")
-    if (client == null) hint("Cliente da collegare") else {
-        val delta = data.delta ?: 0
-        body.addView(geStatusRow("${client.temperature} · polso ${client.pulse}",
-            "Ultimi 7 giorni", (if (delta > 0) "+" else "") + delta,
-            if (delta < 0) GeTone.DANGER else GeTone.SUCCESS))
-        body.addView(impressionChoices(data))
-        data.last?.let { hint("Ultima · ${it.reason} · ${stampText(it.createdAt)}") }
-            ?: hint("Nessuna impressione registrata")
-    }
-
     section("Ultimi movimenti")
-    if (data.recent.isEmpty()) hint("Nessun movimento registrato")
-    for (move in data.recent) body.addView(geStatusRow(move.title,
-        listOf(stampText(move.at), move.detail).filter { it.isNotBlank() }.joinToString(" · "),
-        move.amount?.let { euro(it) }.orEmpty()))
+    val moves = data.recentMoney
+    if (moves.isEmpty()) hint("Nessun movimento registrato")
+    for (move in moves) body.addView(geStatusRow(move.title,
+        listOf(stampText(move.at), move.detail).filter { it.isNotBlank() }.joinToString(" · "), euro(move.amount)))
+    body.addView(geActionBar(
+        gePrimaryButton("+ Spesa") { openNewExpense(site) },
+        geSecondaryButton("+ Entrata") { openOn(site, ExpensesActivity::class.java) {
+            putExtra(ExpensesActivity.EXTRA_NEW_EXPENSE, true)
+            putExtra(ExpensesActivity.EXTRA_AS_INCOME, true)
+        } }))
+
+    section("Apri tutto")
+    body.addView(linkRow("Preventivi", "Preventivi e varianti del cantiere") { openOn(site, EstimatesActivity::class.java) })
+    body.addView(linkRow("Registro spese", "Tutti i movimenti") { openOn(site, ExpensesActivity::class.java) })
+    body.addView(linkRow("Ore e squadra", "Presenze e costi di ogni giorno") { openOn(site, JobsiteLaborActivity::class.java) })
+    body.addView(linkRow("Compensi", "Pagamenti ai collaboratori") { openOn(site, CompensationActivity::class.java) })
+    body.addView(linkRow("Costi e statistiche", "Dove vanno i soldi") { openOn(site, JobsiteCostAnalyticsActivity::class.java) })
 }
