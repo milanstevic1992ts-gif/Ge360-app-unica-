@@ -725,7 +725,7 @@ class ClientsActivity : AppCompatActivity() {
                 text = label
                 textSize = 12f
                 setOnClickListener { onClick(label) }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(5) })
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) })
         }
         scroll.addView(row)
         return scroll

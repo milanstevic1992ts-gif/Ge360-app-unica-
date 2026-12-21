@@ -120,7 +120,7 @@ class MainSectionFragment : Fragment() {
 
         metricRow(
             Triple("IN CORSO", active.toString(), Ge360Brand.PrimarySoft),
-            Triple("PROGRAMMATI", scheduled.toString(), BLUE_SOFT),
+            Triple("PROGRAMMATI", scheduled.toString(), Ge360Brand.ForestSoft),
             Triple("SOPRALLUOGHI", inspections.toString(), Ge360Brand.ForestSoft)
         )
 
@@ -271,7 +271,7 @@ class MainSectionFragment : Fragment() {
                 val (fill, ink) = when (follow.badge) {
                     EstimateDashboard.Badge.CALL, EstimateDashboard.Badge.PRICES -> Ge360Brand.WarningSoft to Ge360Brand.Warning
                     EstimateDashboard.Badge.READY -> Ge360Brand.SuccessSoft to Ge360Brand.Success
-                    EstimateDashboard.Badge.SENT -> BLUE_SOFT to Ge360Brand.TechnicalBlue
+                    EstimateDashboard.Badge.SENT -> Ge360Brand.ForestSoft to Ge360Brand.Forest
                     EstimateDashboard.Badge.DRAFT -> Ge360Brand.SurfaceWarm to Ge360Brand.TextSecondary
                 }
                 listCard(row.displayClient(), detail, follow.badge.label, fill, ink) {
@@ -331,7 +331,7 @@ class MainSectionFragment : Fragment() {
         metricRow(
             Triple("NON COLLEGATI", unlinked.toString(), Ge360Brand.PrimarySoft),
             Triple("CANTIERI", linkedJob.toString(), Ge360Brand.SuccessSoft),
-            Triple("PREVENTIVI", linkedEstimate.toString(), BLUE_SOFT)
+            Triple("PREVENTIVI", linkedEstimate.toString(), Ge360Brand.ForestSoft)
         )
 
         sectionTitle("Ultimi rilievi")
@@ -717,7 +717,6 @@ class MainSectionFragment : Fragment() {
         const val SECTION_FLOORPLANS = "rilievi"
         const val SECTION_MORE = "altro"
         private const val ARG_SECTION = "section"
-        private val BLUE_SOFT = 0xFFEEF5FF.toInt()
 
         fun newInstance(section: String) = MainSectionFragment().apply {
             arguments = Bundle().apply { putString(ARG_SECTION, section) }

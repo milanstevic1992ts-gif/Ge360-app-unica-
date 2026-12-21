@@ -176,11 +176,11 @@ class OperationalDayActivity : AppCompatActivity() {
         if (agendaError != null) contentArea.addView(hint(agendaError.orEmpty()))
         sourceState.warnings.forEach { warning -> contentArea.addView(hint(warning)) }
 
-        group("DA RECUPERARE", snapshot.overdue, "#FFF1E9", if (mode == "Tutto") 100 else 12)
-        group("OGGI", snapshot.today, "#EEF5FF", if (mode == "Tutto") 100 else 12)
-        if (mode != "Oggi") group("PROSSIMI SETTE GIORNI", snapshot.upcoming, "#F1F8F2", if (mode == "Tutto") 100 else 20)
-        if (mode == "Tutto") group("PIÙ AVANTI", snapshot.later, "#F6F5F1", 100)
-        group("DA PIANIFICARE", snapshot.unplanned, "#F6F5F1", if (mode == "Tutto") 100 else 6)
+        group("DA RECUPERARE", snapshot.overdue, Ge360Brand.WarningSoft, if (mode == "Tutto") 100 else 12)
+        group("OGGI", snapshot.today, Ge360Brand.ForestSoft, if (mode == "Tutto") 100 else 12)
+        if (mode != "Oggi") group("PROSSIMI SETTE GIORNI", snapshot.upcoming, Ge360Brand.SuccessSoft, if (mode == "Tutto") 100 else 20)
+        if (mode == "Tutto") group("PIÙ AVANTI", snapshot.later, Ge360Brand.SurfaceWarm, 100)
+        group("DA PIANIFICARE", snapshot.unplanned, Ge360Brand.SurfaceWarm, if (mode == "Tutto") 100 else 6)
 
         if (snapshot.total == 0 && !sourceLoading && agendaError == null && sourceState.warnings.isEmpty()) {
             contentArea.addView(hint("Nessun impegno aperto. Puoi annotare qualcosa con + Nota oppure creare un appuntamento."))
@@ -198,14 +198,14 @@ class OperationalDayActivity : AppCompatActivity() {
                 contentArea.addView(card(
                     title = if (note.scope == AgendaEntry.PRIVATE) "Nota privata" else note.title,
                     subtitle = "Apri o modifica l'appunto",
-                    shade = "#F6F5F1",
+                    shade = Ge360Brand.SurfaceWarm,
                     onOpen = { openAgendaEntry(note.id) }
                 ))
             }
         }
     }
 
-    private fun group(title: String, rows: List<AgendaDayItem>, background: String, limit: Int) {
+    private fun group(title: String, rows: List<AgendaDayItem>, background: Int, limit: Int) {
         if (rows.isEmpty()) return
         contentArea.addView(sectionTitle(title + " · " + rows.size, when (title) {
             "DA RECUPERARE" -> "Appuntamenti scaduti e azioni non ancora chiuse"
@@ -240,14 +240,14 @@ class OperationalDayActivity : AppCompatActivity() {
     }
 
     private fun card(
-        title: String, subtitle: String, shade: String,
+        title: String, subtitle: String, shade: Int,
         onOpen: () -> Unit, onDone: (() -> Unit)? = null
     ): View {
         val panel = MaterialCardView(this).apply {
             radius = dp(17).toFloat()
             strokeWidth = dp(1)
             strokeColor = Ge360Brand.Border
-            setCardBackgroundColor(android.graphics.Color.parseColor(shade))
+            setCardBackgroundColor(shade)
             isClickable = true
             isFocusable = true
             setOnClickListener { onOpen() }
@@ -276,7 +276,7 @@ class OperationalDayActivity : AppCompatActivity() {
                 textSize = 12f
                 isAllCaps = false
                 setOnClickListener { onDone() }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)))
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         })
         return panel.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -334,7 +334,7 @@ class OperationalDayActivity : AppCompatActivity() {
                 text = title
                 textSize = 13.5f
                 setTypeface(typeface, Typeface.BOLD)
-                setTextColor(Ge360Brand.PrimaryDark)
+                setTextColor(Ge360Brand.Accent)
             })
             addView(TextView(this@OperationalDayActivity).apply {
                 text = subtitle

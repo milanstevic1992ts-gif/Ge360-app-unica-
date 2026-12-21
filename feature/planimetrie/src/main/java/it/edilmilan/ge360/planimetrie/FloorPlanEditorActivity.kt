@@ -512,7 +512,7 @@ class FloorPlanEditorActivity : AppCompatActivity() {
                     text = label
                     textSize = 12f
                     setOnClickListener { name.setText(label) }
-                }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(4) })
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
             }
         }, lp(48))
         fun field(hint: String, value: Double) = geInput(

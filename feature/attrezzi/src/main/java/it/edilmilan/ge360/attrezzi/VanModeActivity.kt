@@ -151,12 +151,12 @@ class VanModeActivity : AppCompatActivity() {
             addView(LinearLayout(this@VanModeActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 addView(dateButton("OGGI") { setPlanDate(LocalDate.now()) })
-                addView(dateButton("DOMANI") { setPlanDate(LocalDate.now().plusDays(1)) }, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+                addView(dateButton("DOMANI") { setPlanDate(LocalDate.now().plusDays(1)) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginStart = dp(5)
                     marginEnd = dp(5)
                 })
                 addView(dateButton("CALENDARIO") { openCalendar() })
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)))
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
             planDateLabel = TextView(this@VanModeActivity).apply {
                 textSize = 14f
@@ -197,9 +197,9 @@ class VanModeActivity : AppCompatActivity() {
     private fun dateButton(label: String, action: () -> Unit) = MaterialButton(this).apply {
         text = label
         textSize = 12f
-        minHeight = dp(44)
+        minHeight = dp(48)
         setOnClickListener { action() }
-        layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
+        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
     }
 
     private fun selectedJob(): JobsiteRecord? = jobs.getOrNull(jobSpinner.selectedItemPosition - 1)

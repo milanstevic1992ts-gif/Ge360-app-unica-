@@ -297,10 +297,10 @@ class JarvisActivity : AppCompatActivity() {
                     orientation = LinearLayout.HORIZONTAL
                     addView(button("👍 Risposta buona") {
                         learning().rate(currentConversation(), positive = true)
-                    }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(4); topMargin = dp(7) })
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4); topMargin = dp(7) })
                     addView(button("👎 Da migliorare") {
                         learning().rate(currentConversation(), positive = false)
-                    }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(4); topMargin = dp(7) })
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4); topMargin = dp(7) })
                 })
                 addView(TextView(this@JarvisActivity).apply {
                     text = "Voice Trainer: la trascrizione viene prima interpretata dal Training Bridge e poi mostrata per conferma. Solo dopo scegli l'ambito; il record nasce PENDING e richiede ancora la tua approvazione."

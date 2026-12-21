@@ -94,11 +94,11 @@ class FloorPlanWallEditorActivity : AppCompatActivity() {
             addView(MaterialButton(this@FloorPlanWallEditorActivity).apply {
                 text = "Da rettangolo"
                 setOnClickListener { generateRectangle() }
-            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(5); topMargin = dp(8) })
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5); topMargin = dp(8) })
             addView(MaterialButton(this@FloorPlanWallEditorActivity).apply {
                 text = "Svuota"
                 setOnClickListener { clearProfile() }
-            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(5); topMargin = dp(8) })
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(5); topMargin = dp(8) })
         })
 
         root.addView(TextView(this).apply {
