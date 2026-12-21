@@ -47,7 +47,10 @@ fun Context.geScreen(): LinearLayout = LinearLayout(this).apply {
 
 /** Etichetta maiuscoletta che apre una sezione. */
 fun Context.geSectionLabel(label: String): TextView = ge360Eyebrow(label).apply {
-    setPadding(dp(GeSpace.XS), dp(GeSpace.MD), dp(GeSpace.XS), dp(GeSpace.XS))
+    // Figma: i titoli di sezione ("COSA FARE", "DA FARE OGGI") sono grigi, non arancioni;
+    // l'arancione resta per il sopratitolo della schermata.
+    setTextColor(Ge360Brand.TextSecondary)
+    setPadding(dp(GeSpace.XS), dp(GeSpace.LG), dp(GeSpace.XS), dp(GeSpace.XS))
 }
 
 /** Card di sezione con titolo opzionale e contenuto libero. */

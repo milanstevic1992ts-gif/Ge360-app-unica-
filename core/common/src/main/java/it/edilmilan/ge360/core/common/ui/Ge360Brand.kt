@@ -207,6 +207,12 @@ object Ge360Brand {
 
     /** Testo e icone sopra [Inverse]. */
     val OnInverse: Int get() = palette.onInverse
+
+    /**
+     * Testo sopra il riempimento arancione [Primary] (Figma: "Fase finita", "FINE LAVORO"):
+     * scuro in entrambi i temi, perche' l'arancione resta chiaro anche di notte.
+     */
+    val OnPrimaryFill: Int get() = if (resolvedForNight == true) palette.background else palette.forestDark
 }
 
 /** True quando il telefono sta usando il tema scuro. */
@@ -258,7 +264,11 @@ private fun MaterialButton.geButtonStates(fill: Int, ink: Int) {
 }
 
 fun MaterialButton.applyGe360Primary() {
-    geButtonStates(Ge360Brand.PrimaryDark, Ge360Brand.OnPrimary)
+    // Figma: arancione pieno con testo scuro, come "Fase finita" e "FINE LAVORO".
+    geButtonStates(Ge360Brand.Primary, Ge360Brand.OnPrimaryFill)
+    minimumHeight = context.dp(GeTouch.COMFORTABLE)
+    minHeight = context.dp(GeTouch.COMFORTABLE)
+    textSize = GeType.H3
     strokeWidth = 0
     cornerRadius = context.dp(GeRadius.CONTROL)
     insetTop = 0
@@ -268,9 +278,12 @@ fun MaterialButton.applyGe360Primary() {
 }
 
 fun MaterialButton.applyGe360Secondary() {
+    // Figma: fondo verde chiaro senza bordo, testo verde ("+ Aggiungi voce").
     geButtonStates(Ge360Brand.ForestSoft, Ge360Brand.Forest)
-    strokeColor = ColorStateList.valueOf(Ge360Brand.BorderStrong)
-    strokeWidth = context.dp(1)
+    strokeWidth = 0
+    minimumHeight = context.dp(GeTouch.COMFORTABLE)
+    minHeight = context.dp(GeTouch.COMFORTABLE)
+    textSize = GeType.H3
     cornerRadius = context.dp(GeRadius.CONTROL)
     insetTop = 0
     insetBottom = 0

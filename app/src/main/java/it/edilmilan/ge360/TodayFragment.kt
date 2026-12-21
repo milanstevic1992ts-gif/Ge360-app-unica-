@@ -297,15 +297,43 @@ class TodayFragment : Fragment() {
             val photos = data.photos[phase.site.id] ?: 0
             val needsPhoto = phase.photosRequired > 0 && photos == 0
             val detail = listOf(phase.dayLabel.replaceFirstChar { it.uppercase() },
-                "${phase.tasks.count { it.done }} di ${phase.tasks.size} voci fatte",
-                if (needsPhoto) "1 foto richiesta" else "").filter { it.isNotBlank() }.joinToString(" · ")
-            siteDayBody.addView(context.geSectionCard { box ->
-                box.addView(context.ge360Eyebrow("Oggi a " + phase.site.title))
-                box.addView(context.geSignatureText(phase.title, GeType.H2, true))
-                box.addView(context.geSignatureText(detail, GeType.BODY_SM))
-                box.addView(context.geSecondaryButton("Apri fase") {
-                    startActivity(SiteDayPhaseActivity.launch(context, phase.site.id, today, phase.phase))
-                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(GeSpace.SM) })
+                if (needsPhoto) "1 foto richiesta" else "${phase.tasks.count { it.done }} di ${phase.tasks.size} voci fatte")
+                .filter { it.isNotBlank() }.joinToString("  ·  ")
+            // Figma P3·2a: card bianca, sopratitolo arancione, titolo 21, riga grigia, "Apri fase" blu.
+            val open = { startActivity(SiteDayPhaseActivity.launch(context, phase.site.id, today, phase.phase)) }
+            siteDayBody.addView(com.google.android.material.card.MaterialCardView(context).apply {
+                applyGe360Card(stroke = Ge360Brand.Surface, radiusDp = GeRadius.CARD + 2)
+                strokeWidth = 0
+                isClickable = true
+                isFocusable = true
+                contentDescription = "Oggi a ${phase.site.title}: ${phase.title}. $detail. Apri fase"
+                setOnClickListener { open() }
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    setPadding(context.dp(GeSpace.LG + 2), context.dp(GeSpace.LG), context.dp(GeSpace.LG + 2), context.dp(GeSpace.LG))
+                    addView(context.ge360Eyebrow("Oggi a " + phase.site.title))
+                    addView(TextView(context).apply {
+                        text = phase.title
+                        textSize = GeType.TITLE - 1
+                        setTextColor(Ge360Brand.Text)
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        setPadding(0, context.dp(GeSpace.XS), 0, 0)
+                    })
+                    addView(TextView(context).apply {
+                        text = detail
+                        textSize = GeType.BODY
+                        setTextColor(Ge360Brand.TextSecondary)
+                        setPadding(0, context.dp(GeSpace.XS), 0, 0)
+                    })
+                    addView(TextView(context).apply {
+                        text = "Apri fase"
+                        textSize = GeType.H3
+                        setTextColor(Ge360Brand.TechnicalBlue)
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        setPadding(0, context.dp(GeSpace.MD), 0, 0)
+                    })
+                })
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(GeSpace.MD) })
         }
         val load = data.tomorrow
@@ -345,7 +373,7 @@ class TodayFragment : Fragment() {
             orientation = LinearLayout.VERTICAL
             dayHeader = context.ge360Eyebrow(formattedDate(dashboardDate))
             addView(dayHeader)
-            addView(context.geSignatureText(greeting(), GeType.TITLE, true))
+            addView(context.geSignatureText(greeting(), GeType.DISPLAY, true))
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addView(context.geSecondaryButton("Cerca") {
             (activity as? MainActivity)?.showUniversalSearch()
@@ -357,7 +385,15 @@ class TodayFragment : Fragment() {
         shortcutsBody.removeAllViews()
         shortcutsBody.addView(context.geSectionLabel("Registra"))
         shortcutsBody.addView(context.geResponsiveTiles(dashboard.shortcuts.map { shortcut ->
-            context.geActionTile(shortcut.label, shortcut.hint) {
+            // Figma "01 · Oggi": ogni gesto ha la sua icona in un quadrato tenue.
+            val (icon, fill) = when (shortcut) {
+                DashboardPolicy.Shortcut.HOURS -> R.drawable.ic_today_hours to Ge360Brand.Background
+                DashboardPolicy.Shortcut.PHOTO -> R.drawable.ic_today_photo to Ge360Brand.ForestSoft
+                DashboardPolicy.Shortcut.EXPENSE, DashboardPolicy.Shortcut.RECEIPT -> R.drawable.ic_today_expense to Ge360Brand.PrimarySoft
+                DashboardPolicy.Shortcut.SCAN -> R.drawable.ic_today_scan to Ge360Brand.SuccessSoft
+                else -> null to Ge360Brand.PrimarySoft
+            }
+            context.geActionTile(shortcut.label, shortcut.hint, icon, fill) {
                 startActivity(SmartNavigation.intent(context, shortcut.route))
             }
         }))

@@ -12,6 +12,9 @@ import it.edilmilan.ge360.core.common.ui.GeTone
 import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.dp
 import it.edilmilan.ge360.core.common.ui.geBottomSheet
+import it.edilmilan.ge360.core.common.ui.geButtonParams
+import it.edilmilan.ge360.core.common.ui.geLinkButton
+import it.edilmilan.ge360.core.common.ui.geSoftButton
 import it.edilmilan.ge360.core.common.ui.geFilterRow
 import it.edilmilan.ge360.core.common.ui.geInput
 import it.edilmilan.ge360.core.common.ui.geIsAlive
@@ -61,11 +64,10 @@ internal object SiteDayUi {
                     write(activity, { SiteDayStore.setState(activity, record, line, state) }) { sheet.dismiss(); changed() }
                 }), LinearLayout.LayoutParams(-1, -2).apply { topMargin = activity.dp(GeSpace.SM) })
             }
-            body.addView(activity.geSecondaryButton("Togli dalla lista") {
+            body.addView(activity.geSoftButton("Togli dalla lista") {
                 write(activity, { SiteDayStore.hide(activity, line) }) { sheet.dismiss(); changed() }
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = activity.dp(GeSpace.LG) })
-            body.addView(activity.geSignatureText("Togli dalla lista vale per questo cantiere: non cancella niente, " +
-                "e la voce torna se la aggiungi a mano.", GeType.BODY_SM))
+            }, activity.geButtonParams(GeSpace.LG))
+            body.addView(activity.geLinkButton("Annulla") { sheet.dismiss() }, activity.geButtonParams(GeSpace.SM))
         }.show()
     }
 

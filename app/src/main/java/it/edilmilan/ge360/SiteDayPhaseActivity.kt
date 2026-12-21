@@ -12,7 +12,12 @@ import it.edilmilan.ge360.core.common.ui.BaseGeActivity
 import it.edilmilan.ge360.core.common.ui.GeSpace
 import it.edilmilan.ge360.core.common.ui.GeTone
 import it.edilmilan.ge360.core.common.ui.GeType
-import it.edilmilan.ge360.core.common.ui.buildScreenHeader
+import it.edilmilan.ge360.core.common.ui.Ge360Brand
+import it.edilmilan.ge360.core.common.ui.geButtonParams
+import it.edilmilan.ge360.core.common.ui.geChip
+import it.edilmilan.ge360.core.common.ui.geLinkButton
+import it.edilmilan.ge360.core.common.ui.gePageTitle
+import it.edilmilan.ge360.core.common.ui.geSoftButton
 import it.edilmilan.ge360.core.common.ui.dp
 import it.edilmilan.ge360.core.common.ui.geBottomSheet
 import it.edilmilan.ge360.core.common.ui.geEmptyState
@@ -75,9 +80,8 @@ class SiteDayPhaseActivity : BaseGeActivity() {
         siteId = intent.getStringExtra(EXTRA_SITE).orEmpty()
         day = intent.getStringExtra(EXTRA_DATE)?.let { LiveRules.date(it) } ?: SiteDayStore.today()
         phaseName = savedInstanceState?.getString("phase") ?: intent.getStringExtra(EXTRA_PHASE).orEmpty()
+        // Come in Figma (P3·2b): niente barra in alto, il titolo scorre con la pagina.
         val root = geScreen()
-        root.addView(buildScreenHeader(this, if (day == SiteDayStore.today()) "Oggi in cantiere" else "Fase del " +
-            day.format(DateTimeFormatter.ofPattern("d MMMM", Locale.ITALIAN)), onBack = { finish() }))
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(GeSpace.XXL)) }
         root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
@@ -118,7 +122,8 @@ class SiteDayPhaseActivity : BaseGeActivity() {
     private fun render(v: Screen) {
         body.removeAllViews()
         val phase = v.phase
-        body.addView(ge360Eyebrow(v.site.title.uppercase(Locale.ITALIAN) + (phase?.let { "  /  " + it.dayLabel.uppercase(Locale.ITALIAN) } ?: "")))
+        body.addView(gePageTitle(v.site.title.uppercase(Locale.ITALIAN) + (phase?.let { "    /    " + it.dayLabel.uppercase(Locale.ITALIAN) } ?: ""),
+            phase?.title ?: "Oggi in cantiere") { finish() })
         if (phase == null) {
             body.addView(geEmptyState("Nessuna fase in programma", day.format(dayLabel).replaceFirstChar { it.uppercase() } +
                 ": questo cantiere non ha fasi con una data per oggi."))
@@ -127,10 +132,17 @@ class SiteDayPhaseActivity : BaseGeActivity() {
         if (v.phases.size > 1) body.addView(geFilterRow(v.phases.map { it.phase }, phase.phase) { chosen ->
             if (chosen != phaseName) { phaseName = chosen; load() }
         })
-        body.addView(geSignatureText(phase.title, GeType.TITLE, true).apply { setPadding(0, dp(GeSpace.SM), 0, 0) })
+        // Chip di stato e riga sotto, come "In corso · Piastrelle 60 × 60 cm".
         val doneCount = phase.tasks.count { it.done }
-        body.addView(geSignatureText(listOf(if (phase.done) "Fatta" else if (doneCount > 0) "In corso" else "Da iniziare",
-            "${doneCount} di ${phase.tasks.size} voci fatte").joinToString(" · "), GeType.BODY_SM))
+        body.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(geChip(if (phase.done) "Fatta" else if (doneCount > 0) "In corso" else "Da iniziare"))
+            addView(geSignatureText("$doneCount di ${phase.tasks.size} voci fatte", GeType.BODY).apply {
+                setTextColor(Ge360Brand.TextSecondary)
+                setPadding(dp(GeSpace.MD), 0, 0, 0)
+            })
+        })
 
         // Cosa fare
         body.addView(geSectionLabel("Cosa fare"))
@@ -143,7 +155,7 @@ class SiteDayPhaseActivity : BaseGeActivity() {
         if (phase.tasks.any { it.photoRequired }) {
             body.addView(geStatusRow("Foto di fine fase", if (v.photos > 0) "${v.photos} foto di oggi nella galleria del cantiere"
                 else "Obbligatoria per chiudere", if (v.photos > 0) "Allegata" else "Scatta",
-                if (v.photos > 0) GeTone.SUCCESS else GeTone.DANGER) { openGallery() })
+                if (v.photos > 0) GeTone.SUCCESS else GeTone.INFO) { openGallery() })
         }
 
         // Materiali e attrezzi
@@ -153,7 +165,7 @@ class SiteDayPhaseActivity : BaseGeActivity() {
             v.load == null && phase.done ->
                 body.addView(geSignatureText("Fase già fatta: il carico non serve più.", GeType.BODY_SM))
             v.load?.noPack == true || (v.load != null && lines.isEmpty()) ->
-                body.addView(geStatusRow("Nessun pacchetto per questa fase", "Aggiungi a mano quello che ti serve.", "+", GeTone.ACCENT) {
+                body.addView(geStatusRow("Nessun pacchetto per questa fase", "Aggiungi a mano quello che ti serve.", "+ Aggiungi", GeTone.INFO) {
                     SiteDayUi.addSheet(this, listOf(v.record), phase.phase, State.TO_LOAD) { load() }
                 })
             else -> lines.forEach { line ->
@@ -161,17 +173,14 @@ class SiteDayPhaseActivity : BaseGeActivity() {
             }
         }
         if (v.other.isNotEmpty() && !phase.done) {
-            body.addView(geSignatureText("Altro segnato per il cantiere", GeType.H3, true).apply { setPadding(0, dp(GeSpace.MD), 0, 0) })
+            body.addView(geSectionLabel("Altro segnato per il cantiere"))
             v.other.forEach { line -> body.addView(SiteDayUi.row(this, line) { SiteDayUi.lineSheet(this, v.record, line) { load() } }) }
         }
 
-        body.addView(geSecondaryButton("Manca qualcosa?") { missingSheet(v) },
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.LG) })
-        if (!phase.done) body.addView(gePrimaryButton("Fase finita") { finishPhase(v) },
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.SM) })
+        body.addView(geSoftButton("Manca qualcosa?") { missingSheet(v) }, geButtonParams(GeSpace.XL))
+        if (!phase.done) body.addView(gePrimaryButton("Fase finita") { finishPhase(v) }, geButtonParams(GeSpace.MD))
         else v.next?.let { next ->
-            body.addView(gePrimaryButton("Apri la prossima: " + next.phase) { openPhase(next) },
-                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.SM) })
+            body.addView(gePrimaryButton("Apri la prossima: " + next.phase) { openPhase(next) }, geButtonParams(GeSpace.MD))
         }
     }
 
@@ -201,11 +210,11 @@ class SiteDayPhaseActivity : BaseGeActivity() {
         val phase = v.phase ?: return
         geBottomSheet("Manca qualcosa?", v.site.title + " · " + phase.phase) { body, sheet ->
             val lines = v.load?.lines.orEmpty() + v.other
-            if (lines.isNotEmpty()) body.addView(ge360Eyebrow("Aggiungi a «Da comprare» con un tocco"))
+            if (lines.isNotEmpty()) body.addView(geSectionLabel("Aggiungi a «Da comprare» con un tocco"))
             lines.forEach { line ->
                 val already = line.state == State.TO_BUY
                 body.addView(geStatusRow(line.name, line.quantityLabel.ifBlank { line.note },
-                    if (already) "Già in lista" else "+ Aggiungi", if (already) GeTone.SUCCESS else GeTone.ACCENT,
+                    if (already) "Già in lista" else "+ Aggiungi", if (already) GeTone.SUCCESS else GeTone.INFO,
                     if (already) null else ({
                         SiteDayUi.write(this, {
                             SiteDayStore.markMissing(this, v.record, phase.phase, line.kind, line.name,
@@ -213,11 +222,11 @@ class SiteDayPhaseActivity : BaseGeActivity() {
                         }) { sheet.dismiss(); toast("${line.name}: da comprare"); load() }
                     })))
             }
-            body.addView(gePrimaryButton("+ Altra voce e quantità") {
+            body.addView(gePrimaryButton("+  Altra voce e quantità") {
                 sheet.dismiss()
                 SiteDayUi.addSheet(this, listOf(v.record), phase.phase, State.TO_BUY) { load() }
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.MD) })
-            body.addView(geSignatureText("Finisce tra i materiali da comprare del cantiere e nel carico di domani.", GeType.BODY_SM))
+            }, geButtonParams(GeSpace.LG))
+            body.addView(geLinkButton("Chiudi") { sheet.dismiss() }, geButtonParams(GeSpace.SM))
         }.show()
     }
 
@@ -227,11 +236,9 @@ class SiteDayPhaseActivity : BaseGeActivity() {
         if (phase.tasks.any { it.photoRequired && !it.done } && v.photos == 0) {
             geBottomSheet("Prima di chiudere", v.site.title + " · " + phase.phase) { body, sheet ->
                 body.addView(geStatusRow("Foto di fine fase", "Richiesta per questa fase", "Manca", GeTone.DANGER))
-                body.addView(gePrimaryButton("Scatta o scegli la foto") { sheet.dismiss(); openGallery() },
-                    LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.MD) })
-                body.addView(geSecondaryButton("Torna alla fase") { sheet.dismiss() },
-                    LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.SM) })
-                body.addView(geSignatureText("La foto va nella galleria del cantiere: quando torni qui la fase la trova da sola.", GeType.BODY_SM))
+                body.addView(gePrimaryButton("Scatta foto") { sheet.dismiss(); openGallery() }, geButtonParams(GeSpace.LG))
+                body.addView(geSecondaryButton("Scegli dalla galleria") { sheet.dismiss(); openGallery() }, geButtonParams(GeSpace.SM))
+                body.addView(geLinkButton("Torna alla fase") { sheet.dismiss() }, geButtonParams(GeSpace.SM))
             }.show()
             return
         }
@@ -244,16 +251,15 @@ class SiteDayPhaseActivity : BaseGeActivity() {
             if (phase.tasks.any { it.documentRequired && !it.done }) body.addView(geStatusRow("Documento richiesto",
                 "Ricordati di registrarlo (es. FIR) dalla scheda cantiere", "!", GeTone.ACCENT))
             v.next?.let { next ->
-                body.addView(ge360Eyebrow("Prossima fase"))
+                body.addView(geSectionLabel("Prossima fase"))
                 body.addView(geStatusRow(next.phase, next.first.format(dayLabel).replaceFirstChar { it.uppercase() } +
                     " · " + next.dayCount + (if (next.dayCount == 1) " giorno" else " giorni"), "", GeTone.INFO))
             }
             body.addView(gePrimaryButton(if (v.next != null) "Conferma e apri fase successiva" else "Conferma") {
                 sheet.dismiss()
                 close(v, open)
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.MD) })
-            body.addView(geSecondaryButton("Torna alla fase") { sheet.dismiss() },
-                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.SM) })
+            }, geButtonParams(GeSpace.LG))
+            body.addView(geLinkButton("Torna alla fase") { sheet.dismiss() }, geButtonParams(GeSpace.SM))
         }.show()
     }
 

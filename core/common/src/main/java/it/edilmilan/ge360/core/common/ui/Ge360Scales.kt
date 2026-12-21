@@ -35,6 +35,9 @@ object GeSpace {
  * 10.2f...). Tre livelli di titolo e tre di corpo bastano per tutta l'app.
  */
 object GeType {
+    /** 34sp - il numero grande della card scura (timer, avanzamento). Figma: 34. */
+    const val HERO = 34f
+
     /** 26sp - numero grande di una dashboard, uno per schermata. */
     const val DISPLAY = 26f
 
@@ -70,6 +73,9 @@ object GeRadius {
 
     /** 14dp - bottoni e campi. */
     const val CONTROL = 14
+
+    /** 12dp - riga di lista (Figma GE/ListRow). */
+    const val ROW = 12
 
     /** 18dp - card e contenitori di sezione. */
     const val CARD = 18

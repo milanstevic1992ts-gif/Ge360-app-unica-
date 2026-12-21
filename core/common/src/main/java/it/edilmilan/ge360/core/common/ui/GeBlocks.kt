@@ -42,7 +42,7 @@ enum class GeTone { NEUTRAL, ACCENT, INFO, SUCCESS, DANGER }
 /** Colore di un tono, preso dalla palette corrente (chiara o scura). */
 fun GeTone.color(): Int = when (this) {
     GeTone.NEUTRAL -> Ge360Brand.TextSecondary
-    GeTone.ACCENT -> Ge360Brand.Primary
+    GeTone.ACCENT -> Ge360Brand.Accent
     GeTone.INFO -> Ge360Brand.TechnicalBlue
     GeTone.SUCCESS -> Ge360Brand.Success
     GeTone.DANGER -> Ge360Brand.Danger
@@ -73,8 +73,11 @@ fun Context.geStatusRow(
     tone: GeTone = GeTone.NEUTRAL,
     onClick: (() -> Unit)? = null
 ): MaterialCardView = MaterialCardView(this).apply {
+    // Figma GE/ListRow: card bianca senza bordo, angoli 12, pallino 10, titolo 14
+    // medio, dettaglio 12, valore 14 in grassetto colorato come il pallino.
     Ge360Brand.sync(context)
-    applyGe360Card(radiusDp = GeRadius.CONTROL)
+    applyGe360Card(stroke = Ge360Brand.Surface, radiusDp = GeRadius.ROW)
+    strokeWidth = 0
     contentDescription = listOf(title, detail, value, tone.spoken()).filter { it.isNotBlank() }.joinToString(", ")
     if (onClick != null) {
         isClickable = true
@@ -86,7 +89,7 @@ fun Context.geStatusRow(
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = dp(GeTouch.COMFORTABLE)
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        setPadding(dp(GeSpace.MD), dp(GeSpace.SM), dp(GeSpace.MD), dp(GeSpace.SM))
+        setPadding(dp(GeSpace.MD + 2), dp(GeSpace.MD), dp(GeSpace.MD + 2), dp(GeSpace.MD))
 
         addView(View(context).apply {
             background = GradientDrawable().apply {
@@ -99,17 +102,29 @@ fun Context.geStatusRow(
 
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(geSignatureText(title, GeType.H3, true).apply {
+            addView(TextView(context).apply {
+                text = title
+                textSize = GeType.BODY
+                setTextColor(Ge360Brand.Text)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             })
-            if (detail.isNotBlank()) addView(geSignatureText(detail, GeType.BODY_SM).apply {
+            if (detail.isNotBlank()) addView(TextView(context).apply {
+                text = detail
+                textSize = GeType.CAPTION
+                setTextColor(Ge360Brand.TextSecondary)
+                setPadding(0, dp(GeSpace.XS / 2), 0, 0)
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             })
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-        if (value.isNotBlank()) addView(geSignatureText(value, GeType.H3, true).apply {
+        if (value.isNotBlank()) addView(TextView(context).apply {
+            text = value
+            textSize = GeType.BODY
+            setTextColor(if (tone == GeTone.NEUTRAL) Ge360Brand.Text else tone.color())
+            setTypeface(typeface, Typeface.BOLD)
             isSingleLine = true
             setPadding(dp(GeSpace.SM), 0, 0, 0)
         })
@@ -172,7 +187,7 @@ fun Context.geHeroCard(): GeHeroCard {
         setPadding(0, dp(GeSpace.XS), 0, 0)
     }
     val value = TextView(this).apply {
-        textSize = GeType.DISPLAY
+        textSize = GeType.HERO
         setTextColor(Ge360Brand.OnInverse)
         setTypeface(typeface, Typeface.BOLD)
         includeFontPadding = false

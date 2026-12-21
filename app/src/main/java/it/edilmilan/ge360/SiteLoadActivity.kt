@@ -11,17 +11,18 @@ import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.GeSpace
 import it.edilmilan.ge360.core.common.ui.GeTone
 import it.edilmilan.ge360.core.common.ui.GeType
-import it.edilmilan.ge360.core.common.ui.buildScreenHeader
+import it.edilmilan.ge360.core.common.ui.geButtonParams
+import it.edilmilan.ge360.core.common.ui.geDarkProgressCard
+import it.edilmilan.ge360.core.common.ui.geGroupTitle
+import it.edilmilan.ge360.core.common.ui.gePageTitle
 import it.edilmilan.ge360.core.common.ui.dp
 import it.edilmilan.ge360.core.common.ui.geEmptyState
 import it.edilmilan.ge360.core.common.ui.geFilterRow
 import it.edilmilan.ge360.core.common.ui.geIsAlive
 import it.edilmilan.ge360.core.common.ui.geLoad
 import it.edilmilan.ge360.core.common.ui.gePrimaryButton
-import it.edilmilan.ge360.core.common.ui.geProgressLine
 import it.edilmilan.ge360.core.common.ui.geScreen
 import it.edilmilan.ge360.core.common.ui.geSecondaryButton
-import it.edilmilan.ge360.core.common.ui.geSectionCard
 import it.edilmilan.ge360.core.common.ui.geSectionLabel
 import it.edilmilan.ge360.core.common.ui.geSignatureText
 import it.edilmilan.ge360.core.common.ui.geStatusRow
@@ -42,26 +43,20 @@ class SiteLoadActivity : BaseGeActivity() {
     companion object {
         /** Data ISO del carico; senza, domani. */
         const val EXTRA_DATE = "it.edilmilan.ge360.extra.SITE_LOAD_DATE"
-        private const val FILTER_ALL = "Tutti"
-        private const val FILTER_TODO = "Da caricare"
-        private const val FILTER_MISSING = "Mancano"
-        private const val FILTER_BUY = "Da comprare"
     }
 
     private val dayLabel = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ITALIAN)
     private lateinit var body: LinearLayout
     private lateinit var day: LocalDate
     private var read: SiteDayStore.Read? = null
-    private var filter = FILTER_ALL
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         day = savedInstanceState?.getString("day")?.let { LiveRules.date(it) }
             ?: intent.getStringExtra(EXTRA_DATE)?.let { LiveRules.date(it) }
             ?: SiteDayStore.today().plusDays(1)
-        filter = savedInstanceState?.getString("filter") ?: FILTER_ALL
+        // Come in Figma (P3·1b): niente barra in alto, il titolo scorre con la pagina.
         val root = geScreen()
-        root.addView(buildScreenHeader(this, "Carico di domani", onBack = { finish() }))
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(GeSpace.XXL)) }
         root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
@@ -70,7 +65,6 @@ class SiteLoadActivity : BaseGeActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("day", day.toString())
-        outState.putString("filter", filter)
     }
 
     override fun onResume() {
@@ -81,6 +75,7 @@ class SiteLoadActivity : BaseGeActivity() {
     private fun load() {
         if (read == null) {
             body.removeAllViews()
+            header()
             body.addView(geSignatureText("Preparo il carico…", GeType.BODY_SM))
         }
         val wanted = day
@@ -88,6 +83,7 @@ class SiteLoadActivity : BaseGeActivity() {
             if (!geIsAlive() || wanted != day) return@geLoad
             result.onSuccess { r -> read = r; render(r) }.onFailure {
                 body.removeAllViews()
+                header()
                 body.addView(geEmptyState("Carico non disponibile", it.message ?: "Archivi non leggibili", "Riprova") { load() })
             }
         }
@@ -99,20 +95,21 @@ class SiteLoadActivity : BaseGeActivity() {
         else -> d.format(dayLabel).replaceFirstChar { it.uppercase() }
     }
 
-    private fun render(r: SiteDayStore.Read) {
-        body.removeAllViews()
-        val data = r.load
-        // Oggi / Domani: la mattina serve rivedere il carico di oggi.
+    private fun header() {
+        val eyebrow = day.format(dayLabel).uppercase(Locale.ITALIAN) +
+            if (day == SiteDayStore.today().plusDays(1)) "   /   CARICO DELLA SERA" else ""
+        body.addView(gePageTitle(eyebrow, if (day == SiteDayStore.today()) "Carico di oggi" else "Carico di domani") { finish() })
         val today = SiteDayStore.today()
         body.addView(geFilterRow(listOf("Oggi", "Domani"), relative(day)) { label ->
             val next = if (label == "Oggi") today else today.plusDays(1)
             if (next != day) { day = next; read = null; load() }
         })
-        val count = data.sites.size
-        body.addView(geSignatureText(day.format(dayLabel).replaceFirstChar { it.uppercase() } +
-            if (count == 0) "" else if (count == 1) " · 1 cantiere" else " · $count cantieri", GeType.BODY_SM).apply {
-            setPadding(0, dp(GeSpace.SM), 0, 0)
-        })
+    }
+
+    private fun render(r: SiteDayStore.Read) {
+        body.removeAllViews()
+        val data = r.load
+        header()
 
         if (data.empty) {
             body.addView(geEmptyState(relative(day) + " nessuna fase in programma",
@@ -121,55 +118,32 @@ class SiteLoadActivity : BaseGeActivity() {
             return
         }
 
-        // Avanzamento del furgone.
-        body.addView(geSectionCard { box ->
-            box.addView(geSignatureText("${data.loaded} su ${data.total} caricati", GeType.H2, true))
-            box.addView(geProgressLine(data.loaded, data.total, Ge360Brand.Success))
-            box.addView(geSignatureText(listOfNotNull(
-                data.missing.takeIf { it > 0 }?.let { if (it == 1) "Manca 1 cosa" else "Mancano $it cose" },
-                data.toBuy.size.takeIf { it > 0 }?.let { if (it == 1) "1 da comprare" else "$it da comprare" }
-            ).joinToString(" · ").ifBlank { "Niente da comprare, niente che manca" }, GeType.BODY_SM))
-            box.addView(geFilterRow(listOf(FILTER_ALL, FILTER_TODO, FILTER_MISSING, FILTER_BUY), filter) {
-                filter = it; render(r)
-            })
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.SM) })
-
-        fun visible(l: SiteDayPlanner.Line) = when (filter) {
-            FILTER_TODO -> l.state == State.TO_LOAD || l.state == State.MISSING || l.state == State.TO_BUY
-            FILTER_MISSING -> l.state == State.MISSING
-            FILTER_BUY -> l.state == State.TO_BUY
-            else -> true
-        }
+        // Card scura con l'avanzamento del furgone (P3·1b).
+        body.addView(geDarkProgressCard("${data.loaded} su ${data.total} caricati", listOfNotNull(
+            data.missing.takeIf { it > 0 }?.let { if (it == 1) "Manca 1 cosa" else "Mancano $it cose" },
+            data.toBuy.size.takeIf { it > 0 }?.let { if (it == 1) "1 acquisto" else "$it acquisti" }
+        ).joinToString("  ·  ").ifBlank { "Niente che manca, niente da comprare" }, data.loaded, data.total))
 
         data.sites.forEach { s ->
             val record = r.records[s.site.id] ?: return@forEach
-            val done = s.lines.count { it.state == State.LOADED }
-            val total = s.lines.count { it.state != State.ON_SITE }
-            body.addView(geSectionLabel(s.site.title))
-            body.addView(geSignatureText(listOf(s.site.client, "$done di $total caricati").filter { it.isNotBlank() }
-                .joinToString(" · "), GeType.BODY_SM))
+            body.addView(geGroupTitle(s.site.title, s.phases.joinToString("  ·  ") { it.day.phase + " " + it.day.dayLabel }))
             s.phases.forEach { p ->
-                body.addView(geSignatureText(p.day.phase + " · " + p.day.dayLabel, GeType.H3, true).apply {
-                    setPadding(0, dp(GeSpace.MD), 0, 0)
+                if (p.noPack) body.addView(geStatusRow("Nessun pacchetto per " + p.day.phase.lowercase(Locale.ITALIAN),
+                    "Aggiungi a mano quello che ti serve", "+ Aggiungi", GeTone.INFO) {
+                    SiteDayUi.addSheet(this, listOf(record), p.day.phase, State.TO_LOAD) { load() }
                 })
-                if (p.noPack) {
-                    body.addView(geStatusRow("Nessun pacchetto per questa fase", "Aggiungi a mano quello che ti serve",
-                        "+", GeTone.ACCENT) { SiteDayUi.addSheet(this, listOf(record), p.day.phase, State.TO_LOAD) { load() } })
-                }
-                p.lines.filter(::visible).forEach { line ->
+                p.lines.forEach { line ->
                     body.addView(SiteDayUi.row(this, line) { SiteDayUi.lineSheet(this, record, line) { load() } })
                 }
             }
-            val other = s.other.filter(::visible)
-            if (other.isNotEmpty()) {
-                body.addView(geSignatureText("Altro per il cantiere", GeType.H3, true).apply { setPadding(0, dp(GeSpace.MD), 0, 0) })
-                other.forEach { line -> body.addView(SiteDayUi.row(this, line) { SiteDayUi.lineSheet(this, record, line) { load() } }) }
+            s.other.forEach { line ->
+                body.addView(SiteDayUi.row(this, line) { SiteDayUi.lineSheet(this, record, line) { load() } })
             }
         }
 
         // Da comprare: una lista sola, per tutti i cantieri.
         if (data.toBuy.isNotEmpty()) {
-            body.addView(geSectionLabel(if (day == today) "Da comprare stamattina" else "Da comprare domattina"))
+            body.addView(geSectionLabel(if (day == SiteDayStore.today()) "Da comprare stamattina" else "Da comprare domattina"))
             data.toBuy.forEach { line ->
                 val record = r.records[line.siteId] ?: return@forEach
                 body.addView(geStatusRow(line.name, line.siteTitle, line.quantityLabel, GeTone.ACCENT) {
@@ -179,13 +153,15 @@ class SiteLoadActivity : BaseGeActivity() {
         }
 
         val records = data.sites.mapNotNull { r.records[it.site.id] }
-        body.addView(geSecondaryButton("+ Aggiungi voce") {
+        body.addView(geSecondaryButton("+  Aggiungi voce") {
             SiteDayUi.addSheet(this, records, "", State.TO_LOAD) { load() }
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.LG) })
-        body.addView(gePrimaryButton("Condividi lista") { share(data) },
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.SM) })
-        body.addView(geSignatureText("Tocca una riga per cambiare stato o toglierla. Gli stati sono gli stessi della modalità furgone.",
-            GeType.BODY_SM).apply { setPadding(0, dp(GeSpace.SM), 0, 0) })
+        }, geButtonParams(GeSpace.XL))
+        body.addView(gePrimaryButton("Condividi lista") { share(data) }, geButtonParams(GeSpace.MD))
+        body.addView(geSignatureText("Tocca una riga per cambiare stato o toglierla.", GeType.BODY).apply {
+            setTextColor(Ge360Brand.TextSecondary)
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, dp(GeSpace.MD), 0, 0)
+        })
         addUndated(data)
     }
 

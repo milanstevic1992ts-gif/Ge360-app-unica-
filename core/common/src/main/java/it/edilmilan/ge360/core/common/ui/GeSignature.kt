@@ -51,9 +51,10 @@ fun Context.geCompactHeader(title: String, subtitle: String = "",
 
 /** Large, calm tiles for direct actions, not miniature dashboards. */
 fun Context.geActionTile(title: String, detail: String, iconRes: Int? = null,
-                         action: () -> Unit): MaterialCardView =
+                         iconFill: Int = Ge360Brand.PrimarySoft, action: () -> Unit): MaterialCardView =
     MaterialCardView(this).apply {
-        applyGe360Card(fill = Ge360Brand.Surface)
+        // Figma GE/QuickAction: angoli 16, icona in un quadrato tenue 36, titolo 16 medio, sottotitolo 12.
+        applyGe360Card(fill = Ge360Brand.Surface, radiusDp = GeRadius.CARD - 2)
         isClickable = true
         isFocusable = true
         contentDescription = if (detail.isBlank()) title else "$title · $detail"
@@ -63,15 +64,29 @@ fun Context.geActionTile(title: String, detail: String, iconRes: Int? = null,
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            minimumHeight = dp(96)
-            setPadding(dp(GeSpace.MD), dp(GeSpace.MD), dp(GeSpace.MD), dp(GeSpace.MD))
-            if (iconRes != null) addView(ImageView(this@geActionTile).apply {
-                setImageResource(iconRes)
-                setColorFilter(Ge360Brand.Accent)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LinearLayout.LayoutParams(dp(26), dp(26)).apply { bottomMargin = dp(GeSpace.SM) })
-            addView(geSignatureText(title, GeType.H3, true))
-            if (detail.isNotBlank()) addView(geSignatureText(detail, GeType.BODY_SM))
+            minimumHeight = dp(GeTouch.COMFORTABLE * 2)
+            setPadding(dp(GeSpace.LG), dp(GeSpace.MD + 2), dp(GeSpace.LG), dp(GeSpace.MD + 2))
+            if (iconRes != null) addView(android.widget.FrameLayout(this@geActionTile).apply {
+                background = brandRounded(iconFill, iconFill, GeRadius.SMALL, 0)
+                addView(ImageView(this@geActionTile).apply {
+                    setImageResource(iconRes)
+                    setColorFilter(Ge360Brand.Forest)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, android.widget.FrameLayout.LayoutParams(dp(GeSpace.XL), dp(GeSpace.XL), Gravity.CENTER))
+            }, LinearLayout.LayoutParams(dp(GeSpace.XXL + GeSpace.SM), dp(GeSpace.XXL + GeSpace.SM)).apply {
+                bottomMargin = dp(GeSpace.SM)
+            })
+            addView(TextView(this@geActionTile).apply {
+                text = title
+                textSize = GeType.H3
+                setTextColor(Ge360Brand.Text)
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            })
+            if (detail.isNotBlank()) addView(TextView(this@geActionTile).apply {
+                text = detail
+                textSize = GeType.CAPTION
+                setTextColor(Ge360Brand.TextSecondary)
+            })
         })
     }
 
