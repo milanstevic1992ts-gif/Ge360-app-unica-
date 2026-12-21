@@ -19,10 +19,10 @@ class CloseDayActivity : BaseGeActivity() {
     companion object {
         private const val EXTRA_DAY = "it.edilmilan.ge360.extra.CLOSE_DAY"
         private val TITLES = listOf("Cosa hai finito?", "Chi ha lavorato?", "Spese di oggi", "Foto e cliente", "Cosa serve dopo")
-        fun launch(context: Context, siteId: String): Intent = Intent(context, CloseDayActivity::class.java)
+        fun launch(context: Context, siteId: String, day: LocalDate = SiteDayStore.today()): Intent = Intent(context, CloseDayActivity::class.java)
             .putExtra(Ge360Contracts.EXTRA_JOBSITE_ID, siteId)
             // Il giorno si fissa qui: se finisci dopo mezzanotte resta la giornata giusta.
-            .putExtra(EXTRA_DAY, SiteDayStore.today().toString())
+            .putExtra(EXTRA_DAY, day.toString())
     }
 
     private lateinit var body: LinearLayout
@@ -154,6 +154,7 @@ class CloseDayActivity : BaseGeActivity() {
         geLoad({ JobsiteDayStore.close(applicationContext, data, day) }) { result ->
             closing = false
             result.onSuccess {
+                runCatching { CloseDayReminders.dismiss(applicationContext, data.live.site.id) }
                 Toast.makeText(this, "Giornata chiusa", Toast.LENGTH_SHORT).show()
                 finish()
             }.onFailure { Toast.makeText(this, it.message ?: "Giornata non chiusa", Toast.LENGTH_LONG).show() }

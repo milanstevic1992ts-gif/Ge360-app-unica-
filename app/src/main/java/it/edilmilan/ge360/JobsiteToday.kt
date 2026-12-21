@@ -6,6 +6,8 @@ import it.edilmilan.ge360.SiteDayPlanner.Task
 import it.edilmilan.ge360.centrocantiere.JobsiteTodoPolicy
 import java.text.Normalizer
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.Locale
 
 /** Regole della pagina «Oggi», della chiusura giornata e della ricerca in archivio. Senza Android, con test. */
@@ -33,6 +35,22 @@ internal object JobsiteToday {
     fun nextWorkDay(all: Site, today: LocalDate): LocalDate? {
         val site = works(all)
         return (1L..7L).map { today.plusDays(it) }.firstOrNull { day -> SiteDayPlanner.phasesOn(site, day).any { !it.done } }
+    }
+
+    /** Promemoria serale: si e' lavorato (o era in programma) e la giornata e' ancora aperta. */
+    fun shouldClose(all: Site, today: LocalDate, present: Boolean, ticked: Boolean, closed: Boolean): Boolean =
+        !closed && (present || ticked || SiteDayPlanner.phasesOn(works(all), today).isNotEmpty())
+
+    fun closingHint(present: Boolean, photos: Boolean): String {
+        if (present && photos) return "Presenze e foto ci sono: controlla e chiudi"
+        return if (present) "Manca una foto" else if (photos) "Mancano le presenze" else "Mancano le presenze e una foto"
+    }
+
+    /** La prossima volta che sono le [hour]:[minute] in [zone]. */
+    fun nextAt(now: ZonedDateTime, hour: Int, minute: Int, zone: ZoneId): ZonedDateTime {
+        val today = now.withZoneSameInstant(zone).toLocalDate()
+        fun at(day: LocalDate) = day.atTime(hour, minute).atZone(zone)
+        return at(today).takeIf { it.isAfter(now) } ?: at(today.plusDays(1))
     }
 
     enum class Kind { LATE, RATE, FIR, BUY, TODO, EXTRA, FINISH }

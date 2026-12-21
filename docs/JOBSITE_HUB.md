@@ -12,6 +12,7 @@ Ogni cantiere usa `jobsiteId` come chiave unica e si apre nel nuovo `JobsiteHubA
 - **Archivio** (`JobsiteArchivePage`): una ricerca unica su documenti, FIR, foto, appunti, accordi e planimetrie.
 
 `CloseDayActivity` chiude il giorno in cinque passi e scrive il rapportino già esistente (`daily_reports`). Ogni tocco salva subito.
+`CloseDayReminders`: alle 18:30 un avviso per ogni cantiere con lavoro oggi e giornata ancora aperta.
 Regole senza Android e con test: `JobsiteToday`. Per aprire una pagina precisa: `JobsiteFlow.EXTRA_PAGE`.
 
 L'azione `it.edilmilan.ge360.action.OPEN_JOBSITE` apre `JobsiteHubActivity`; `JobsiteCenterActivity` resta la schermata checklist e cronologia.

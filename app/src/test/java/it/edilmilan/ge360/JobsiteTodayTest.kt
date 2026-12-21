@@ -9,6 +9,7 @@ import it.edilmilan.ge360.SiteDayPlanner.Task
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.LocalDate
+import java.time.ZoneId
 
 class JobsiteTodayTest {
     private val monday = LocalDate.of(2027, 1, 11)
@@ -69,6 +70,27 @@ class JobsiteTodayTest {
 
     @Test fun percentArticle() =
         assertEquals(listOf("al 40%", "all'80%", "al 100%"), listOf(40, 80, 100).map(JobsiteToday::at))
+
+    @Test fun reminderOnlyForOpenDaysWithWork() {
+        val working = site(task("Posa", "Posa", monday))
+        val idle = site(task("Posa", "Posa", monday.plusDays(3)), task("CILA", "Burocrazia e pratiche", monday))
+        fun ask(s: Site, present: Boolean = false, ticked: Boolean = false, closed: Boolean = false) = JobsiteToday.shouldClose(s, monday, present, ticked, closed)
+        assertTrue(ask(working))
+        assertFalse(ask(working, present = true, closed = true))
+        assertFalse(ask(idle))
+        assertTrue(ask(idle, present = true) && ask(idle, ticked = true))
+        assertEquals("Manca una foto", JobsiteToday.closingHint(present = true, photos = false))
+        assertEquals("Mancano le presenze e una foto", JobsiteToday.closingHint(present = false, photos = false))
+    }
+
+    @Test fun nextReminderTime() {
+        val rome = ZoneId.of("Europe/Rome")
+        fun next(h: Int, m: Int, day: LocalDate = monday) = JobsiteToday.nextAt(day.atTime(h, m).atZone(rome), 18, 30, rome).toLocalDateTime()
+        assertEquals(monday.atTime(18, 30), next(18, 29))
+        assertEquals(monday.plusDays(1).atTime(18, 30), next(18, 30))
+        // Cambio dell'ora di fine marzo: restano le 18:30.
+        assertEquals(LocalDate.of(2027, 3, 28).atTime(18, 30), next(20, 0, LocalDate.of(2027, 3, 27)))
+    }
 
     @Test fun presenceWords() =
         assertEquals(listOf("intera", "mezza", "6,5 h"), listOf(8.0, 4.0, 6.5).map(JobsiteToday::hours))

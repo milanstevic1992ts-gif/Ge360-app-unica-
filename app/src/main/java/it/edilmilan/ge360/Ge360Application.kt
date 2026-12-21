@@ -78,6 +78,7 @@ class Ge360Application : Application() {
                     runCatching { it.edilmilan.ge360.agenda.AgendaReminderScheduler.reschedule(app) }
                     runCatching { GreetingReminders.schedule(app) }
                     runCatching { SiteLoadReminders.schedule(app) }
+                    runCatching { CloseDayReminders.schedule(app) }
                 }
             }
         }, 2_500L)
