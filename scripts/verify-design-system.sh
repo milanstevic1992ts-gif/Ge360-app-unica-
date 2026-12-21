@@ -41,6 +41,8 @@ feature/preventivi/src/main/java/it/edilmilan/ge360/preventivi/EstimateWhatsApp.
 app/src/main/java/it/edilmilan/ge360/EstimateAcceptedActivity.kt
 app/src/main/java/it/edilmilan/ge360/FollowUpStrategyActivity.kt
 feature/clienti/src/main/java/it/edilmilan/ge360/clienti/ClientProfileSheet.kt
+core/common/src/main/java/it/edilmilan/ge360/core/common/Greetings.kt
+core/common/src/test/java/it/edilmilan/ge360/core/common/GreetingsTest.kt
 "
 
 failures=0
