@@ -14,6 +14,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 MIGRATED="
+app/src/main/java/it/edilmilan/ge360/ClientFolderActivity.kt
 app/src/main/java/it/edilmilan/ge360/JobsiteClosingActivity.kt
 app/src/main/java/it/edilmilan/ge360/CloseActions.kt
 app/src/main/java/it/edilmilan/ge360/ClosingData.kt

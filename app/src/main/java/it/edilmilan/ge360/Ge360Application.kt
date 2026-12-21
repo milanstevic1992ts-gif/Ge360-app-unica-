@@ -38,6 +38,7 @@ class Ge360Application : Application() {
         ClientFlowWiring.install()
         it.edilmilan.ge360.core.common.JobsiteFlow.overview = LiveJobsite::mount
         JobsiteClosingActivity.install()
+        ClientFolderActivity.install()
         // Barre di sistema e tastiera: uno spazio unico per tutte le schermate (Android 15+).
         SystemBarInsets.install(this)
 

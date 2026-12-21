@@ -104,3 +104,6 @@ internal object EstimatePdfRenderer {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 }
+
+fun savedEstimatePdf(context: Context, record: EstimateRecord): File =
+    EstimatePdfRenderer.prepare(context, EstimatePdfPolicy.content(record, false)).file

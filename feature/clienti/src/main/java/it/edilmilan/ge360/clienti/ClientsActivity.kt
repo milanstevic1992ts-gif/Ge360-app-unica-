@@ -1,5 +1,7 @@
 package it.edilmilan.ge360.clienti
 
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.JobsiteFlow
 import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.Manifest
 import androidx.appcompat.app.AlertDialog
@@ -257,6 +259,9 @@ class ClientsActivity : AppCompatActivity() {
         }
         // Passo 1: chi e', come contattarlo, a che punto siamo e il prossimo passo.
         body.addView(ClientJourneyUi.header(this, client))
+        body.addView(geSecondaryButton("Cartella · Cantieri e documenti") {
+            JobsiteFlow.folder?.invoke(this, client.ge360Id)
+        })
         var detailSheet: android.app.Dialog? = null
         val journey = ClientJourneyUi.JourneyCard(this) {
             ClientJourneyUi.showVisitSheet(this, client) {
