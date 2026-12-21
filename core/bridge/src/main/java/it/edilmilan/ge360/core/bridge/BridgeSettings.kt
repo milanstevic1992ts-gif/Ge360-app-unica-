@@ -12,7 +12,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-enum class BridgeService(val key: String) { MARKETING("marketing"), JARVIS("jarvis"), ULTRON("ultron") }
+/** GATEWAY: il gateway IA di casa (OpenAI-compatibile) che smista verso Qwen locale. */
+enum class BridgeService(val key: String) { MARKETING("marketing"), JARVIS("jarvis"), ULTRON("ultron"), GATEWAY("gateway") }
 
 data class BridgeServiceConfig(
     val baseUrl: String = "",

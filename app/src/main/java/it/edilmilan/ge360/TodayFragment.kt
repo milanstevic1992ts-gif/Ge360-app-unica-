@@ -862,7 +862,14 @@ class TodayFragment : Fragment() {
                     item in snapshot.today -> GeTone.INFO
                     else -> GeTone.NEUTRAL
                 }
-            ) { startActivity(Intent(context, OperationalDayActivity::class.java)) })
+            ) {
+                // Passo 2: un ricontatto apre la strategia del cliente, con il messaggio pronto.
+                val entry = item.entry
+                if (entry != null && entry.clientGe360Id.isNotBlank() && entry.title.startsWith(ClientFlowWiring.FOLLOW_UP_PREFIX))
+                    startActivity(Intent(context, FollowUpStrategyActivity::class.java)
+                        .putExtra(FollowUpStrategyActivity.EXTRA_CLIENT_ID, entry.clientGe360Id))
+                else startActivity(Intent(context, OperationalDayActivity::class.java))
+            })
         }
         if (money.isEmpty() && priority.items.isEmpty()) {
             dayBody.addView(context.geSignatureText(priority.detail, GeType.BODY_SM).apply {

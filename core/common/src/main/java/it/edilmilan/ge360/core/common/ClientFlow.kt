@@ -34,6 +34,16 @@ object ClientFlow {
     /** Promemoria per risentire il cliente (es. dopo l'invio del preventivo). */
     data class FollowUp(val clientGe360Id: String, val title: String, val body: String, val dueAt: Long)
 
+    /** Preventivo appena inviato: da qui nasce la sequenza di ricontatti (Passo 2). */
+    data class SentEstimate(
+        val clientGe360Id: String,
+        val clientName: String,
+        val estimateGe360Id: String,
+        val estimateNumber: String,
+        val estimateTitle: String,
+        val sentOn: java.time.LocalDate
+    )
+
     /** Impegno gia' in agenda che si sovrappone a un orario. */
     data class Busy(val title: String, val startAt: Long, val endAt: Long)
 
@@ -51,6 +61,11 @@ object ClientFlow {
     @Volatile var busyReader: ((Context, Long, Long) -> List<Busy>)? = null
     @Volatile var factsReader: ((Context, String) -> Facts)? = null
     @Volatile var phoneReader: ((Context, String) -> String)? = null
+    /** Mette in agenda 1° e 2° ricontatto e chiusura; restituisce le date. */
+    @Volatile var followUpSequenceWriter: ((Context, SentEstimate) -> List<java.time.LocalDate>)? = null
+
+    fun saveFollowUpSequence(context: Context, sent: SentEstimate): List<java.time.LocalDate> =
+        (followUpSequenceWriter ?: error("Agenda non disponibile in questa build")).invoke(context.applicationContext, sent)
 
     fun saveVisit(context: Context, visit: Visit) =
         (visitWriter ?: error("Agenda non disponibile in questa build")).invoke(context.applicationContext, visit)

@@ -267,6 +267,18 @@ class ClientsActivity : AppCompatActivity() {
         }
         body.addView(journey.root)
         ClientJourneyUi.loadJourney(this, client, journey)
+        // Passo 2: come ragiona il cliente, per scegliere come ricontattarlo.
+        val profile = it.edilmilan.ge360.core.common.ClientProfile.decode(client.profile)
+        body.addView(MaterialButton(this).apply {
+            text = if (profile.isEmpty) "Compila il profilo: come ragiona?" else "Profilo · " + profile.summary()
+            isAllCaps = false
+            setOnClickListener {
+                ClientProfileSheet.show(this@ClientsActivity, clientId) {
+                    detailSheet?.dismiss()
+                    showClientDetail(clientId)
+                }
+            }
+        })
         body.addView(TextView(this).apply {
             text = "${client.relationshipPhase} · polso relazione ${client.pulse}/100"
             textSize = 13f

@@ -7,6 +7,8 @@ import it.edilmilan.ge360.agenda.AgendaStore
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.common.ClientFlow
+import it.edilmilan.ge360.core.common.ClientProfile
+import it.edilmilan.ge360.core.common.FollowUpStrategy
 import it.edilmilan.ge360.preventivi.EstimateStore
 import java.time.Instant
 import java.time.ZoneId
@@ -24,6 +26,7 @@ internal object ClientFlowWiring {
         ClientFlow.busyReader = ::busy
         ClientFlow.factsReader = ::facts
         ClientFlow.phoneReader = { context, id -> ClientStore(context).use { it.getByGe360Id(id)?.phone.orEmpty() } }
+        ClientFlow.followUpSequenceWriter = ::saveSequence
     }
 
     /**
@@ -63,6 +66,36 @@ internal object ClientFlowWiring {
             scope = AgendaEntry.WORK, clientGe360Id = followUp.clientGe360Id
         ))
         AgendaReminderScheduler.reschedule(context)
+    }
+
+    /** Prefisso dei promemoria di sollecito: Oggi li riconosce e apre la strategia. */
+    const val FOLLOW_UP_PREFIX = "Risentire "
+
+    /**
+     * 1° e 2° ricontatto e chiusura gentile, alle 9:00, al ritmo del profilo.
+     * I ricontatti ancora aperti dello stesso cliente vengono chiusi: un nuovo
+     * invio sostituisce la sequenza, non la raddoppia.
+     */
+    private fun saveSequence(context: Context, sent: ClientFlow.SentEstimate): List<java.time.LocalDate> {
+        require(sent.clientGe360Id.isNotBlank()) { "Preventivo senza cliente" }
+        val profile = ClientStore(context).use { store -> store.getByGe360Id(sent.clientGe360Id)?.profile.orEmpty() }
+            .let { ClientProfile.decode(it) }
+        val store = AgendaStore(context)
+        store.list().filter { it.clientGe360Id == sent.clientGe360Id && !it.completed && it.title.startsWith(FOLLOW_UP_PREFIX) }
+            .forEach { store.setCompleted(it.id, true) }
+        val name = sent.clientName.ifBlank { "il cliente" }
+        val steps = FollowUpStrategy.sequence(sent.sentOn, profile.pace)
+        steps.forEach { (step, day) ->
+            store.save(AgendaEntry(
+                kind = AgendaEntry.TASK, title = "$FOLLOW_UP_PREFIX$name · ${step.label.lowercase()}",
+                body = listOf("Preventivo " + sent.estimateNumber, sent.estimateTitle).filter { it.isNotBlank() }.joinToString(" · "),
+                dueAt = day.atTime(9, 0).atZone(zone).toInstant().toEpochMilli(),
+                reminderEnabled = true, reminderLeadMinutes = 0, priority = AgendaEntry.HIGH,
+                scope = AgendaEntry.WORK, clientGe360Id = sent.clientGe360Id
+            ))
+        }
+        AgendaReminderScheduler.reschedule(context)
+        return steps.map { it.second }
     }
 
     /** Appuntamenti non completati che si sovrappongono a [startAt, endAt). */

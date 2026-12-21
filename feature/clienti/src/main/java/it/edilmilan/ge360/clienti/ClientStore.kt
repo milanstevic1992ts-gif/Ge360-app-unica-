@@ -43,6 +43,8 @@ data class ClientRecord(
     var birthday: String = "",
     var followUp: String = "",
     var lastInteractionAt: Long = 0,
+    /** Passo 2: profilo per il sollecito, testo "chiave=valore;…" (vedi ClientProfile). */
+    var profile: String = "",
     var createdAt: Long = System.currentTimeMillis(),
     var updatedAt: Long = System.currentTimeMillis()
 ) {
@@ -93,6 +95,7 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
                 birthday TEXT NOT NULL DEFAULT '',
                 follow_up TEXT NOT NULL DEFAULT '',
                 last_interaction_at INTEGER NOT NULL DEFAULT 0,
+                profile TEXT NOT NULL DEFAULT '',
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL
             )""".trimIndent()
@@ -140,6 +143,8 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
 
     override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createFactualTimeline(db)
+        // v3: profilo del cliente per la strategia di sollecito (Passo 2).
+        if (oldVersion < 3) db.execSQL("ALTER TABLE clients ADD COLUMN profile TEXT NOT NULL DEFAULT ''")
         require(newVersion == DB_VERSION) { "Migrazione Clienti non supportata" }
     }
 
@@ -225,6 +230,15 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
             (p.isNotEmpty() && normalizePhone(it.phone) == p) ||
                 (e.isNotEmpty() && it.email.trim().lowercase(Locale.ROOT) == e)
         }
+    }
+
+    /** Salva solo il profilo, senza toccare gli altri campi della scheda. */
+    fun updateProfile(clientId: Long, encoded: String) {
+        val values = ContentValues().apply {
+            put("profile", encoded.trim())
+            put("updated_at", System.currentTimeMillis())
+        }
+        requireSingleUpdate(writableDatabase.update("clients", values, "id=?", arrayOf(clientId.toString())))
     }
 
     fun updateTemperature(clientId: Long, value: String) {
@@ -530,6 +544,7 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
         put("birthday", c.birthday.trim())
         put("follow_up", c.followUp.trim())
         put("last_interaction_at", c.lastInteractionAt)
+        put("profile", c.profile.trim())
         put("created_at", c.createdAt)
         put("updated_at", c.updatedAt)
     }
@@ -552,6 +567,7 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
         birthday = c.getString(c.getColumnIndexOrThrow("birthday")),
         followUp = c.getString(c.getColumnIndexOrThrow("follow_up")),
         lastInteractionAt = c.getLong(c.getColumnIndexOrThrow("last_interaction_at")),
+        profile = c.getString(c.getColumnIndexOrThrow("profile")),
         createdAt = c.getLong(c.getColumnIndexOrThrow("created_at")),
         updatedAt = c.getLong(c.getColumnIndexOrThrow("updated_at"))
     )
@@ -574,6 +590,7 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
         .put("birthday", c.birthday)
         .put("followUp", c.followUp)
         .put("lastInteractionAt", c.lastInteractionAt)
+        .put("profile", c.profile)
         .put("createdAt", c.createdAt)
         .put("updatedAt", c.updatedAt)
 
@@ -594,13 +611,14 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
         birthday = o.optString("birthday", ""),
         followUp = o.optString("followUp", ""),
         lastInteractionAt = o.optLong("lastInteractionAt", 0),
+        profile = o.optString("profile", ""),
         createdAt = o.optLong("createdAt", System.currentTimeMillis()),
         updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
     )
 
     companion object {
         private const val DB_NAME = "ge360_clienti.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
 
         fun normalizePhone(phone: String): String {
             var value = PhoneNumberUtils.normalizeNumber(phone.trim()) ?: ""

@@ -21,6 +21,8 @@ feature/spese/src/main/java/it/edilmilan/ge360/spese/ExpensesActivity.kt
 feature/clienti/src/main/java/it/edilmilan/ge360/clienti/ClientJourneyUi.kt
 feature/preventivi/src/main/java/it/edilmilan/ge360/preventivi/EstimateWhatsApp.kt
 app/src/main/java/it/edilmilan/ge360/EstimateAcceptedActivity.kt
+app/src/main/java/it/edilmilan/ge360/FollowUpStrategyActivity.kt
+feature/clienti/src/main/java/it/edilmilan/ge360/clienti/ClientProfileSheet.kt
 "
 
 failures=0

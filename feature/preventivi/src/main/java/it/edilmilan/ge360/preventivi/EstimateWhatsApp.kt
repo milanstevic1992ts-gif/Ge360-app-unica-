@@ -93,7 +93,7 @@ internal object EstimateWhatsApp {
             if (number.isBlank()) body.addView(activity.geSignatureText(
                 "Numero del cliente non trovato: in WhatsApp sceglierai tu la chat.", GeType.BODY_SM).apply { setTextColor(Ge360Brand.Warning) })
             if (record.clientGe360Id.isNotBlank()) body.addView(activity.geSignatureText(
-                "Dopo l'invio ti ricordo di risentirlo $followLabel.", GeType.BODY_SM, true).apply {
+                "Dopo l'invio metto in agenda i ricontatti, al ritmo del suo profilo (il primo verso $followLabel).", GeType.BODY_SM, true).apply {
                 setTextColor(Ge360Brand.Accent)
                 background = activity.brandRounded(Ge360Brand.PrimarySoft, Ge360Brand.PrimarySoft, GeRadius.SMALL, 0)
                 setPadding(activity.dp(GeSpace.MD), activity.dp(GeSpace.SM), activity.dp(GeSpace.MD), activity.dp(GeSpace.SM))
@@ -104,12 +104,16 @@ internal object EstimateWhatsApp {
                 if (!send(activity, pdf, text, number)) return@gePrimaryButton
                 sheet.dismiss()
                 if (record.clientGe360Id.isNotBlank()) {
-                    val due = followDay.atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
-                    val followUp = ClientFlow.FollowUp(record.clientGe360Id,
-                        "Risentire " + record.clientName.ifBlank { "il cliente" } + " · preventivo " + record.number,
-                        record.title, due)
-                    activity.geLoad({ ClientFlow.saveFollowUp(activity, followUp) }) { saved ->
-                        if (saved.isFailure) Toast.makeText(activity, "Promemoria non salvato: aggiungilo in Agenda", Toast.LENGTH_LONG).show()
+                    // Passo 2: 1° e 2° ricontatto e chiusura gentile, al ritmo del profilo del cliente.
+                    val sent = ClientFlow.SentEstimate(record.clientGe360Id, record.clientName, record.ge360Id,
+                        record.number, record.title, LocalDate.now(zone))
+                    activity.geLoad({ ClientFlow.saveFollowUpSequence(activity, sent) }) { saved ->
+                        saved.onSuccess { days ->
+                            days.firstOrNull()?.let {
+                                Toast.makeText(activity, "Ricontatto in agenda per " +
+                                    it.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ITALIAN)), Toast.LENGTH_LONG).show()
+                            }
+                        }.onFailure { Toast.makeText(activity, "Ricontatti non salvati: aggiungili in Agenda", Toast.LENGTH_LONG).show() }
                     }
                 }
             }.apply {
