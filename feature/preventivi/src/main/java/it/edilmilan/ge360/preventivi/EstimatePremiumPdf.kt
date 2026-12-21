@@ -66,7 +66,6 @@ internal object EstimatePremiumPdf {
     private const val SOTTO = "Restauri & Costruzioni"
     private const val TAG = "RISTRUTTURAZIONI  •  IMPIANTI  •  FINITURE — TRIESTE"
     private const val PIEDE = "Ristrutturazioni · Impianti · Finiture — Trieste"
-    private const val MOTTO = "Ordine, cura e finiture che fanno la differenza."
     private const val TELEFONO = "347 852 5176"
     private const val SITO = "triesteincostruzione.com"
 
@@ -91,11 +90,11 @@ internal object EstimatePremiumPdf {
         var capitolatoPage = 0
         val usedNorms = mutableSetOf<String>()
         val logo: Bitmap? = bitmap(R.drawable.ems_pdf_logo)
-        val qrWhatsapp: Bitmap? = bitmap(R.drawable.ems_pdf_qr_whatsapp)
-        val qrSito: Bitmap? = bitmap(R.drawable.ems_pdf_qr_sito)
+        val codes = listOf(R.drawable.closing_wa, R.drawable.closing_lavori, R.drawable.closing_recensioni)
+            .map { BitmapFactory.decodeResource(context.resources, it) }
 
         private fun bitmap(id: Int): Bitmap? = runCatching { BitmapFactory.decodeResource(context.resources, id) }.getOrNull()
-        fun recycle() { listOf(logo, qrWhatsapp, qrSito).forEach { it?.recycle() } }
+        fun recycle() { logo?.recycle(); codes.forEach { it.recycle() } }
     }
 
     // ------------------------------------------------------------------ entry point
@@ -129,6 +128,7 @@ internal object EstimatePremiumPdf {
                 }
                 out.outputStream().use { document.writeTo(it) }
             } finally { document.close() }
+            if (!EstimateClosingLinks.attach(out)) android.util.Log.w("GE360", "PDF con soli QR, formato link non supportato")
         } finally { d.recycle() }
     }
 
@@ -659,56 +659,57 @@ internal object EstimatePremiumPdf {
 
     private fun closing(c: Canvas, d: Doc) {
         topBar(c)
-        var y = 44f
-        brand(c, d, y)
-        y += 88f + 48f
-        c.drawText("Grazie per la fiducia.", M, y, tp(26f, BLACK, BLU)); y += 18f
-        c.drawText(MOTTO.uppercase(Locale.ITALY).removeSuffix("."), M, y, tp(8.4f, BLACK, ORO_T, 0.06f)); y += 12f
-        val txt = sl("Sappiamo che affidare la propria casa a qualcuno è una decisione importante. Per questo proteggiamo gli ambienti, organizziamo le lavorazioni e curiamo ogni passaggio, dalle prime rimozioni fino alla pulizia finale. L'obiettivo è consegnare un lavoro ordinato, curato e pronto da vivere.",
-            tp(9.4f, REGULAR, GRIGIO), CW, 1.45f)
-        c.layout(txt, M, y); y += txt.height + 18f
-        val items = listOf("Rispetto della casa" to "Protezioni e attenzione agli spazi", "Finiture curate" to "Precisione nei raccordi e nei dettagli",
-            "Logistica organizzata" to "Materiali e macerie gestiti con ordine", "Accordi trasparenti" to "Pagamenti legati ai lavori eseguiti")
-        val cw = (CW - 11f) / 2
-        items.forEachIndexed { i, (t, s) ->
-            val x = M + (i % 2) * (cw + 11f); val yy = y + (i / 2) * 50f
-            val box = RectF(x, yy, x + cw, yy + 40f)
-            c.drawRoundRect(box, 8f, 8f, stroke(LINEA, 1.5f))
-            c.drawText(two(i + 1), x + 14f, yy + 24f, tp(11f, BLACK, ORO_T))
-            c.drawText(t, x + 42f, yy + 18f, tp(9.4f, BOLD, BLU))
-            c.drawText(s, x + 42f, yy + 30f, tp(7.8f, REGULAR, GRIGIO))
+        brand(c, d, 23f)
+        c.drawText("La tua casa merita una scelta consapevole.", M, 143f, tp(22f, BLACK, BLU))
+        c.drawText("Prima di confrontare i totali, verifica cosa comprende ogni offerta.", M, 165f, tp(12f, BOLD, BLU2))
+        c.drawRoundRect(RectF(M, 181f, W - M, 303f), 9f, 9f, fill(FONDO))
+        EstimateValueGuide.questions(d.r).forEachIndexed { index, question ->
+            val y = 201f + index * 25f
+            c.drawText(two(index + 1), M + 15f, y, tp(10.5f, BLACK, BLU2))
+            c.drawRect(M + 36f, y - 9f, M + 38f, y + 1f, fill(ORO))
+            c.drawText(question, M + 48f, y, tp(10.5f, REGULAR, TESTO))
         }
-        y += 100f + 8f
-        // firma
-        val fh = 116f
-        val fbox = RectF(M, y, W - M, y + fh)
-        c.drawRoundRect(fbox, 11f, 11f, stroke(LINEA, 2f))
-        c.drawText("PER ACCETTAZIONE — PREVENTIVO N. ${d.number}", M + 17f, y + 22f, tp(8.4f, BLACK, BLU, 0.04f))
-        val decl = sl("Il committente dichiara di aver letto e accettato il capitolato, il quadro economico (${euro(d.taxable)} + IVA) e le condizioni dell'offerta.",
-            tp(9f, REGULAR, GRIGIO), CW - 34f, 1.35f)
-        c.layout(decl, M + 17f, y + 29f)
-        val sw = (CW - 34f - 34f) / 3
-        listOf("LUOGO E DATA", "FIRMA DEL COMMITTENTE", "TIMBRO E FIRMA DELL'IMPRESA").forEachIndexed { i, s ->
+        c.drawText("I nostri impegni", M, 330f, tp(15f, BLACK, BLU))
+        c.drawText("Nessun anticipo. Due rate del 40% a lavori verificati e saldo del 20% alla consegna.",
+            M, 349f, tp(10.5f, BOLD, BLU))
+        c.drawText("Concordiamo gli extra per iscritto prima di eseguirli. Alla consegna verifichiamo insieme i lavori.",
+            M, 366f, tp(10.3f, REGULAR, TESTO))
+        c.drawLine(M, 380f, W - M, 380f, stroke(LINEA, 1f))
+        c.drawText("Hai un dubbio? Parliamone prima di decidere.", M, 403f, tp(15f, BLACK, BLU))
+        c.drawText("Scrivimi, guarda i cantieri o leggi le parole di chi ci ha affidato la propria casa.", M, 423f, tp(10.8f, REGULAR, TESTO))
+        val labels = listOf("WhatsApp", "Lavori realizzati", "Recensioni Google")
+        val captions = listOf(TELEFONO, "Guarda i cantieri", "Apri la scheda Google")
+        with(EstimateClosingLinks) {
+            labels.forEachIndexed { i, label ->
+                val x = left(i).toFloat()
+                val center = x + WIDTH / 2f
+                val y = TOP.toFloat()
+                c.drawRoundRect(RectF(x, y, x + WIDTH, BOTTOM.toFloat()), 8f, 8f, fill(BLU))
+                c.drawText(label, center, y + 17f, tp(11f, BLACK, Color.WHITE).apply { textAlign = Paint.Align.CENTER })
+                c.drawBitmap(d.codes[i], null, RectF(center - 42f, y + 24f, center + 42f, y + 108f), null)
+                c.drawText(captions[i], center, y + 123f, tp(9.4f, BOLD, ORO).apply { textAlign = Paint.Align.CENTER })
+            }
+        }
+        c.drawText("Inquadra un codice o tocca il riquadro in un lettore PDF compatibile.", W / 2, 596f,
+            tp(9.5f, REGULAR, BLU2).apply { textAlign = Paint.Align.CENTER })
+        val box = RectF(M, 617f, W - M, 775f)
+        c.drawRoundRect(box, 10f, 10f, stroke(LINEA, 1.5f))
+        val heading = if (d.content.draft) d.content.heading else "PER ACCETTAZIONE"
+        val hp = tp(10f, BLACK, if (d.content.draft) BOZZA else BLU)
+        c.drawText(TextUtilsShim.ellipsize("$heading   ·   PREVENTIVO N. ${d.number}", hp, CW - 34f), M + 17f, 641f, hp)
+        val amount = if (SimpleEstimatePricing.pendingItems(d.r).isEmpty()) "${euro(d.taxable)} + IVA" else "Importo da definire"
+        c.drawText("$amount    ·    Valido fino al ${dateLong(d.expires)}", M + 17f, 662f, tp(11f, BOLD, BLU2))
+        if (d.content.draft) {
+            c.drawText("Bozza da verificare. Per la firma attendi la versione definitiva.", M + 17f, 698f, tp(11f, BOLD, TESTO))
+            return
+        }
+        val declaration = "Il committente dichiara di aver letto e accettato il capitolato, il quadro economico e le condizioni dell’offerta."
+        c.layout(sl(declaration, tp(10f, REGULAR, TESTO), CW - 34f, 1.2f), M + 17f, 674f)
+        val sw = (CW - 68f) / 3
+        listOf("LUOGO E DATA", "FIRMA DEL COMMITTENTE", "TIMBRO E FIRMA DELL’IMPRESA").forEachIndexed { i, label ->
             val x = M + 17f + i * (sw + 17f)
-            c.drawLine(x, y + fh - 22f, x + sw, y + fh - 22f, stroke(Color.rgb(154, 167, 177), 0.8f))
-            c.drawText(s, x, y + fh - 11f, tp(6.8f, REGULAR, GRIGIO, 0.04f))
-        }
-        y += fh + 20f
-        c.drawText("CI TROVI ANCHE QUI", M, y, tp(7.4f, BLACK, BLU2, 0.05f)); y += 9f
-        val qw = (CW - 14f) / 2
-        listOf(Triple("WHATSAPP", "Inquadra e scrivimi direttamente", TELEFONO) to d.qrWhatsapp,
-            Triple("SITO WEB", "Inquadra e scopri i miei lavori", SITO) to d.qrSito).forEachIndexed { i, (t, bmp) ->
-            val x = M + i * (qw + 14f)
-            val box = RectF(x, y, x + qw, y + 100f)
-            c.drawRoundRect(box, 8f, 8f, fill(BLU))
-            val q = RectF(x + 11f, y + 11f, x + 89f, y + 89f)
-            c.drawRoundRect(q, 6f, 6f, fill(Color.WHITE))
-            bmp?.let { c.drawBitmap(it, null, RectF(q.left + 4f, q.top + 4f, q.right - 4f, q.bottom - 4f), Paint(Paint.FILTER_BITMAP_FLAG)) }
-            val tx = x + 101f
-            c.drawText(t.first, tx, y + 38f, tp(7f, BLACK, ORO, 0.06f))
-            c.drawText(t.second, tx, y + 52f, tp(7.8f, REGULAR, Color.argb(220, 255, 255, 255)))
-            val big = tp(9.4f, BOLD, Color.WHITE)
-            c.drawText(TextUtilsShim.ellipsize(t.third, big, box.right - tx - 8f), tx, y + 68f, big)
+            c.drawLine(x, 749f, x + sw, 749f, stroke(GRIGIO, 0.8f))
+            c.drawText(label, x, 763f, tp(7.7f, BOLD, BLU2))
         }
     }
 

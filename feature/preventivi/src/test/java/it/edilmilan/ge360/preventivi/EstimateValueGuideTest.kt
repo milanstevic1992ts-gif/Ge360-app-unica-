@@ -105,4 +105,14 @@ class EstimateValueGuideTest {
         r.title = "Appartamento completo"
         assertTrue(EstimateValueGuide.coverLine(r).contains("casa"))
     }
+    @Test fun comparisonReflectsTheScope() {
+        val r = record("Impermeabilizzazione doccia", "Posa piastrelle", "Pitturazione")
+        r.items.last().optional = true
+        val questions = EstimateValueGuide.questions(r)
+        assertEquals(5, questions.distinct().size)
+        assertTrue(questions.first().contains("acqua"))
+        assertTrue(questions.none { "pittura" in it })
+        assertTrue(EstimateValueGuide.questions(record("Controsoffitto")).first().contains("lastre"))
+        assertEquals(5, EstimateValueGuide.questions(record("Altro")).size)
+    }
 }

@@ -132,6 +132,39 @@ internal object EstimateValueGuide {
             all.filter { it.title == "Forniture" }
     }
 
+    fun questions(record: EstimateRecord): List<String> {
+        val topics = highlights(record).mapNotNull { point ->
+            when (point.title) {
+                "Impermeabilizzazione" -> "Quali superfici e raccordi sono protetti dall’acqua?"
+                "Zona doccia e bagno" -> "Come vengono controllati pendenze e scarico della doccia?"
+                "Cartongesso e controsoffitti" -> "Quali profili, lastre e trattamenti dei giunti sono previsti?"
+                "Isolamento" -> "Quali spessori e materiali isolanti sono previsti?"
+                "Pitturazione" -> "Quale pittura viene usata e quante mani sono comprese?"
+                "Preparazione delle superfici" -> "La rasatura copre tutta la parete o solo le zone da riprendere?"
+                "Trattamento delle superfici" -> "È prevista una verifica delle cause dell’umidità?"
+                "Posa e rivestimenti" -> "La posa comprende tagli, raccordi e finiture dei bordi?"
+                "Preparazione del fondo" -> "Chi verifica il livello del fondo e le altezze delle soglie?"
+                "Finiture e raccordi" -> "Quali bordi e raccordi vengono rifiniti?"
+                "Superfici esterne" -> "Come si proteggono le zone esposte alla pioggia?"
+                "Murature e ripristini" -> "Quali ripristini e finiture sono compresi?"
+                "Demolizioni e rimozioni" -> "Quali parti vengono rimosse e quali vanno conservate?"
+                "Gestione dei materiali di risulta" -> "Il prezzo include trasporto e smaltimento delle macerie?"
+                "Protezioni di cantiere" -> "Come vengono protetti i passaggi e le superfici esistenti?"
+                "Pulizia alla consegna" -> "Quali pulizie sono incluse prima della consegna?"
+                "Predisposizioni elettriche" -> "Sono indicati numero e posizione dei punti elettrici?"
+                "Predisposizioni idrauliche" -> "Dove vengono predisposti gli attacchi e gli scarichi?"
+                else -> null
+            }
+        }
+        return (topics.take(3) + listOf(
+            "Quali materiali sono inclusi e quali restano a tuo carico?",
+            "Come si concordano eventuali lavori extra?",
+            "Quali preparazioni e protezioni sono previste?",
+            "Cosa viene controllato insieme alla consegna?",
+            "Quando sono dovuti i pagamenti?"
+        )).take(5)
+    }
+
     fun coverLine(record: EstimateRecord): String {
         val work = points(record).filterNot { it.title == "Forniture" }
         val kinds = work.map { it.title }
