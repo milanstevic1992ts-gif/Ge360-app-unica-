@@ -30,6 +30,7 @@ import it.edilmilan.ge360.centrocantiere.OperationsWorkflowPolicy
 import it.edilmilan.ge360.centrocantiere.OperationsExecutionState
 import it.edilmilan.ge360.centrocantiere.QuickCapturePolicy
 import it.edilmilan.ge360.core.common.Ge360Contracts
+import it.edilmilan.ge360.core.common.WorkCalendar
 import it.edilmilan.ge360.core.common.ui.*
 import java.time.LocalDate
 import java.time.ZoneId
@@ -275,12 +276,18 @@ class OperationsPlanningActivity : AppCompatActivity() {
                 renderAtTop()
             },
             CalendarCards.button(this,if (filtered) "Filtri attivi" else "Filtri",filtered) { data?.let { filters(it) } }
-                .apply { isEnabled = data != null })))
+                .apply { isEnabled = data != null },
+            CalendarCards.button(this,"Ferie") { openClosures() })))
         body.addView(CalendarCards.layerChips(this,layers) { layer ->
             if (layer in layers) layers.remove(layer) else layers.add(layer)
             uiPrefs.edit().putStringSet("hidden_layers",CalendarLayer.values().filter { it !in layers }.map { it.name }.toSet()).apply()
             render()
         })
+    }
+
+    private fun openClosures() {
+        runCatching { startActivity(Intent().setClassName(packageName,"it.edilmilan.ge360.ClosuresActivity")) }
+            .onFailure { Toast.makeText(this,"Programma ferie non disponibile",Toast.LENGTH_LONG).show() }
     }
 
     private fun changeMode(period:OperationsPeriod) {
@@ -318,6 +325,9 @@ class OperationsPlanningActivity : AppCompatActivity() {
                 anchor = day; mode = OperationsPeriod.DAY; selected = null; renderAtTop()
             }.apply { setPadding(dp(GeSpace.MD),0,dp(GeSpace.MD),0) },LinearLayout.LayoutParams(-2,-2))
         })
+        WorkCalendar.closureAt(day)?.let { free ->
+            body.addView(geStatusRow("Non si lavora: ${free.label}","Programma ferie","›",GeTone.INFO) { openClosures() })
+        }
         deadlines.forEach { deadlineCard(it) }
         val untimed = tasks.filter { it.item.details.startMinute == null }.sortedBy { it.item.title }
         val timedWork = tasks.filter { it.item.details.startMinute != null }

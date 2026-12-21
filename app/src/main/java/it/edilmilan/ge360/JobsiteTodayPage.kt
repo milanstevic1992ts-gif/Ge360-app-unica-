@@ -6,6 +6,7 @@ import it.edilmilan.ge360.centrocantiere.JobsiteCenterActivity
 import it.edilmilan.ge360.centrocantiere.JobsiteTaskPlanActivity
 import it.edilmilan.ge360.centrocantiere.JobsiteTodoActivity
 import it.edilmilan.ge360.core.common.JobsiteFlow
+import it.edilmilan.ge360.core.common.WorkCalendar
 import it.edilmilan.ge360.core.common.ui.*
 import it.edilmilan.ge360.scanner.FirActivity
 import java.time.temporal.ChronoUnit
@@ -39,7 +40,10 @@ internal fun LiveJobsite.renderToday(body: LinearLayout, data: JobsiteDayStore.R
     })
     if (focus.current.isEmpty() && focus.undated.isEmpty()) {
         val next = focus.next
+        val free = WorkCalendar.closureAt(today)
         when {
+            free != null -> body.addView(geStatusRow("Oggi non si lavora: ${free.label}",
+                next?.let { "Si riprende con ${it.phase}, ${it.first.format(pageDay)}" }.orEmpty(), "", GeTone.INFO))
             next != null -> body.addView(geStatusRow("Oggi nessuna fase in programma",
                 "Prossima: ${next.phase}, ${next.first.format(pageDay)}" + when (val days = ChronoUnit.DAYS.between(today, next.first)) {
                     1L -> " (domani)"

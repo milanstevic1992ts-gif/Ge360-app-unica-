@@ -13,6 +13,7 @@ Ogni cantiere usa `jobsiteId` come chiave unica e si apre nel nuovo `JobsiteHubA
 
 `CloseDayActivity` chiude il giorno in cinque passi e scrive il rapportino già esistente (`daily_reports`). Ogni tocco salva subito.
 «Oggi non si è lavorato»: motivo nel rapportino e in cronologia, lavori rimasti spostati di N giorni lavorativi (`JobsiteToday.shift`), con fine prevista e rate.
+Giorni liberi: `WorkCalendar` (fine settimana, Natale, Pasqua e Pasquetta, più le ferie segnate in `ClosuresActivity`, aperta dal Calendario). Tutti i calcoli di date passano da lì; le ferie sono nel backup della Giornata.
 `CloseDayReminders`: alle 18:30 un avviso per ogni cantiere con lavoro oggi e giornata ancora aperta.
 Regole senza Android e con test: `JobsiteToday`. Per aprire una pagina precisa: `JobsiteFlow.EXTRA_PAGE`.
 

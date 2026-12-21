@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import it.edilmilan.ge360.core.common.WorkCalendar
+import it.edilmilan.ge360.core.common.WorkCalendarStore
 import it.edilmilan.ge360.core.common.db.PreservingSQLiteOpenHelper
 import it.edilmilan.ge360.core.common.db.atomicWrite
 import it.edilmilan.ge360.core.common.db.requireSingleUpdate
@@ -762,6 +764,7 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
             put(JSONObject().put("personnelId",row.personnelId).put("date",row.date.toString())
                 .put("capacityMinutes",row.capacityMinutes).put("reason",row.reason).put("updatedAt",row.updatedAt))
         } })
+        root.put("closures", WorkCalendar.encode(WorkCalendarStore.load(context)))
         root.put("sessions", JSONArray().apply { readSessions(null, null, "started_at ASC").forEach { put(sessionToJson(it)) } })
         root.put("reports", JSONArray().apply { reports(Int.MAX_VALUE).reversed().forEach { put(reportToJson(it)) } })
         return root.toString(2)
@@ -844,6 +847,11 @@ class DailyStore(private val context: Context) : PreservingSQLiteOpenHelper(cont
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        // Un backup vecchio non ha le ferie: in quel caso restano quelle del telefono.
+        if (root.has("closures")) {
+            val incoming = WorkCalendar.decode(root.optString("closures", ""))
+            WorkCalendarStore.save(context, if (replaceAll) incoming else WorkCalendarStore.load(context) + incoming)
+        }
         ensurePersonnelCatalog()
         return imported
     }

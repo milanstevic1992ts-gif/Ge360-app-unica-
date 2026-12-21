@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import it.edilmilan.ge360.core.common.WorkCalendar
 import it.edilmilan.ge360.core.common.ui.*
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -45,16 +46,19 @@ internal object CalendarUxGrid {
                 val active=day>=from && day<until
                 val mark=marks[day].orEmpty()
                 val chosen=day==selected
+                // Natale, Pasqua e ferie: fondo verde tenue, si vedono senza aprire il giorno.
+                val free=WorkCalendar.closureAt(day)
                 val cell=LinearLayout(context).apply {
                     orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER_HORIZONTAL
                     minimumHeight=dp(52)
                     setPadding(0,dp(GeSpace.XS),0,dp(GeSpace.XS))
-                    background=context.brandRounded(if(chosen) Ge360Brand.PrimarySoft else Color.TRANSPARENT,
+                    background=context.brandRounded(if(chosen) Ge360Brand.PrimarySoft else if(free!=null) Ge360Brand.ForestSoft else Color.TRANSPARENT,
                         if(chosen) Ge360Brand.PrimaryDark else Color.TRANSPARENT,GeRadius.SMALL,if(chosen) 2 else 0)
                     alpha=if(active) 1f else .35f
                     isClickable=active; isFocusable=active
                     contentDescription=day.format(format)+", "+
                         (if(mark.isEmpty()) "nessun impegno" else mark.entries.joinToString(", ") { it.key.label+" "+it.value })+
+                        (if(free!=null) ", libero: "+free.label else "")+
                         (if(day==today) ", oggi" else "")+(if(chosen) ", selezionato" else "")
                     addView(TextView(context).apply {
                         text=day.dayOfMonth.toString(); textSize=GeType.BODY
@@ -62,7 +66,7 @@ internal object CalendarUxGrid {
                         setTextColor(when {
                             day==today -> Ge360Brand.OnPrimary
                             chosen -> Ge360Brand.PrimaryDark
-                            day.dayOfWeek==DayOfWeek.SUNDAY -> Ge360Brand.Danger
+                            day.dayOfWeek==DayOfWeek.SUNDAY || free!=null -> Ge360Brand.Danger
                             else -> Ge360Brand.Text
                         })
                         if(chosen || day==today) setTypeface(typeface,Typeface.BOLD)

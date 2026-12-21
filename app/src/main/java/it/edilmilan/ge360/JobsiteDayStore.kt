@@ -135,20 +135,30 @@ internal object JobsiteDayStore {
             throw error
         }
         if (moves.isEmpty()) return true
-        return runCatching {
-            JobsiteStore(context).use { store ->
-                val fresh = requireNotNull(store.getByGe360Id(id))
-                LiveRules.date(fresh.targetEndDate)?.takeIf { !it.isBefore(day) }?.let {
-                    fresh.targetEndDate = JobsiteToday.addWorkdays(it, days).toString()
-                    store.save(fresh)
-                }
-                store.milestones(id).filter { it.status == JobsiteMilestone.STATUS_PLANNED && PaymentRates.threshold(it.note) != null }.forEach { rate ->
-                    LiveRules.date(rate.dueDate)?.takeIf { !it.isBefore(day) }?.let {
-                        store.saveMilestone(rate.copy(dueDate = JobsiteToday.addWorkdays(it, days).toString()))
-                    }
-                }
+        return follow(context, id, day) { JobsiteToday.addWorkdays(it, days) }
+    }
+
+    /** Fine prevista e rate del preventivo non ancora raggiunte seguono i lavori. Le rate scritte a mano no. */
+    private fun follow(context: Context, id: String, from: LocalDate, map: (LocalDate) -> LocalDate): Boolean = runCatching {
+        JobsiteStore(context).use { store ->
+            val fresh = requireNotNull(store.getByGe360Id(id))
+            fun moved(raw: String) = LiveRules.date(raw)?.takeIf { !it.isBefore(from) }?.let { old -> map(old).takeIf { it != old } }
+            moved(fresh.targetEndDate)?.let { fresh.targetEndDate = it.toString(); store.save(fresh) }
+            store.milestones(id).filter { it.status == JobsiteMilestone.STATUS_PLANNED && PaymentRates.threshold(it.note) != null }.forEach { rate ->
+                moved(rate.dueDate)?.let { store.saveMilestone(rate.copy(dueDate = it.toString())) }
             }
-        }.isSuccess
+        }
+    }.isSuccess
+
+    /** Sposta i lavori di un cantiere perche' sono cambiati i giorni liberi. Legge le date al momento. */
+    fun moveForClosure(context: Context, id: String, from: LocalDate, reason: String, map: (LocalDate) -> LocalDate): Boolean {
+        val moves = JobsiteWorkflowStore(context).use { store ->
+            val site = SiteDayPlanner.Site(id, "", "", "", store.tasks(id).map(SiteDayStore::plannerTask))
+            JobsiteToday.remap(site, from, map).also { rows ->
+                if (rows.isNotEmpty()) store.shiftTasks(id, rows.associate { it.task.id to (it.start to it.end) }, reason)
+            }
+        }
+        return moves.isEmpty() || follow(context, id, from, map)
     }
 
     /** Chiude la giornata nel rapportino del cantiere. Rifarlo aggiunge solo le novita'. */

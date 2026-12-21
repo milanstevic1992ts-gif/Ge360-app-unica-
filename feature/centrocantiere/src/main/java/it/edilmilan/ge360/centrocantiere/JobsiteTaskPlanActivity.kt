@@ -137,8 +137,8 @@ class JobsiteTaskPlanActivity : AppCompatActivity() {
                 ))
             }
             addView(label(
-                "Simulazione lun–ven: attività indipendenti possono sovrapporsi; " +
-                    "non sono assegnate squadre, attrezzi o festività.",
+                "Salta fine settimana, Natale, Pasqua e ferie. Attività indipendenti possono sovrapporsi; " +
+                    "non sono assegnate squadre o attrezzi.",
                 11f, Ge360Brand.TextSecondary
             ))
         })

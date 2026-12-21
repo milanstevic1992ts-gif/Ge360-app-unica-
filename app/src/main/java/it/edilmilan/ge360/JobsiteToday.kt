@@ -4,8 +4,8 @@ import it.edilmilan.ge360.SiteDayPlanner.PhaseDay
 import it.edilmilan.ge360.SiteDayPlanner.Site
 import it.edilmilan.ge360.SiteDayPlanner.Task
 import it.edilmilan.ge360.centrocantiere.JobsiteTodoPolicy
+import it.edilmilan.ge360.core.common.WorkCalendar
 import java.text.Normalizer
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -46,7 +46,7 @@ internal object JobsiteToday {
         var left = days
         while (left > 0) {
             day = day.plusDays(1)
-            if (day.dayOfWeek != DayOfWeek.SATURDAY && day.dayOfWeek != DayOfWeek.SUNDAY) left--
+            if (!WorkCalendar.isOff(day)) left--
         }
         return day
     }
@@ -63,6 +63,17 @@ internal object JobsiteToday {
             if (start.isBefore(day)) Shift(task, start, addWorkdays(last, days))
             else Shift(task, addWorkdays(start, days), task.end?.let { addWorkdays(last, days) })
         }
+
+    /** I lavori aperti che cambiano data quando cambiano i giorni liberi. [map] dice dove va ogni giorno. */
+    fun remap(all: Site, from: LocalDate, map: (LocalDate) -> LocalDate): List<Shift> = works(all).tasks.sortedBy { it.order }.mapNotNull { task ->
+        val start = task.start ?: return@mapNotNull null
+        if (task.done || lastDay(task)?.isBefore(from) != false) return@mapNotNull null
+        Shift(task, map(start), task.end?.let(map)).takeIf { it.start != start || it.end != task.end }
+    }
+
+    /** Il primo giorno libero (non un semplice fine settimana) su cui inizia o finisce un lavoro ancora da fare. */
+    fun onClosedDay(all: Site, today: LocalDate): LocalDate? = works(all).tasks.filterNot { it.done }
+        .flatMap { listOfNotNull(it.start, it.end) }.filter { !it.isBefore(today) && !WorkCalendar.weekend(it) && WorkCalendar.closureAt(it) != null }.minOrNull()
 
     const val IDLE = "Non si è lavorato: "
     val IDLE_REASONS = listOf("Pioggia", "Materiale in ritardo", "Cliente assente", "Altro")

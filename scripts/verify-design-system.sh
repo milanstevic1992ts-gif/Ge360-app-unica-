@@ -54,6 +54,8 @@ app/src/main/java/it/edilmilan/ge360/JobsiteToday.kt
 app/src/main/java/it/edilmilan/ge360/JobsiteDayStore.kt
 app/src/main/java/it/edilmilan/ge360/CloseDayActivity.kt
 app/src/main/java/it/edilmilan/ge360/CloseDayReminders.kt
+app/src/main/java/it/edilmilan/ge360/ClosuresActivity.kt
+core/common/src/main/java/it/edilmilan/ge360/core/common/WorkCalendar.kt
 app/src/test/java/it/edilmilan/ge360/JobsiteTodayTest.kt
 feature/centrocantiere/src/main/java/it/edilmilan/ge360/centrocantiere/JobsiteHubActivity.kt
 core/common/src/main/java/it/edilmilan/ge360/core/common/JobsiteFlow.kt

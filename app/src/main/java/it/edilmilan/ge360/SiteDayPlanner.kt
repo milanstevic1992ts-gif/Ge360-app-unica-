@@ -1,6 +1,6 @@
 package it.edilmilan.ge360
 
-import java.time.DayOfWeek
+import it.edilmilan.ge360.core.common.WorkCalendar
 import java.time.LocalDate
 import java.util.Locale
 
@@ -121,7 +121,7 @@ object SiteDayPlanner {
     // Fasi di un giorno
     // ------------------------------------------------------------------
 
-    private fun weekend(day: LocalDate) = day.dayOfWeek == DayOfWeek.SATURDAY || day.dayOfWeek == DayOfWeek.SUNDAY
+    private fun weekend(day: LocalDate) = WorkCalendar.weekend(day)
 
     /**
      * La voce cade in [day] se il giorno sta tra inizio e fine. Sabato e domenica
@@ -132,6 +132,8 @@ object SiteDayPlanner {
         val from = task.start ?: return false
         val to = task.end?.takeIf { !it.isBefore(from) } ?: from
         if (day.isBefore(from) || day.isAfter(to)) return false
+        // Natale, Pasqua e ferie: nessuno in cantiere, anche se la data cade proprio li'.
+        if (WorkCalendar.closureAt(day) != null) return false
         return !weekend(day) || day == from || day == to
     }
 
@@ -141,7 +143,7 @@ object SiteDayPlanner {
         var count = 0
         var day = from
         while (!day.isAfter(to)) {
-            if (!weekend(day) || day == from || day == to) count++
+            if (WorkCalendar.closureAt(day) == null && (!weekend(day) || day == from || day == to)) count++
             day = day.plusDays(1)
         }
         return maxOf(1, count)

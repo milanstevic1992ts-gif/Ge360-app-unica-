@@ -52,6 +52,7 @@
         <activity android:name=".SiteLoadActivity" android:exported="false" />
         <activity android:name=".PhaseSuppliesActivity" android:exported="false" />
         <activity android:name=".CloseDayActivity" android:exported="false" />
+        <activity android:name=".ClosuresActivity" android:exported="false" />
         <activity android:name=".SiteDayPhaseActivity" android:exported="false" />
         <receiver
             android:name=".SiteLoadReminderReceiver"

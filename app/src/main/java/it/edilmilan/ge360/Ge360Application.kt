@@ -32,6 +32,9 @@ class Ge360Application : Application() {
         // Centro diagnostico, non solo in logcat.
         GeLog.install(this)
 
+        // Natale, Pasqua e ferie valgono per ogni calcolo di date, anche per gli avvisi serali.
+        runCatching { it.edilmilan.ge360.core.common.WorkCalendarStore.load(this) }
+
         // Spese mostra i documenti da completare, quadrare e pagare.
         ExpenseInbox.reader = DocumentExpenses::summary
         // Cliente → sopralluogo → preventivo → cantiere: Clienti e Preventivi scrivono in Agenda.

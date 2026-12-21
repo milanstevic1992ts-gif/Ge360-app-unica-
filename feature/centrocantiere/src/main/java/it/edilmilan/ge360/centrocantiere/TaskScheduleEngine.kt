@@ -1,6 +1,6 @@
 package it.edilmilan.ge360.centrocantiere
 
-import java.time.DayOfWeek
+import it.edilmilan.ge360.core.common.WorkCalendar
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -56,7 +56,7 @@ data class TaskScheduleReport(
 /**
  * Finish-to-start precedence. Independent tasks run in parallel IN THEORY.
  * This is NOT capacity scheduling: it does not assign crews, tools or materials,
- * and does not account for Italian holidays, weather or subcontractor availability.
+ * and does not account for weather or subcontractor availability. Free days come from WorkCalendar.
  */
 object TaskScheduleEngine {
     private const val MAX_TASK_DAYS = 260
@@ -186,7 +186,7 @@ object TaskScheduleEngine {
             warnings += "Il piano teorico termina $gap giorni di calendario oltre la fine prevista"
         }
         if (complete) warnings +=
-            "Fine solo teorica in giorni lun–ven: non considera disponibilità squadra, festività, materiali o collaudo"
+            "Fine solo teorica: salta fine settimana, Natale, Pasqua e ferie, ma non considera disponibilità squadra, materiali o collaudo"
         return TaskScheduleReport(
             jobsiteId, anchor, target, lines, expected, complete, warnings,
             active.sumOf { it.plannedWorkdays ?: 0 }
@@ -194,9 +194,7 @@ object TaskScheduleEngine {
     }
 
     private fun nextWorkday(date: LocalDate): LocalDate {
-        var d = date
-        while (d.dayOfWeek == DayOfWeek.SATURDAY || d.dayOfWeek == DayOfWeek.SUNDAY) d = d.plusDays(1)
-        return d
+        return WorkCalendar.nextWorkday(date)
     }
 
     private fun addWorkdays(start: LocalDate, additional: Int): LocalDate {

@@ -82,7 +82,7 @@ object JobsiteDelaySignals {
         val plannedEnd = state.taskSchedule?.possibleFinish
         val planBeyondTarget = plannedEnd != null && deadline != null && plannedEnd.isAfter(deadline)
         if (planBeyondTarget) reasons +=
-            "Piano attività lun–ven: fine teorica " + plannedEnd +
+            "Piano attività: fine teorica " + plannedEnd +
                 " oltre il termine previsto; non sono allocate squadre e risorse"
         if (state.taskSchedule != null && state.taskSchedule.missing > 0) reasons +=
             state.taskSchedule.missing.toString() + " attività da programmare o dipendenze incomplete"

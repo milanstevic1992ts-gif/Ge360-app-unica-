@@ -111,6 +111,25 @@ class JobsiteTodayTest {
         assertTrue(JobsiteToday.shift(site(task("A", "Posa", friday)), friday, 0).isEmpty())
     }
 
+    @Test fun christmasIsNeverAWorkingDay() {
+        val eve = LocalDate.of(2026, 12, 24)
+        val home = site(task("Posa", "Posa", eve, eve.plusDays(4)))
+        // Natale 2026 e' venerdi': si lavora giovedi' 24 e lunedi' 28.
+        assertTrue(JobsiteToday.focus(home, eve.plusDays(1)).current.isEmpty())
+        assertEquals("giorno 2 di 2", JobsiteToday.focus(home, eve.plusDays(4)).current.single().dayLabel)
+        assertEquals(eve.plusDays(4), JobsiteToday.addWorkdays(eve, 1))
+        assertEquals(eve.plusDays(4), AcceptedJobPlanner.endDate(eve.plusDays(1), 1))
+        assertEquals(eve.plusDays(1), JobsiteToday.onClosedDay(site(task("X", "Posa", eve.plusDays(1))), eve))
+        assertNull(JobsiteToday.onClosedDay(home, eve))
+    }
+
+    @Test fun closureMovesOnlyOpenWork() {
+        val rows = JobsiteToday.remap(site(task("Prima", "A", monday.minusDays(3)), task("Fatta", "A", monday, status = "Fatto"),
+            task("A cavallo", "B", monday.minusDays(3), monday), task("Dopo", "C", monday)), monday) { if (it.isBefore(monday)) it else it.plusDays(7) }
+        assertEquals(listOf("A cavallo", "Dopo"), rows.map { it.task.id })
+        assertEquals(monday.minusDays(3) to monday.plusDays(7), rows[0].start to rows[0].end)
+    }
+
     @Test fun idleReasonSurvivesInTheReport() {
         val line = JobsiteToday.idleLine("Pioggia", " tutto  il giorno ")
         assertEquals("pioggia, tutto il giorno", JobsiteToday.idleReason(JobsiteToday.merge("Ponteggio bagnato", listOf(line))))

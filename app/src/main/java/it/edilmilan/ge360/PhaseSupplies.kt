@@ -1,6 +1,6 @@
 package it.edilmilan.ge360
 
-import java.time.DayOfWeek
+import it.edilmilan.ge360.core.common.WorkCalendar
 import java.time.LocalDate
 import java.util.Locale
 
@@ -38,13 +38,11 @@ internal object PhaseSupplies {
     fun packName(name: String): String = alias[key(name)] ?: name.trim()
     fun key(name: String): String = name.trim().lowercase(Locale.ITALIAN).replace(Regex("\\s+"), " ")
 
-    private fun weekend(day: LocalDate) = day.dayOfWeek == DayOfWeek.SATURDAY || day.dayOfWeek == DayOfWeek.SUNDAY
-
     /** Il giorno in cui gli acquisti per [start] entrano in lista. */
     fun prepareOn(start: LocalDate): LocalDate {
         var day = start
         var left = LEAD_DAYS
-        while (left > 0) { day = day.minusDays(1); if (!weekend(day)) left-- }
+        while (left > 0) { day = day.minusDays(1); if (!WorkCalendar.isOff(day)) left-- }
         return day
     }
 

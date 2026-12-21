@@ -1,6 +1,7 @@
 package it.edilmilan.ge360
 
 import it.edilmilan.ge360.attrezzi.MaterialCalculationEngine
+import it.edilmilan.ge360.core.common.WorkCalendar
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.util.Locale
@@ -50,14 +51,13 @@ internal object AcceptedJobPlanner {
         else -> 1
     }
 
-    /** [start] conta come primo giorno; sabato e domenica non si lavora. */
+    /** [start] conta come primo giorno; sabato, domenica, Natale, Pasqua e ferie non si lavora. */
     fun endDate(start: LocalDate, workingDays: Int): LocalDate {
-        var day = start
-        while (day.dayOfWeek == DayOfWeek.SATURDAY || day.dayOfWeek == DayOfWeek.SUNDAY) day = day.plusDays(1)
+        var day = WorkCalendar.nextWorkday(start)
         var left = maxOf(1, workingDays) - 1
         while (left > 0) {
             day = day.plusDays(1)
-            if (day.dayOfWeek != DayOfWeek.SATURDAY && day.dayOfWeek != DayOfWeek.SUNDAY) left--
+            if (!WorkCalendar.isOff(day)) left--
         }
         return day
     }
@@ -85,11 +85,11 @@ internal object AcceptedJobPlanner {
         return out
     }
 
-    /** Prossimo lunedi' (o oggi se e' lunedi'), dopo [from]. */
+    /** Prossimo lunedi' dopo [from], o il primo giorno lavorativo se quel lunedi' e' libero. */
     fun nextMonday(from: LocalDate): LocalDate {
         var day = from.plusDays(1)
         while (day.dayOfWeek != DayOfWeek.MONDAY) day = day.plusDays(1)
-        return day
+        return WorkCalendar.nextWorkday(day)
     }
 
     /** Lavoro del calcolatore materiali che corrisponde a una voce a m², o null. */
