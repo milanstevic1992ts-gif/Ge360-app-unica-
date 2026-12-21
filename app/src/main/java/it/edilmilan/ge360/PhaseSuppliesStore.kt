@@ -37,15 +37,14 @@ internal object PhaseSuppliesStore {
     data class Read(val job: JobsiteRecord, val steps: List<PhaseSupplies.Step>, val requests: List<ResourceRequest>)
 
     /** Le voci del preventivo come le vede il cantiere: il bagno a corpo e' gia' diviso in fasi. */
-    fun planItems(record: EstimateRecord): List<AcceptedJobPlanner.Item> {
-        val clientTiles = record.materialsClient.contains("piastrell", ignoreCase = true)
-        return record.items.filter { it.included && !it.optional }.flatMap { item ->
+    fun planItems(record: EstimateRecord): List<AcceptedJobPlanner.Item> =
+        record.items.filter { it.included && !it.optional }.flatMap { item ->
             val tasks = WorkPhaseRules.tasks(item)
             if (tasks.size == 1) listOf(AcceptedJobPlanner.Item(tasks.single().phase, item.name, item.quantity, item.unit,
-                clientTiles = clientTiles || item.description.contains("piastrelle sono escluse", ignoreCase = true)))
+                // Le piastrelle le compra sempre il cliente: qui si controlla solo che siano arrivate.
+                clientTiles = true))
             else tasks.map { AcceptedJobPlanner.Item(it.phase, it.title, 1.0, "corpo", WorkPhaseRules.bathroomDays(it.phase)) }
         }
-    }
 
     fun read(context: Context, jobsiteId: String, today: LocalDate = SiteDayStore.today()): Read {
         val job = JobsiteStore(context).use { it.getByGe360Id(jobsiteId) } ?: error("Cantiere non trovato")
