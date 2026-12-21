@@ -27,12 +27,28 @@ internal object EstimatePdfRenderer {
     private const val MAX_PAGES = 100
     private const val FOLDER = "estimate_pdf_express"
 
-    fun prepare(context: Context, content: EstimatePdfContent): PreparedEstimatePdf {
+    /**
+     * Con il preventivo disponibile genera il formato ufficiale EDIL MILAN STEVIC
+     * (capitolato, quadro economico con IVA, condizioni, firma, QR e pianta 2D del
+     * rilievo collegato). Se qualcosa va storto ripiega sul PDF Express testuale,
+     * così il preventivo si può sempre inviare.
+     */
+    fun prepare(context: Context, content: EstimatePdfContent, record: EstimateRecord? = null): PreparedEstimatePdf {
         val folder = File(context.cacheDir, FOLDER)
         check(folder.isDirectory || folder.mkdirs()) { "Cache PDF non disponibile" }
         val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
         folder.listFiles()?.filter { it.isFile && it.name.endsWith(".pdf") && it.lastModified() < cutoff }
             ?.forEach { runCatching { it.delete() } }
+        if (record != null) {
+            val premium = File(folder, "${UUID.randomUUID()}-${content.filename}")
+            val done = runCatching {
+                EstimatePremiumPdf.render(context, record, content, EstimatePlanBridge.read(context, record), premium)
+                check(premium.length() > 0) { "PDF vuoto" }
+            }
+            if (done.isSuccess) return PreparedEstimatePdf(premium, content, hash(premium))
+            premium.delete()
+            android.util.Log.w("GE360", "PDF preventivo: formato ufficiale non disponibile, uso il PDF Express", done.exceptionOrNull())
+        }
         // Unique directory is not necessary: a random prefix ensures no overwrite.
         val file = File(folder, "${UUID.randomUUID()}-${content.filename}")
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {

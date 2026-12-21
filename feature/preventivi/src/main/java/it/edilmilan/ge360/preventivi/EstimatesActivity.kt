@@ -1270,7 +1270,7 @@ class EstimatesActivity : AppCompatActivity() {
                 if (!preservePreviewAmounts) recalculateEstimate(record)
                 check(EstimateUxAudit.validTotals(record))
             } else store.verifyPdfSnapshot(record)
-            EstimatePdfRenderer.prepare(this, EstimatePdfPolicy.content(record, unsaved))
+            EstimatePdfRenderer.prepare(this, EstimatePdfPolicy.content(record, unsaved), record)
         }.getOrElse { toast(it.message ?: "PDF non disponibile"); return }
         val root = quickPage()
         val dialog = quickPageDialog(root)

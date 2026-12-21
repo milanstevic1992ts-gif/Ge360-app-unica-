@@ -34,6 +34,8 @@ class Ge360Application : Application() {
 
         // Spese mostra i documenti da completare, quadrare e pagare.
         ExpenseInbox.reader = DocumentExpenses::summary
+        // PDF preventivo: la pianta 2D del rilievo collegato arriva da Planimetrie.
+        it.edilmilan.ge360.preventivi.EstimatePlanBridge.reader = it.edilmilan.ge360.planimetrie.FloorPlanEstimateSnapshot::read
         // Barre di sistema e tastiera: uno spazio unico per tutte le schermate (Android 15+).
         SystemBarInsets.install(this)
 

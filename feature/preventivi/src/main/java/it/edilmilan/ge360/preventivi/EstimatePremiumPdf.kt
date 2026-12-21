@@ -1,0 +1,785 @@
+package it.edilmilan.ge360.preventivi
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.text.Layout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.round
+
+/**
+ * Formato ufficiale del preventivo EDIL MILAN STEVIC (dicembre 2026):
+ * copertina, eventuale rilievo 2D, capitolato voce per voce con i riferimenti
+ * normativi, quadro economico con IVA, condizioni, chiusura con firma e QR.
+ *
+ * Usa solo importi e testi già salvati nel preventivo: non ricalcola nulla.
+ * Pagine A4 (595 × 842 pt), testo vettoriale.
+ */
+private typealias PageDraw = (Canvas, Int, Int) -> Unit
+
+internal object EstimatePremiumPdf {
+    /** Aliquota indicata nel documento (lavori su abitazioni di privati). */
+    const val VAT_PERCENT = 10.0
+
+    private const val W = 595f
+    private const val H = 842f
+    private const val M = 48f
+    private const val CW = W - 2 * M
+    private const val HEADER_H = 88f
+    private const val BODY_TOP = HEADER_H + 28f
+    private const val BODY_BOTTOM = 782f
+    private const val FOOT_Y = 798f
+    private const val MAX_PAGES = 60
+
+    private val BLU = Color.rgb(27, 58, 82)
+    private val BLU2 = Color.rgb(61, 102, 128)
+    private val ORO = Color.rgb(232, 165, 49)
+    private val ORO_T = Color.rgb(200, 134, 26)
+    private val TESTO = Color.rgb(36, 49, 61)
+    private val SCURO = Color.rgb(20, 34, 46)
+    private val GRIGIO = Color.rgb(107, 122, 134)
+    private val LINEA = Color.rgb(223, 229, 234)
+    private val FONDO = Color.rgb(238, 243, 246)
+    private val BOZZA = Color.rgb(196, 62, 28)
+
+    private const val NOME = "EDIL MILAN STEVIC"
+    private const val SOTTO = "Restauri & Costruzioni"
+    private const val TAG = "RISTRUTTURAZIONI  •  IMPIANTI  •  FINITURE — TRIESTE"
+    private const val PIEDE = "Ristrutturazioni · Impianti · Finiture — Trieste"
+    private const val MOTTO = "Ordine, cura e finiture che fanno la differenza."
+    private const val TELEFONO = "347 852 5176"
+    private const val SITO = "triesteincostruzione.com"
+
+    private val REGULAR: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    private val BOLD: Typeface = Typeface.create("sans-serif", Typeface.BOLD)
+    private val BLACK: Typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+
+    private class Block(val height: Float, val draw: (Canvas, Float) -> Unit)
+
+    private class Doc(
+        val context: Context,
+        val r: EstimateRecord,
+        val content: EstimatePdfContent,
+        val plan: EstimatePlanSnapshot?
+    ) {
+        val issued = Date(r.createdAt)
+        val expires = Date(r.createdAt + r.validityDays.coerceAtLeast(1) * 86_400_000L)
+        val taxable = r.finalTotal
+        val vat = round2(taxable * VAT_PERCENT / 100.0)
+        val gross = round2(taxable + vat)
+        val number = r.number.ifBlank { "—" }
+        val pages = mutableListOf<PageDraw>()
+        var capitolatoPage = 0
+        val usedNorms = mutableSetOf<String>()
+        val logo: Bitmap? = bitmap(R.drawable.ems_pdf_logo)
+        val qrWhatsapp: Bitmap? = bitmap(R.drawable.ems_pdf_qr_whatsapp)
+        val qrSito: Bitmap? = bitmap(R.drawable.ems_pdf_qr_sito)
+
+        private fun bitmap(id: Int): Bitmap? = runCatching { BitmapFactory.decodeResource(context.resources, id) }.getOrNull()
+        fun recycle() { listOf(logo, qrWhatsapp, qrSito).forEach { it?.recycle() } }
+    }
+
+    // ------------------------------------------------------------------ entry point
+
+    fun render(context: Context, record: EstimateRecord, content: EstimatePdfContent, plan: EstimatePlanSnapshot?, out: File) {
+        val d = Doc(context, record, content, plan)
+        try {
+            d.pages.add { c: Canvas, n: Int, t: Int -> cover(c, d); footer(c, n, t) }
+            if (plan != null) d.pages.add { c: Canvas, n: Int, t: Int -> planPage(c, d, plan); footer(c, n, t) }
+            capitolato(d)
+            quadro(d)
+            condizioni(d)
+            d.pages.add { c: Canvas, n: Int, t: Int -> closing(c, d); footer(c, n, t) }
+            check(d.pages.size <= MAX_PAGES) { "Preventivo troppo lungo per il PDF" }
+            val document = PdfDocument()
+            try {
+                d.pages.forEachIndexed { i, draw ->
+                    val page = document.startPage(PdfDocument.PageInfo.Builder(W.toInt(), H.toInt(), i + 1).create())
+                    try {
+                        page.canvas.drawColor(Color.WHITE)
+                        draw(page.canvas, i + 1, d.pages.size)
+                    } finally { document.finishPage(page) }
+                }
+                out.outputStream().use { document.writeTo(it) }
+            } finally { document.close() }
+        } finally { d.recycle() }
+    }
+
+    // ------------------------------------------------------------------ text helpers
+
+    private fun tp(size: Float, face: Typeface, color: Int, spacing: Float = 0f) =
+        TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; typeface = face; this.color = color; letterSpacing = spacing }
+
+    private fun fill(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL }
+
+    private fun stroke(color: Int, width: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color; style = Paint.Style.STROKE; strokeWidth = width
+    }
+
+    private fun sl(text: CharSequence, paint: TextPaint, width: Float, mult: Float = 1.0f,
+                   align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL): StaticLayout =
+        StaticLayout.Builder.obtain(text, 0, text.length, paint, width.toInt().coerceAtLeast(1))
+            .setAlignment(align).setIncludePad(false).setLineSpacing(0f, mult).build()
+
+    private fun Canvas.layout(l: Layout, x: Float, y: Float) { save(); translate(x, y); l.draw(this); restore() }
+
+    /** `**grassetto**` → grassetto scuro. */
+    private fun rich(src: String): CharSequence {
+        val out = SpannableStringBuilder()
+        src.split("**").forEachIndexed { i, part ->
+            val start = out.length
+            out.append(part)
+            if (i % 2 == 1 && part.isNotEmpty()) {
+                out.setSpan(StyleSpan(Typeface.BOLD), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                out.setSpan(ForegroundColorSpan(SCURO), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        return out
+    }
+
+    private fun labelled(label: String, text: String, labelColor: Int): CharSequence = SpannableStringBuilder().apply {
+        append(label)
+        setSpan(StyleSpan(Typeface.BOLD), 0, label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(ForegroundColorSpan(labelColor), 0, label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        append("   ").append(text)
+    }
+
+    private fun euro(v: Double) = String.format(Locale.ITALY, "€ %,.2f", v)
+    private fun num(v: Double) = String.format(Locale.ITALY, "%.2f", v)
+    private fun pct(v: Double) = if (v % 1.0 == 0.0) v.toInt().toString() else String.format(Locale.ITALY, "%.1f", v)
+    private fun round2(v: Double) = round(v * 100.0) / 100.0
+    private fun dateLong(d: Date) = SimpleDateFormat("d MMMM yyyy", Locale.ITALY).format(d)
+    private fun dateShort(d: Date) = SimpleDateFormat("dd / MM / yyyy", Locale.ITALY).format(d)
+    private fun dateSlash(d: Date) = SimpleDateFormat("dd/MM/yyyy", Locale.ITALY).format(d)
+    private fun two(n: Int) = n.toString().padStart(2, '0')
+
+    // ------------------------------------------------------------------ shared page parts
+
+    private fun footer(c: Canvas, n: Int, total: Int) {
+        c.drawLine(M, FOOT_Y, W - M, FOOT_Y, stroke(LINEA, 0.8f))
+        val y = FOOT_Y + 13f
+        c.drawText(NOME, M, y, tp(7.4f, BLACK, BLU, 0.02f))
+        c.drawText(PIEDE, W / 2, y, tp(7.4f, REGULAR, GRIGIO).apply { textAlign = Paint.Align.CENTER })
+        c.drawText("${two(n)} / ${two(total)}", W - M, y, tp(7.4f, BLACK, BLU).apply { textAlign = Paint.Align.RIGHT })
+    }
+
+    private fun header(c: Canvas, d: Doc, label: String) {
+        c.drawRect(0f, 0f, W, HEADER_H, fill(BLU))
+        c.drawRect(0f, 0f, 6f, HEADER_H, fill(ORO))
+        c.drawText(NOME, M, 42f, tp(14.5f, BLACK, Color.WHITE, 0.01f))
+        c.drawText("$SOTTO · $TAG", M, 58f, tp(7.4f, REGULAR, Color.argb(220, 255, 255, 255), 0.03f))
+        val right = W - M
+        c.drawText(label, right, 38f, tp(7.8f, BLACK, Color.WHITE, 0.04f).apply { textAlign = Paint.Align.RIGHT })
+        c.drawText("Preventivo n. ${d.number} · ${dateShort(d.issued)}", right, 52f,
+            tp(7.4f, REGULAR, Color.argb(220, 255, 255, 255)).apply { textAlign = Paint.Align.RIGHT })
+        if (d.content.draft) c.drawText(d.content.heading, right, 68f, tp(7.6f, BLACK, ORO).apply { textAlign = Paint.Align.RIGHT })
+    }
+
+    private fun brand(c: Canvas, d: Doc, y: Float) {
+        d.logo?.let { c.drawBitmap(it, null, RectF(M, y, M + 88f, y + 88f), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)) }
+        val x = M + 108f
+        c.drawText(NOME, x, y + 38f, tp(23f, BLACK, BLU))
+        c.drawText(SOTTO, x, y + 56f, tp(12f, BOLD, BLU2))
+        c.drawText(TAG, x, y + 72f, tp(7.4f, REGULAR, GRIGIO, 0.06f))
+    }
+
+    private fun topBar(c: Canvas) {
+        c.drawRect(0f, 0f, W, 10f, fill(BLU))
+        c.drawRect(0f, 0f, W * 0.34f, 10f, fill(ORO))
+    }
+
+    /** Box blu con importo complessivo e badge oro. Restituisce l'altezza. */
+    private fun priceBox(c: Canvas, d: Doc, y: Float, badge: String, withVatLine: Boolean): Float {
+        val h = if (withVatLine) 78f else 64f
+        c.drawRoundRect(RectF(M, y, W - M, y + h), 9f, 9f, fill(BLU))
+        c.drawText("IMPORTO COMPLESSIVO A CORPO", M + 17f, y + 22f, tp(7.4f, BOLD, Color.WHITE, 0.04f))
+        c.drawText("${euro(d.taxable)} + IVA", M + 17f, y + 50f, tp(24f, BLACK, Color.WHITE))
+        if (withVatLine) c.drawText("IVA ${pct(VAT_PERCENT)}% ${euro(d.vat)} · Totale ${euro(d.gross)}", M + 17f, y + 66f,
+            tp(8.4f, REGULAR, Color.argb(215, 255, 255, 255)))
+        val bp = tp(8f, BLACK, BLU, 0.02f)
+        val bw = bp.measureText(badge) + 38f
+        val by = y + h / 2 - 15f
+        c.drawRoundRect(RectF(W - M - 17f - bw, by, W - M - 17f, by + 30f), 6f, 6f, fill(ORO))
+        c.drawText(badge, W - M - 17f - bw + 11f, by + 18.5f, bp)
+        return h
+    }
+
+    // ------------------------------------------------------------------ 1. copertina
+
+    private fun cover(c: Canvas, d: Doc) {
+        val r = d.r
+        topBar(c)
+        var y = 44f
+        brand(c, d, y)
+        y += 88f + 34f
+        if (d.content.draft) {
+            val p = tp(8.6f, BLACK, Color.WHITE, 0.03f)
+            c.drawRoundRect(RectF(M, y - 14f, M + p.measureText(d.content.heading) + 22f, y + 6f), 4f, 4f, fill(BOZZA))
+            c.drawText(d.content.heading, M + 11f, y, p)
+            y += 26f
+        }
+        c.drawText("PROPOSTA TECNICO-ECONOMICA", M, y, tp(8f, BOLD, ORO_T, 0.05f))
+        y += 10f
+        val title = sl(r.title.ifBlank { r.workType }.ifBlank { "Preventivo lavori" }, tp(28f, BLACK, BLU), CW, 1.05f)
+        c.layout(title, M, y); y += title.height + 14f
+        if (r.generalDescription.isNotBlank()) {
+            val text = r.generalDescription.trim().let { if (it.length > 360) it.take(357).trimEnd() + "…" else it }
+            val sub = sl(rich(text), tp(10.5f, REGULAR, GRIGIO), CW, 1.35f)
+            c.layout(sub, M, y); y += sub.height
+        }
+        y += 22f
+        c.drawRect(M, y, M + 142f, y + 3f, fill(ORO)); y += 22f
+        c.drawText("“$MOTTO”", M, y, tp(10.5f, BOLD, BLU2)); y += 16f
+        // dati del preventivo
+        val place = EstimateParty.workPlace(r).ifBlank { "Da definire" }
+        val cells = listOf(
+            "PREVENTIVO N." to d.number, "DATA EMISSIONE" to dateLong(d.issued),
+            "CLIENTE" to r.clientName.ifBlank { "Da definire" }, "INDIRIZZO CANTIERE" to place,
+            "VALIDITÀ" to "Fino al ${dateLong(d.expires)}", "TOTALE IVA INCLUSA" to euro(d.gross)
+        )
+        val rowH = 38f
+        val box = RectF(M, y, W - M, y + rowH * 3 + 8f)
+        c.drawRoundRect(box, 11f, 11f, fill(Color.WHITE))
+        c.drawRoundRect(box, 11f, 11f, stroke(LINEA, 2f))
+        val colW = (CW - 28f) / 2
+        cells.forEachIndexed { i, (k, v) ->
+            val col = i % 2; val row = i / 2
+            val cx = M + 14f + col * (colW + 14f)
+            val cy = y + 4f + row * rowH
+            if (row > 0) c.drawLine(M + 14f, cy, W - M - 14f, cy, stroke(LINEA, 1f))
+            c.drawText(k, cx, cy + 15f, tp(6.6f, BOLD, BLU2, 0.05f))
+            val value = TextUtilsShim.ellipsize(v, tp(10.2f, BOLD, SCURO), colW - 4f)
+            c.drawText(value, cx, cy + 30f, tp(10.2f, BOLD, SCURO))
+        }
+        c.drawLine(M + 14f + colW + 7f, y + 10f, M + 14f + colW + 7f, y + rowH * 3 - 2f, stroke(LINEA, 1f))
+        y = box.bottom + 16f
+        y += priceBox(c, d, y, "NESSUN ANTICIPO", true) + 20f
+        val pillars = listOf(
+            "TRASPARENZA" to "Pagamenti solo a fasi completate",
+            "QUALITÀ" to "Lavorazioni descritte voce per voce",
+            "ORDINE" to "Cantiere protetto, pulito e organizzato"
+        )
+        val pw = (CW - 34f) / 3
+        pillars.forEachIndexed { i, (k, v) ->
+            val x = M + i * (pw + 17f)
+            c.drawCircle(x + 2.5f, y - 3f, 2.5f, fill(ORO))
+            c.drawText(k, x + 10f, y, tp(7.6f, BLACK, SCURO, 0.04f))
+            c.layout(sl(v, tp(7.6f, REGULAR, TESTO), pw), x, y + 7f)
+        }
+        y = max(y + 40f, 700f)
+        c.drawLine(M, y, W - M, y, stroke(LINEA, 1f))
+        c.drawText("CONTATTO DIRETTO", M, y + 18f, tp(7.4f, BOLD, BLU2, 0.05f))
+        c.drawText("Milan Stevic  ·  $TELEFONO", M, y + 33f, tp(9f, BOLD, SCURO))
+        c.drawText(SITO, W - M, y + 33f, tp(8f, REGULAR, BLU2).apply { textAlign = Paint.Align.RIGHT })
+    }
+
+    // ------------------------------------------------------------------ flow pages (capitolato, quadro, condizioni)
+
+    /**
+     * Impagina i blocchi su una o più pagine interne con testata. La prima pagina
+     * porta occhiello, titolo e introduzione; le successive "(segue)".
+     */
+    private fun flow(d: Doc, label: (Int) -> String, kicker: String, title: String, intro: String?, blocks: List<Block>,
+                     gap: Float = 18f) {
+        var index = 0
+        var first = true
+        while (index < blocks.size || first) {
+            val pageTitle = if (first) title else "$title (segue)"
+            val titleL = sl(pageTitle, tp(20f, BLACK, BLU), CW, 1.05f)
+            val introL = if (first && !intro.isNullOrBlank()) sl(rich(intro), tp(9.2f, REGULAR, GRIGIO), CW, 1.4f) else null
+            var top = BODY_TOP + 10f + 8f + titleL.height + (introL?.let { 11f + it.height } ?: 0f) + 30f
+            val pageBlocks = mutableListOf<Pair<Block, Float>>()
+            while (index < blocks.size) {
+                val b = blocks[index]
+                val fits = top + b.height <= BODY_BOTTOM
+                if (!fits && pageBlocks.isNotEmpty()) break
+                pageBlocks += b to top
+                top += b.height + gap
+                index++
+            }
+            val pageLabel = label(d.pages.size)
+            val k = kicker
+            d.pages.add { c: Canvas, n: Int, t: Int ->
+                header(c, d, pageLabel)
+                var y = BODY_TOP + 10f
+                c.drawText(k, M, y, tp(7.8f, BOLD, BLU2, 0.05f))
+                y += 8f
+                c.layout(titleL, M, y); y += titleL.height
+                introL?.let { y += 11f; c.layout(it, M, y); y += it.height }
+                y += 16f
+                c.drawRect(M, y, W - M, y + 1.5f, fill(ORO))
+                pageBlocks.forEach { (b, at) -> b.draw(c, at) }
+                footer(c, n, t)
+            }
+            first = false
+            check(d.pages.size <= MAX_PAGES) { "Preventivo troppo lungo per il PDF" }
+        }
+    }
+
+    // ------------------------------------------------------------------ 2. capitolato
+
+    private fun capitolato(d: Doc) {
+        val included = d.r.items.filter { it.included && !it.optional }
+        if (included.isEmpty()) {
+            flow(d, { "CAPITOLATO LAVORI / ${two(++d.capitolatoPage)}" }, "LAVORAZIONI E RIFERIMENTI", "Lavorazioni",
+                null, listOf(paragraphBlock("Nessuna voce inserita.", GRIGIO)))
+            return
+        }
+        val sections = LinkedHashMap<String, MutableList<EstimateItem>>()
+        included.forEach { sections.getOrPut(it.section.ifBlank { "Lavorazioni" }) { mutableListOf() } += it }
+        var n = 0
+        val names = sections.keys.toList()
+        names.forEachIndexed { si, name ->
+            val blocks = sections.getValue(name).map { item -> faseBlock(d, ++n, item) }.toMutableList()
+            if (si == names.lastIndex) technicalNote(d)?.let { blocks += it }
+            flow(d, { "CAPITOLATO LAVORI / ${two(++d.capitolatoPage)}" }, "LAVORAZIONI E RIFERIMENTI", name,
+                if (si == 0) "Ogni lavorazione riporta immediatamente sotto le disposizioni applicabili o le norme tecniche di riferimento." else null,
+                blocks)
+        }
+    }
+
+    private fun faseBlock(d: Doc, n: Int, item: EstimateItem): Block {
+        val titleText = item.name.ifBlank { "Lavorazione" } + if (item.room.isNotBlank()) " — ${item.room}" else ""
+        val titleL = sl(titleText, tp(12f, BOLD, BLU), CW - 51f, 1.1f)
+        val bullets = item.description.split('\n').map { it.trim().removePrefix("•").removePrefix("-").trim() }
+            .filter { it.isNotEmpty() }
+            .ifEmpty { listOf(defaultLine(item)) }
+            .map { sl(rich(it), tp(8.4f, REGULAR, TESTO), CW - 9f - 10f, 1.35f) }
+        val norm = EstimateNorms.forItem(item)?.also { d.usedNorms += it.key }
+        val normL = norm?.let { sl(labelled(it.label.uppercase(Locale.ITALY), it.text, ORO_T), tp(7.3f, REGULAR, GRIGIO), CW - 9f - 22f, 1.35f) }
+        val bulletsH = bullets.sumOf { it.height.toDouble() + 3.0 }.toFloat()
+        val h = max(20f, titleL.height + 6f) + 10f + bulletsH + (normL?.let { 6f + it.height + 16f } ?: 0f)
+        return Block(h) { c, y ->
+            c.drawRoundRect(RectF(M, y, M + 34f, y + 20f), 6f, 6f, fill(ORO))
+            c.drawText(two(n), M + 17f, y + 13.8f, tp(9.4f, BLACK, BLU).apply { textAlign = Paint.Align.CENTER })
+            val tx = M + 51f
+            c.layout(titleL, tx, y + max(0f, (20f - titleL.height) / 2f).coerceAtMost(4f))
+            val lineY = y + max(20f, titleL.height + 6f)
+            c.drawLine(tx, lineY, W - M, lineY, stroke(LINEA, 1f))
+            var by = lineY + 10f
+            bullets.forEach { l ->
+                c.drawCircle(M + 12f, by + 5.6f, 1.9f, fill(ORO))
+                c.layout(l, M + 19f, by)
+                by += l.height + 3f
+            }
+            if (normL != null) {
+                by += 6f
+                val box = RectF(M + 9f, by, W - M, by + normL.height + 16f)
+                c.drawRoundRect(box, 4f, 4f, fill(FONDO))
+                c.drawRect(box.left, box.top, box.left + 3f, box.bottom, fill(ORO))
+                c.layout(normL, box.left + 13f, box.top + 8f)
+            }
+        }
+    }
+
+    private fun defaultLine(item: EstimateItem): String =
+        if (item.unit in listOf("corpo", "forfait") || item.priceMode == "body") "Lavorazione eseguita a corpo, come descritta in sopralluogo."
+        else "Quantità prevista: ${num(item.quantity)} ${item.unit}."
+
+    private fun technicalNote(d: Doc): Block? {
+        val notes = mutableListOf<String>()
+        if (d.usedNorms.any { it in EstimateNorms.UNI_KEYS }) notes += "i riferimenti UNI/EN sono criteri tecnici di esecuzione, non dichiarazioni di certificazione."
+        if (d.usedNorms.any { it == "controsoffitto" || it == "cartongesso" })
+            notes += "Le lastre H2 offrono maggiore resistenza all'umidità ambientale ma non sostituiscono un sistema impermeabilizzante nelle aree esposte all'acqua."
+        if (notes.isEmpty()) return null
+        val l = sl(rich("**Nota tecnica:** " + notes.joinToString(" ")), tp(7.3f, REGULAR, GRIGIO), CW, 1.4f)
+        return Block(l.height + 9f) { c, y -> c.drawLine(M, y, W - M, y, stroke(LINEA, 1f)); c.layout(l, M, y + 8f) }
+    }
+
+    private fun paragraphBlock(text: String, color: Int = TESTO, size: Float = 7.9f): Block {
+        val l = sl(rich(text), tp(size, REGULAR, color), CW, 1.45f)
+        return Block(l.height.toFloat()) { c, y -> c.layout(l, M, y) }
+    }
+
+    private fun headingBlock(text: String): Block = Block(20f) { c, y ->
+        c.drawText(text.uppercase(Locale.ITALY), M, y + 17f, tp(8.4f, BLACK, BLU, 0.04f))
+    }
+
+    // ------------------------------------------------------------------ 3. quadro economico
+
+    private fun quadro(d: Doc) {
+        val r = d.r
+        val blocks = mutableListOf<Block>()
+        blocks += Block(64f) { c, y -> priceBox(c, d, y, "0 € DI ANTICIPO", false) }
+        val adjustments = mutableListOf<Pair<String, String>>()
+        if (r.discountValue != 0.0 || r.surchargeValue != 0.0 || r.rounding != 0.0) {
+            adjustments += "Totale lavorazioni" to euro(r.subtotal)
+            if (r.discountValue != 0.0) adjustments += "Sconto" to (if (r.discountType == "percent") "${pct(r.discountValue)}%" else "− ${euro(r.discountValue)}")
+            if (r.surchargeValue != 0.0) adjustments += "Maggiorazione" to (if (r.surchargeType == "percent") "${pct(r.surchargeValue)}%" else euro(r.surchargeValue))
+            if (r.rounding != 0.0) adjustments += "Arrotondamento" to euro(r.rounding)
+        }
+        if (adjustments.isNotEmpty()) blocks += Block(adjustments.size * 16f) { c, y ->
+            adjustments.forEachIndexed { i, (k, v) ->
+                val yy = y + i * 16f + 11f
+                c.drawText(k, M + 4f, yy, tp(8.2f, REGULAR, TESTO))
+                c.drawText(v, W - M - 4f, yy, tp(8.2f, BOLD, SCURO).apply { textAlign = Paint.Align.RIGHT })
+            }
+        }
+        blocks += Block(44f) { c, y ->
+            val box = RectF(M, y, W - M, y + 44f)
+            val cw = CW / 3
+            c.drawRoundRect(box, 8f, 8f, fill(Color.WHITE))
+            c.save(); c.clipRect(M + 2 * cw, y, W - M, y + 44f); c.drawRoundRect(box, 8f, 8f, fill(FONDO)); c.restore()
+            c.drawRoundRect(box, 8f, 8f, stroke(LINEA, 1.5f))
+            listOf("IMPONIBILE" to euro(d.taxable), "IVA ${pct(VAT_PERCENT)}%" to euro(d.vat), "TOTALE IVA INCLUSA" to euro(d.gross))
+                .forEachIndexed { i, (k, v) ->
+                    val x = M + i * cw + 14f
+                    if (i > 0) c.drawLine(M + i * cw, y, M + i * cw, y + 44f, stroke(LINEA, 1f))
+                    c.drawText(k, x, y + 16f, tp(6.6f, BOLD, BLU2, 0.05f))
+                    c.drawText(v, x, y + 34f, tp(12f, BLACK, BLU))
+                }
+        }
+        blocks += Block(10f) { c, y -> c.drawText("PAGAMENTI COLLEGATI ALL'AVANZAMENTO", M, y + 9f, tp(7.8f, BLACK, BLU2, 0.04f)) }
+        val tranches = listOf(
+            Triple("DOPO DEMOLIZIONI E SMALTIMENTO", 40.0,
+                "Il primo pagamento sarà richiesto **soltanto a demolizioni concluse**, dopo la rimozione degli elementi previsti e il conferimento autorizzato delle macerie."),
+            Triple("AL COMPLETAMENTO DEI LAVORI", 60.0,
+                "Il saldo sarà richiesto **solo a intervento ultimato**, dopo finiture e pulizia finale. Il cliente potrà verificare il completamento delle lavorazioni concordate.")
+        )
+        tranches.forEachIndexed { i, (k, p, text) ->
+            val amount = round2(d.taxable * p / 100.0)
+            val vat = round2(amount * VAT_PERCENT / 100.0)
+            val textL = sl(rich(text), tp(8.2f, REGULAR, TESTO), CW - 31f - 40f, 1.4f)
+            val h = 72f + textL.height + 14f
+            blocks += Block(h) { c, y ->
+                c.drawCircle(M + 10.5f, y + 14f, 10.5f, fill(ORO))
+                c.drawText("${i + 1}", M + 10.5f, y + 17.5f, tp(9f, BLACK, BLU).apply { textAlign = Paint.Align.CENTER })
+                val box = RectF(M + 31f, y, W - M, y + h)
+                c.drawRoundRect(box, 11f, 11f, fill(Color.WHITE))
+                c.drawRoundRect(box, 11f, 11f, stroke(LINEA, 2f))
+                c.drawText(k, box.left + 20f, y + 22f, tp(8.8f, BOLD, BLU, 0.02f))
+                c.drawText("${pct(p)}%", box.right - 20f, y + 22f, tp(11f, BLACK, BLU2).apply { textAlign = Paint.Align.RIGHT })
+                c.drawText("${euro(amount)} + IVA", box.left + 20f, y + 48f, tp(18f, BLACK, BLU))
+                c.drawText("IVA ${pct(VAT_PERCENT)}% ${euro(vat)} · Totale ${euro(round2(amount + vat))}", box.left + 20f, y + 62f, tp(7.8f, REGULAR, GRIGIO))
+                c.layout(textL, box.left + 20f, y + 72f)
+            }
+        }
+        val optional = r.items.filter { it.optional }
+        if (optional.isNotEmpty()) {
+            blocks += headingBlock("Opzioni facoltative — non comprese nel totale")
+            optional.forEach { item ->
+                val name = sl(item.name + if (item.room.isNotBlank()) " — ${item.room}" else "", tp(8.2f, REGULAR, TESTO), CW - 120f, 1.3f)
+                val price = if (SimpleEstimatePricing.isToDefine(item)) "da definire" else "${euro(item.total)} + IVA"
+                blocks += Block(name.height + 6f) { c, y ->
+                    c.layout(name, M + 4f, y)
+                    c.drawText(price, W - M - 4f, y + 9f, tp(8.2f, BOLD, SCURO).apply { textAlign = Paint.Align.RIGHT })
+                    c.drawLine(M, y + name.height + 4f, W - M, y + name.height + 4f, stroke(LINEA, 0.8f))
+                }
+            }
+        }
+        val promise = sl(rich("La scelta di **non chiedere anticipi** e di lasciare il **60% dell'importo fino alla conclusione dei lavori** è una garanzia concreta di chiarezza. Eventuali opere aggiuntive saranno comunicate e concordate per iscritto prima dell'esecuzione."),
+            tp(8.2f, REGULAR, TESTO), CW - 40f, 1.4f)
+        blocks += Block(promise.height + 44f) { c, y ->
+            c.drawRoundRect(RectF(M, y, W - M, y + promise.height + 44f), 8f, 8f, fill(FONDO))
+            c.drawText("IL NOSTRO IMPEGNO", M + 20f, y + 22f, tp(9f, BLACK, BLU, 0.03f))
+            c.layout(promise, M + 20f, y + 30f)
+        }
+        flow(d, { "QUADRO ECONOMICO" }, "OFFERTA ECONOMICA", "Un importo chiaro. Due sole tranche.",
+            "Nessun versamento alla firma né prima dell'avvio: ogni pagamento è collegato al completamento di una fase di lavoro definita e verificabile.",
+            blocks, gap = 12f)
+    }
+
+    // ------------------------------------------------------------------ 4. condizioni
+
+    private fun condizioni(d: Doc) {
+        val r = d.r
+        val blocks = mutableListOf<Block>()
+        fun section(title: String, paragraphs: List<String>) {
+            val ps = paragraphs.map { it.trim() }.filter { it.isNotEmpty() }
+            if (ps.isEmpty()) return
+            blocks += headingBlock(title)
+            ps.forEach { blocks += paragraphBlock(it) }
+        }
+        section("Note tecniche", listOf(
+            "Le lavorazioni riguardano esclusivamente quanto espressamente descritto nel capitolato. Eventuali interventi ulteriori saranno valutati separatamente.",
+            if (r.materialsIncluded.isNotBlank()) "**Materiali compresi:** ${r.materialsIncluded.trim()}" else "",
+            if (r.materialsClient.isNotBlank()) "**Forniture a carico della committenza:** ${r.materialsClient.trim()}" else ""
+        ))
+        section("Esclusioni", listOf(
+            r.exclusions,
+            "Sono esclusi gli interventi idraulici ed elettrici, le modifiche impiantistiche non espressamente indicate e gli imprevisti nascosti emersi in corso d'opera (umidità, muffe, danni strutturali, tubazioni o tracce non visibili). Tali interventi saranno valutati e concordati separatamente, prima della loro esecuzione. Qualsiasi lavoro aggiuntivo dovrà essere autorizzato per iscritto."
+        ))
+        section("Validità dell'offerta", listOf(
+            "Il presente preventivo è valido per ${r.validityDays} giorni dalla data di emissione, dal ${dateSlash(d.issued)} al ${dateSlash(d.expires)}. Trascorso tale termine, prezzi, disponibilità e condizioni potranno essere aggiornati prima dell'eventuale accettazione." +
+                if (d.content.draft) " **Documento provvisorio: importi e lavorazioni da confermare prima dell'accettazione.**" else ""
+        ))
+        if (r.finalNotes.isNotBlank()) section("Note", listOf(r.finalNotes))
+        section("Riservatezza e tutela del documento", listOf(
+            "Il presente preventivo è redatto esclusivamente per la valutazione della committenza e per l'eventuale affidamento dei lavori all'impresa emittente.",
+            "Resta ferma la libertà della committenza di richiedere e confrontare altre offerte; non è tuttavia autorizzata la riproduzione, cessione o trasmissione, totale o parziale, del presente documento a terzi artigiani, imprese o professionisti allo scopo di utilizzarne descrizioni, lavorazioni, struttura, prezzi o soluzioni tecniche come base per la formulazione di preventivi concorrenti.",
+            "Qualsiasi utilizzo del documento diverso dalla finalità per cui è stato redatto dovrà essere preventivamente autorizzato per iscritto dall'impresa. Ogni uso improprio o non autorizzato sarà considerato utilizzo non consentito del preventivo; l'impresa si riserva di tutelare il proprio lavoro e i propri contenuti nelle forme consentite dalla legge."
+        ))
+        val prec = sl(rich("**Precisazioni economiche:** preventivo n. ${d.number}. Corrispettivo complessivo a corpo ${euro(d.taxable)} oltre IVA al ${pct(VAT_PERCENT)}% (${euro(d.vat)}), per un totale di ${euro(d.gross)} IVA inclusa."),
+            tp(7.6f, REGULAR, GRIGIO), CW, 1.4f)
+        blocks += Block(prec.height + 9f) { c, y -> c.drawLine(M, y, W - M, y, stroke(LINEA, 1f)); c.layout(prec, M, y + 8f) }
+        flow(d, { "CONDIZIONI DELL'OFFERTA" }, "CONDIZIONI E TUTELA", "Accordi chiari, fin dall'inizio",
+            "Lavorazioni comprese, esclusioni, condizioni di validità e utilizzo della proposta commerciale.", blocks, gap = 7f)
+    }
+
+    // ------------------------------------------------------------------ 5. chiusura
+
+    private fun closing(c: Canvas, d: Doc) {
+        topBar(c)
+        var y = 44f
+        brand(c, d, y)
+        y += 88f + 48f
+        c.drawText("Grazie per la fiducia.", M, y, tp(26f, BLACK, BLU)); y += 18f
+        c.drawText(MOTTO.uppercase(Locale.ITALY).removeSuffix("."), M, y, tp(8.4f, BLACK, ORO_T, 0.06f)); y += 12f
+        val txt = sl("Sappiamo che affidare la propria casa a qualcuno è una decisione importante. Per questo proteggiamo gli ambienti, organizziamo le lavorazioni e curiamo ogni passaggio, dalle prime rimozioni fino alla pulizia finale. L'obiettivo è consegnare un lavoro ordinato, curato e pronto da vivere.",
+            tp(9.4f, REGULAR, GRIGIO), CW, 1.45f)
+        c.layout(txt, M, y); y += txt.height + 18f
+        val items = listOf("Rispetto della casa" to "Protezioni e attenzione agli spazi", "Finiture curate" to "Precisione nei raccordi e nei dettagli",
+            "Logistica organizzata" to "Materiali e macerie gestiti con ordine", "Accordi trasparenti" to "Pagamenti legati ai lavori eseguiti")
+        val cw = (CW - 11f) / 2
+        items.forEachIndexed { i, (t, s) ->
+            val x = M + (i % 2) * (cw + 11f); val yy = y + (i / 2) * 50f
+            val box = RectF(x, yy, x + cw, yy + 40f)
+            c.drawRoundRect(box, 8f, 8f, stroke(LINEA, 1.5f))
+            c.drawText(two(i + 1), x + 14f, yy + 24f, tp(11f, BLACK, ORO_T))
+            c.drawText(t, x + 42f, yy + 18f, tp(9.4f, BOLD, BLU))
+            c.drawText(s, x + 42f, yy + 30f, tp(7.8f, REGULAR, GRIGIO))
+        }
+        y += 100f + 8f
+        // firma
+        val fh = 96f
+        val fbox = RectF(M, y, W - M, y + fh)
+        c.drawRoundRect(fbox, 11f, 11f, stroke(LINEA, 2f))
+        c.drawText("PER ACCETTAZIONE — PREVENTIVO N. ${d.number}", M + 17f, y + 22f, tp(8.4f, BLACK, BLU, 0.04f))
+        val decl = sl("Il committente dichiara di aver letto e accettato il capitolato, il quadro economico (${euro(d.taxable)} + IVA ${pct(VAT_PERCENT)}%, totale ${euro(d.gross)}) e le condizioni dell'offerta.",
+            tp(7.5f, REGULAR, GRIGIO), CW - 34f, 1.35f)
+        c.layout(decl, M + 17f, y + 29f)
+        val sw = (CW - 34f - 34f) / 3
+        listOf("LUOGO E DATA", "FIRMA DEL COMMITTENTE", "TIMBRO E FIRMA DELL'IMPRESA").forEachIndexed { i, s ->
+            val x = M + 17f + i * (sw + 17f)
+            c.drawLine(x, y + fh - 22f, x + sw, y + fh - 22f, stroke(Color.rgb(154, 167, 177), 0.8f))
+            c.drawText(s, x, y + fh - 11f, tp(6.8f, REGULAR, GRIGIO, 0.04f))
+        }
+        y += fh + 20f
+        c.drawText("CI TROVI ANCHE QUI", M, y, tp(7.4f, BLACK, BLU2, 0.05f)); y += 9f
+        val qw = (CW - 14f) / 2
+        listOf(Triple("WHATSAPP", "Inquadra e scrivimi direttamente", TELEFONO) to d.qrWhatsapp,
+            Triple("SITO WEB", "Inquadra e scopri i miei lavori", SITO) to d.qrSito).forEachIndexed { i, (t, bmp) ->
+            val x = M + i * (qw + 14f)
+            val box = RectF(x, y, x + qw, y + 100f)
+            c.drawRoundRect(box, 8f, 8f, fill(BLU))
+            val q = RectF(x + 11f, y + 11f, x + 89f, y + 89f)
+            c.drawRoundRect(q, 6f, 6f, fill(Color.WHITE))
+            bmp?.let { c.drawBitmap(it, null, RectF(q.left + 4f, q.top + 4f, q.right - 4f, q.bottom - 4f), Paint(Paint.FILTER_BITMAP_FLAG)) }
+            val tx = x + 101f
+            c.drawText(t.first, tx, y + 38f, tp(7f, BLACK, ORO, 0.06f))
+            c.drawText(t.second, tx, y + 52f, tp(7.8f, REGULAR, Color.argb(220, 255, 255, 255)))
+            val big = tp(9.4f, BOLD, Color.WHITE)
+            c.drawText(TextUtilsShim.ellipsize(t.third, big, box.right - tx - 8f), tx, y + 68f, big)
+        }
+    }
+
+    // ------------------------------------------------------------------ planimetria
+
+    private class Shape(val room: EstimatePlanRoom, val pts: List<DoubleArray>, val walls: List<EstimatePlanWall>, val sign: Int, val manual: Boolean)
+
+    private fun dir(d: Int): IntArray = when (((d % 360) + 360) % 360) {
+        in 45..134 -> intArrayOf(0, 1)
+        in 135..224 -> intArrayOf(-1, 0)
+        in 225..314 -> intArrayOf(0, -1)
+        else -> intArrayOf(1, 0)
+    }
+
+    private fun shapes(plan: EstimatePlanSnapshot): List<Shape> = plan.rooms.map { r ->
+        if (r.hasWallProfile) {
+            var x = 0.0; var y = 0.0
+            val rel = mutableListOf(doubleArrayOf(0.0, 0.0))
+            r.walls.forEach { w -> val v = dir(w.direction); x += v[0] * w.length; y += v[1] * w.length; rel += doubleArrayOf(x, y) }
+            val minX = rel.minOf { it[0] }; val minY = rel.minOf { it[1] }
+            var area = 0.0
+            for (i in 0 until rel.size - 1) area += rel[i][0] * rel[i + 1][1] - rel[i + 1][0] * rel[i][1]
+            Shape(r, rel.map { doubleArrayOf(r.x + it[0] - minX, r.y + it[1] - minY) }, r.walls, if (area < 0) -1 else 1, false)
+        } else {
+            val x0 = r.x; val y0 = r.y; val w = r.width; val h = r.height
+            val pts = if (r.mode == EstimatePlanRoom.MODE_L && r.cutWidth > 0 && r.cutHeight > 0) {
+                val cw = min(r.cutWidth, w); val ch = min(r.cutHeight, h)
+                listOf(doubleArrayOf(x0, y0), doubleArrayOf(x0 + w, y0), doubleArrayOf(x0 + w, y0 + h - ch), doubleArrayOf(x0 + w - cw, y0 + h - ch),
+                    doubleArrayOf(x0 + w - cw, y0 + h), doubleArrayOf(x0, y0 + h), doubleArrayOf(x0, y0))
+            } else listOf(doubleArrayOf(x0, y0), doubleArrayOf(x0 + w, y0), doubleArrayOf(x0 + w, y0 + h), doubleArrayOf(x0, y0 + h), doubleArrayOf(x0, y0))
+            Shape(r, pts, emptyList(), 1, r.mode == EstimatePlanRoom.MODE_MANUAL)
+        }
+    }
+
+    private fun planPage(c: Canvas, d: Doc, plan: EstimatePlanSnapshot) {
+        header(c, d, "RILIEVO E PLANIMETRIA")
+        var y = BODY_TOP + 10f
+        c.drawText("RILIEVO IN SOPRALLUOGO", M, y, tp(7.8f, BOLD, BLU2, 0.05f)); y += 8f
+        val title = sl(plan.title.ifBlank { "Planimetria dell'intervento" }, tp(20f, BLACK, BLU), CW, 1.05f)
+        c.layout(title, M, y); y += title.height + 11f
+        val intro = sl("Planimetria 2D ricavata dal rilievo eseguito in cantiere: ambienti, misure delle pareti e posizione di porte e finestre. Le quantità del capitolato derivano da queste misure.",
+            tp(9.2f, REGULAR, GRIGIO), CW, 1.4f)
+        c.layout(intro, M, y); y += intro.height + 14f
+        c.drawLine(M, y, W - M, y, stroke(LINEA, 1f)); y += 14f
+        val rows = plan.rooms.size + if (plan.rooms.size > 1) 1 else 0
+        val tableH = 22f + rows * 19f
+        val noteH = 22f
+        val boxH = (BODY_BOTTOM - y - 14f - tableH - noteH).coerceIn(150f, 380f)
+        val box = RectF(M, y, W - M, y + boxH)
+        c.drawRoundRect(box, 8f, 8f, fill(Color.rgb(251, 252, 253)))
+        c.drawRoundRect(box, 8f, 8f, stroke(LINEA, 1.5f))
+        drawPlan(c, shapes(plan), RectF(box.left + 8f, box.top + 8f, box.right - 8f, box.bottom - 8f))
+        y = box.bottom + 14f
+        // tabella
+        val cols = floatArrayOf(92f, 88f, 64f, 60f, 58f, 70f, 0f)
+        cols[6] = CW - cols.take(6).sum()
+        val heads = listOf("AMBIENTE", "FORMA", "PAVIMENTO M²", "SOFFITTO M²", "PARETI M²", "PERIMETRO ML", "ALTEZZA M")
+        fun row(values: List<String>, yy: Float, headRow: Boolean, total: Boolean) {
+            var x = M
+            values.forEachIndexed { i, v ->
+                val p = when {
+                    headRow -> tp(6.4f, BLACK, BLU2, 0.04f)
+                    total || i == 0 -> tp(7.8f, BOLD, BLU)
+                    else -> tp(7.8f, REGULAR, TESTO)
+                }
+                val text = TextUtilsShim.ellipsize(v, p, cols[i] - 10f)
+                if (i < 2) c.drawText(text, x + 6f, yy, p) else { p.textAlign = Paint.Align.RIGHT; c.drawText(text, x + cols[i] - 6f, yy, p) }
+                x += cols[i]
+            }
+        }
+        c.drawRect(M, y, W - M, y + 20f, fill(FONDO))
+        row(heads, y + 13f, true, false); y += 20f
+        plan.rooms.forEach { r ->
+            row(listOf(r.name, r.mode, num(r.floorM2), num(r.ceilingM2), if (r.wallsM2 > 0) num(r.wallsM2) else "—",
+                num(r.perimeterMl), if (r.roomHeight > 0) num(r.roomHeight) else "—"), y + 13f, false, false)
+            y += 19f
+            c.drawLine(M, y, W - M, y, stroke(LINEA, 0.8f))
+        }
+        if (plan.rooms.size > 1) {
+            c.drawRect(M, y, W - M, y + 19f, fill(FONDO))
+            row(listOf("Totale", "", num(plan.rooms.sumOf { it.floorM2 }), num(plan.rooms.sumOf { it.ceilingM2 }),
+                num(plan.rooms.sumOf { it.wallsM2 }), num(plan.rooms.sumOf { it.perimeterMl }), ""), y + 13f, false, true)
+            y += 19f
+        }
+        c.drawText("Superfici pareti al lordo: porte e finestre non vengono sottratte dai m². Disegno schematico, non in scala di stampa.",
+            M, y + 14f, tp(7f, REGULAR, GRIGIO))
+    }
+
+    private fun drawPlan(c: Canvas, shapes: List<Shape>, area: RectF) {
+        val all = shapes.flatMap { it.pts }
+        val mnX = all.minOf { it[0] }; val mxX = all.maxOf { it[0] }
+        val mnY = all.minOf { it[1] }; val mxY = all.maxOf { it[1] }
+        val pad = 30f
+        val k = min((area.width() - 2 * pad) / max(mxX - mnX, 0.5).toFloat(), (area.height() - 2 * pad - 16f) / max(mxY - mnY, 0.5).toFloat())
+        val ox = area.left + (area.width() - (mxX - mnX).toFloat() * k) / 2
+        val oy = area.top + pad + ((area.height() - 2 * pad - 16f) - (mxY - mnY).toFloat() * k) / 2
+        fun X(x: Double) = ox + (x - mnX).toFloat() * k
+        fun Y(y: Double) = oy + (y - mnY).toFloat() * k
+        val grid = stroke(Color.rgb(230, 236, 240), 0.5f)
+        var gx = ceil(mnX); while (gx <= mxX) { c.drawLine(X(gx), Y(mnY), X(gx), Y(mxY), grid); gx += 1.0 }
+        var gy = ceil(mnY); while (gy <= mxY) { c.drawLine(X(mnX), Y(gy), X(mxX), Y(gy), grid); gy += 1.0 }
+        fun path(s: Shape) = Path().apply {
+            s.pts.forEachIndexed { i, p -> if (i == 0) moveTo(X(p[0]), Y(p[1])) else lineTo(X(p[0]), Y(p[1])) }
+            close()
+        }
+        shapes.forEach { c.drawPath(path(it), fill(Color.WHITE)) }
+        val wall = stroke(BLU, 2.5f).apply { strokeJoin = Paint.Join.MITER }
+        val dashed = stroke(BLU, 1.4f).apply { pathEffect = DashPathEffect(floatArrayOf(4.5f, 3f), 0f) }
+        shapes.forEach { c.drawPath(path(it), if (it.manual) dashed else wall) }
+        val labels = mutableListOf<(Canvas) -> Unit>()
+        val qp = tp(6.8f, REGULAR, GRIGIO).apply { textAlign = Paint.Align.CENTER }
+        fun quota(a: DoubleArray, b: DoubleArray, nx: Int, ny: Int) {
+            val len = hypot(b[0] - a[0], b[1] - a[1])
+            if (len * k < 26f) return
+            val mx = (X(a[0]) + X(b[0])) / 2 - nx * 9f
+            val my = (Y(a[1]) + Y(b[1])) / 2 - ny * 9f
+            val vertical = abs(b[0] - a[0]) < 1e-6
+            val t = String.format(Locale.ITALY, "%.2f", len)
+            labels.add { cv: Canvas ->
+                cv.save()
+                if (vertical) cv.rotate(-90f, mx, my)
+                cv.drawText(t, mx, my + 2.4f, qp)
+                cv.restore()
+            }
+        }
+        val gap = stroke(Color.WHITE, 4.5f)
+        val win = stroke(BLU, 1f)
+        val leaf = stroke(ORO, 1.3f)
+        val arc = stroke(ORO, 0.9f).apply { pathEffect = DashPathEffect(floatArrayOf(2.2f, 1.7f), 0f) }
+        shapes.forEach { s ->
+            if (s.walls.isNotEmpty()) {
+                s.walls.forEachIndexed { i, w ->
+                    val a = s.pts[i]; val b = s.pts[i + 1]
+                    val v = dir(w.direction)
+                    val nx = if (s.sign > 0) -v[1] else v[1]
+                    val ny = if (s.sign > 0) v[0] else -v[0]
+                    quota(a, b, nx, ny)
+                    w.openings.forEach { o ->
+                        val s0 = max(0.0, o.offset); val s1 = min(w.length, s0 + o.width)
+                        if (s1 <= s0) return@forEach
+                        val p0x = X(a[0] + v[0] * s0); val p0y = Y(a[1] + v[1] * s0)
+                        val p1x = X(a[0] + v[0] * s1); val p1y = Y(a[1] + v[1] * s1)
+                        c.drawLine(p0x, p0y, p1x, p1y, gap)
+                        if (o.window) {
+                            listOf(-1.3f, 1.3f).forEach { t -> c.drawLine(p0x + nx * t, p0y + ny * t, p1x + nx * t, p1y + ny * t, win) }
+                        } else {
+                            val hx = if (o.hingeAtEnd) p1x else p0x; val hy = if (o.hingeAtEnd) p1y else p0y
+                            val fx = if (o.hingeAtEnd) p0x else p1x; val fy = if (o.hingeAtEnd) p0y else p1y
+                            val wl = ((s1 - s0) * k).toFloat()
+                            val ex = hx + nx * wl; val ey = hy + ny * wl
+                            c.drawLine(hx, hy, ex, ey, leaf)
+                            val start = Math.toDegrees(kotlin.math.atan2((ey - hy).toDouble(), (ex - hx).toDouble())).toFloat()
+                            val end = Math.toDegrees(kotlin.math.atan2((fy - hy).toDouble(), (fx - hx).toDouble())).toFloat()
+                            var sweep = end - start
+                            while (sweep > 180f) sweep -= 360f
+                            while (sweep < -180f) sweep += 360f
+                            c.drawArc(RectF(hx - wl, hy - wl, hx + wl, hy + wl), start, sweep, false, arc)
+                        }
+                    }
+                }
+            } else {
+                val q = s.pts
+                quota(q[q.size - 2], q[q.size - 3], 0, -1)
+                quota(q[q.size - 2], q[0], 1, 0)
+            }
+            val xs = s.pts.map { X(it[0]) }; val ys = s.pts.map { Y(it[1]) }
+            val cx = (xs.minOrNull()!! + xs.maxOrNull()!!) / 2; val cy = (ys.minOrNull()!! + ys.maxOrNull()!!) / 2
+            val name = s.room.name.ifBlank { "Ambiente" }
+            val m2 = "${num(s.room.floorM2)} m²" + if (s.manual) " · schema" else ""
+            labels.add { cv: Canvas ->
+                cv.drawText(name, cx, cy - 2f, tp(8.4f, BOLD, BLU).apply { textAlign = Paint.Align.CENTER })
+                cv.drawText(m2, cx, cy + 9f, tp(7f, REGULAR, GRIGIO).apply { textAlign = Paint.Align.CENTER })
+            }
+        }
+        labels.forEach { it(c) }
+        // scala 1 m
+        val sy = area.bottom - 10f; val sx = area.left + 12f
+        val sp = stroke(BLU, 1.6f)
+        c.drawLine(sx, sy, sx + k, sy, sp)
+        c.drawLine(sx, sy - 3f, sx, sy + 3f, stroke(BLU, 1f))
+        c.drawLine(sx + k, sy - 3f, sx + k, sy + 3f, stroke(BLU, 1f))
+        c.drawText("1 m", sx + k + 6f, sy + 2.5f, tp(6.8f, REGULAR, GRIGIO))
+        c.drawText("Quote in metri", area.right - 12f, sy + 2.5f, tp(6.4f, REGULAR, GRIGIO).apply { textAlign = Paint.Align.RIGHT })
+    }
+}
+
+/** Accorcia una riga singola con "…" se supera la larghezza. */
+private object TextUtilsShim {
+    fun ellipsize(text: String, paint: TextPaint, width: Float): String =
+        android.text.TextUtils.ellipsize(text, paint, width, android.text.TextUtils.TruncateAt.END).toString()
+}
