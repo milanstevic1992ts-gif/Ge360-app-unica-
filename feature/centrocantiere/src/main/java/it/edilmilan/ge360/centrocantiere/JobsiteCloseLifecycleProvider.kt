@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.centrocantiere
 
+import it.edilmilan.ge360.core.common.JobsiteFlow
 import android.app.Activity
 import androidx.appcompat.app.AlertDialog
 import android.app.Application
@@ -45,7 +46,7 @@ class JobsiteCloseLifecycleProvider : ContentProvider(), Application.ActivityLif
 
     override fun onActivityResumed(activity: Activity) {
         if (activity !is JobsiteHubActivity && activity !is JobsiteCenterActivity) return
-        injectCloseSection(activity)
+        refreshCard(activity)
     }
 
     private fun injectCloseSection(activity: Activity) {
@@ -113,130 +114,12 @@ class JobsiteCloseLifecycleProvider : ContentProvider(), Application.ActivityLif
                     setTextColor(Ge360Brand.OnPrimary)
                     backgroundTintList = ColorStateList.valueOf(accent)
                     setOnClickListener {
-                        if (archived) confirmReopen(activity, jobsite) else confirmClose(activity, jobsite)
+                        val flow = JobsiteFlow
+                        (if (archived) flow.reopen else flow.closing)?.invoke(activity, jobsite.ge360Id)
                     }
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 52)))
             })
         }
-    }
-
-    private fun confirmClose(activity: Activity, jobsite: JobsiteRecord) {
-        val warning = closingWarnings(activity, jobsite)
-        val message = buildString {
-            append("Confermi la fine del cantiere ")
-            append(jobsite.displayTitle())
-            append("?\n\n")
-            if (warning.isNotBlank()) {
-                append(warning)
-                append("\n\n")
-            }
-            append("Il cantiere verrà impostato come Archiviato e sparirà dall’operativo. ")
-            append("Nessun dato viene eliminato: database e cartella cantiere restano completi e consultabili dall’Archivio.")
-        }
-
-        AlertDialog.Builder(activity)
-            .setTitle("Fine cantiere · ${jobsite.code}")
-            .setMessage(message)
-            .setPositiveButton("ARCHIVIA CANTIERE") { _, _ -> archiveJobsite(activity, jobsite) }
-            .setNegativeButton("Annulla", null)
-            .show()
-    }
-
-    private fun closingWarnings(activity: Activity, jobsite: JobsiteRecord): String {
-        val workflowSummary = runCatching {
-            JobsiteWorkflowStore(activity).let { store ->
-                try {
-                    store.summary(jobsite.ge360Id)
-                } finally {
-                    store.close()
-                }
-            }
-        }.getOrNull()
-        val firSummary = runCatching {
-            FirStore(activity).let { store ->
-                try {
-                    store.summary(jobsite.ge360Id)
-                } finally {
-                    store.close()
-                }
-            }
-        }.getOrNull()
-
-        val openTasks = workflowSummary?.let { it.todo + it.inProgress + it.blocked } ?: 0
-        val openFir = firSummary?.open ?: 0
-        return buildList {
-            if (openTasks > 0) add("⚠ $openTasks attività checklist non ancora completate")
-            if (openFir > 0) add("♻ $openFir FIR ancora aperti")
-        }.joinToString("\n")
-    }
-
-    private fun archiveJobsite(activity: Activity, jobsite: JobsiteRecord) {
-        runCatching {
-            JobsiteWorkflowStore(activity).let { workflow ->
-                try {
-                    workflow.recordEvent(
-                        jobsite.ge360Id,
-                        "JOBSITE_ARCHIVED",
-                        "Fine cantiere",
-                        "Cantiere archiviato e rimosso dalle viste operative"
-                    )
-                } finally {
-                    workflow.close()
-                }
-            }
-            JobsiteStore(activity).let { store ->
-                try {
-                    store.setStatus(jobsite.id, JobsiteStore.STATUS_ARCHIVED)
-                } finally {
-                    store.close()
-                }
-            }
-        }.onFailure {
-            Toast.makeText(activity, "Impossibile archiviare il cantiere: ${it.message ?: "errore"}", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        Toast.makeText(activity, "Cantiere archiviato · dati conservati", Toast.LENGTH_LONG).show()
-        activity.startActivity(Intent(activity, JobsitesActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        })
-        activity.finish()
-    }
-
-    private fun confirmReopen(activity: Activity, jobsite: JobsiteRecord) {
-        AlertDialog.Builder(activity)
-            .setTitle("Riapri cantiere")
-            .setMessage("Riportare ${jobsite.displayTitle()} nell’operativo come In corso?")
-            .setPositiveButton("RIAPRI") { _, _ ->
-                runCatching {
-                    JobsiteWorkflowStore(activity).let { workflow ->
-                        try {
-                            workflow.recordEvent(
-                                jobsite.ge360Id,
-                                "JOBSITE_REOPENED",
-                                "Cantiere riaperto",
-                                "Cantiere riportato nell’operativo"
-                            )
-                        } finally {
-                            workflow.close()
-                        }
-                    }
-                    JobsiteStore(activity).let { store ->
-                        try {
-                            store.setStatus(jobsite.id, JobsiteStore.STATUS_ACTIVE)
-                        } finally {
-                            store.close()
-                        }
-                    }
-                }.onFailure {
-                    Toast.makeText(activity, "Impossibile riaprire il cantiere: ${it.message ?: "errore"}", Toast.LENGTH_LONG).show()
-                    return@setPositiveButton
-                }
-                Toast.makeText(activity, "Cantiere riaperto", Toast.LENGTH_SHORT).show()
-                refreshCard(activity)
-            }
-            .setNegativeButton("Annulla", null)
-            .show()
     }
 
     private fun refreshCard(activity: Activity) {

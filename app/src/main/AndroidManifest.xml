@@ -22,6 +22,7 @@
 
         <activity android:name=".LogisticsActivity" android:exported="false" />
         <activity android:name=".EstimateAcceptedActivity" android:exported="false" />
+        <activity android:name=".JobsiteClosingActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" />
         <activity android:name=".FollowUpStrategyActivity" android:exported="false" />
         <activity android:name=".DailyReportEngineActivity" android:exported="false" />
         <activity android:name=".JarvisOperationsActivity" android:exported="false" />
