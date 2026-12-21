@@ -32,8 +32,12 @@ object TerraceTemplate {
     const val EXTRA_CODE = PREFIX + "ALTRO"
 
     data class Options(val path: Path = Path.DEMOLISH, val walls: Walls = Walls.NONE)
-    data class Voice(val key: String, val title: String, val text: String, val measure: Measure) {
+    data class Voice(val key: String, val title: String, private val body: String, val measure: Measure) {
         val code: String get() = PREFIX + key
+        /** Il testo per il cliente, con i riferimenti tecnici e di legge dove ci sono. */
+        val text: String get() = refsFor(key).let { refs ->
+            if (refs.isEmpty()) body else body + "\n\nRiferimenti tecnici, ove applicabili: " + refs.joinToString("; ") + "."
+        }
         /** Il gruppo con cui la voce compare nel preventivo. */
         val group: String get() = when {
             key == "S1" -> "Cantiere"
@@ -41,6 +45,19 @@ object TerraceTemplate {
             key.startsWith("D") -> "Pareti"
             else -> "Pavimento"
         }
+    }
+
+    private fun refsFor(key: String): List<String> = when (key) {
+        "S1" -> listOf("D.Lgs. 81/2008 e s.m.i. — salute e sicurezza sul lavoro")
+        "S2", "S3" -> listOf("D.Lgs. 152/2006 e s.m.i., Parte IV — gestione dei rifiuti")
+        "A3" -> listOf("UNI 11944:2024 — massetti per pavimentazioni")
+        "B3" -> listOf("UNI 11493-1:2025 — piastrellature ceramiche")
+        "C1" -> listOf("UNI EN 14891:2017 — impermeabilizzanti liquidi sotto piastrella")
+        "C2" -> listOf("UNI 11493-1:2025 — piastrellature ceramiche", "UNI EN 12004-1:2017 — adesivi per piastrelle")
+        "C3" -> listOf("UNI EN 13888-1:2022 — stucchi per fughe")
+        "D1", "D2" -> listOf("UNI EN 998-1 — malte per intonaci interni ed esterni")
+        "D4" -> listOf("UNI EN 1062-1 — pitture per murature esterne")
+        else -> emptyList()
     }
 
     private val setup = Voice("S1", "Allestimento del cantiere",

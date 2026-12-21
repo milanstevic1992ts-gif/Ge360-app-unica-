@@ -242,3 +242,16 @@ scritte a mano: dalle parole del nome (massetto, demolizione, smaltimento...).
 Il testo scritto dall'utente resta sempre (`forItem`). Il documento del cliente
 usa la lunga anche per i preventivi vecchi con voci senza descrizione.
 Test: `WorkDescriptionsTest`.
+
+## Capitolato 2026.12: testi per il cliente e riferimenti (21/12/2026)
+
+Le 42 voci del capitolato (`StandardWorkCatalog`, versione 2026.12) hanno testi
+riscritti per il cliente, frasi piene e dettagliate. Ogni voce porta i riferimenti
+tecnici e di legge dove ci sono (stampati come "Riferimenti tecnici, ove applicabili"):
+D.Lgs. 81/2008, D.Lgs. 152/2006 Parte IV, D.P.R. 380/2001 e NTC 2018 (solo pareti
+portanti), UNI 11493-1:2025, UNI EN 12004-1:2017, UNI EN 13888-1:2022, UNI EN 14891:2017,
+UNI 11944:2024, UNI EN 13813, UNI 11515-1:2026, UNI 11424:2015, UNI EN 520,
+UNI EN 13963:2014, UNI EN 998-1, UNI EN 998-2, UNI EN 13914-2:2016, UNI EN 13300:2023,
+UNI EN ISO 13788:2013, UNI EN 1062-1 (pittura esterna terrazza).
+Anche le voci del listino, quelle riconosciute dal nome e quelle della terrazza
+portano i loro riferimenti.
