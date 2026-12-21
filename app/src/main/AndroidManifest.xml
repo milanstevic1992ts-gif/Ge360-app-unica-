@@ -50,6 +50,7 @@
         </receiver>
         <!-- Passo 3: carico della sera prima e fase di oggi. -->
         <activity android:name=".SiteLoadActivity" android:exported="false" />
+        <activity android:name=".PhaseSuppliesActivity" android:exported="false" />
         <activity android:name=".SiteDayPhaseActivity" android:exported="false" />
         <receiver
             android:name=".SiteLoadReminderReceiver"

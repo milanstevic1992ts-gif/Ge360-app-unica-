@@ -334,8 +334,7 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
         val existing = tasks(jobsite.ge360Id).map { it.normalizedTitle }.toMutableSet()
         var order = maxOrder(jobsite.ge360Id)
         var added = 0
-        estimate.items.filter { it.included && !it.optional }.forEach { item ->
-            val spec = WorkflowTemplates.fromEstimateItem(item)
+        estimate.items.filter { it.included && !it.optional }.flatMap(WorkPhaseRules::tasks).forEach { spec ->
             val normalized = normalize(spec.title)
             if (normalized.isBlank() || normalized in existing) return@forEach
             order += 10

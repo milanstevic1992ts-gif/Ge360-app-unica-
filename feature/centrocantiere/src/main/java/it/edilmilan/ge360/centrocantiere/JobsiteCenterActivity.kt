@@ -457,7 +457,7 @@ class JobsiteCenterActivity : AppCompatActivity() {
                 val estimate=rows[index]
                 val selected=estimate.items.filter { it.included && !it.optional }
                 AlertDialog.Builder(this).setTitle("Conferma importazione")
-                    .setMessage(selected.joinToString("\n") { WorkflowTemplates.fromEstimateItem(it).title }+
+                    .setMessage(selected.flatMap(WorkPhaseRules::tasks).joinToString("\n") { it.title }+
                         "\n\nVerranno aggiunte solo lavorazioni non già presenti, senza assegnare date o costi.")
                     .setNegativeButton("Annulla",null).setPositiveButton("Importa") { _,_ ->
                         runCatching { workflowStore.applyEstimate(jobsite,estimate) }.onSuccess { added ->

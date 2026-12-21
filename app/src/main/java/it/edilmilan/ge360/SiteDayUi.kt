@@ -76,7 +76,7 @@ internal object SiteDayUi {
      * piu' d'uno si sceglie quale. [state] e' lo stato di partenza (da caricare,
      * oppure da comprare quando la voce arriva da «Manca qualcosa?»).
      */
-    fun addSheet(activity: Activity, records: List<JobsiteRecord>, phase: String, state: State, changed: () -> Unit) {
+    fun addSheet(activity: Activity, records: List<JobsiteRecord>, phase: String, state: State, initial: String = "", changed: () -> Unit) {
         if (records.isEmpty()) return
         val title = if (state == State.TO_BUY) "Altra voce da comprare" else "Aggiungi voce"
         activity.geBottomSheet(title, if (records.size == 1) records.first().displayTitle() else null) { body, sheet ->
@@ -88,7 +88,7 @@ internal object SiteDayUi {
             body.addView(activity.geFilterRow(listOf("Attrezzo", "Materiale"), if (kind == Kind.TOOL) "Attrezzo" else "Materiale") {
                 kind = if (it == "Attrezzo") Kind.TOOL else Kind.MATERIAL
             })
-            val name = activity.geInput("Es. Distanziatori 2 mm")
+            val name = activity.geInput("Es. Distanziatori 2 mm", initial = initial)
             body.geLabeledField("Cosa", name)
             val quantity = activity.geInput("1", inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, initial = "1")
             body.geLabeledField("Quantità", quantity)

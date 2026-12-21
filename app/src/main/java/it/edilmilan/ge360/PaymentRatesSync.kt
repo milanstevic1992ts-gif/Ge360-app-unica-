@@ -12,6 +12,7 @@ import it.edilmilan.ge360.cantieri.JobsiteProgressItem
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
+import it.edilmilan.ge360.centrocantiere.WorkPhaseRules
 import it.edilmilan.ge360.centrocantiere.WorkflowStatuses
 import it.edilmilan.ge360.core.common.economy.EconomicEngine as Money
 import it.edilmilan.ge360.preventivi.EstimatePaymentPlan
@@ -47,11 +48,13 @@ internal object PaymentRatesSync {
     /** Le voci del preventivo come righe di avanzamento, pesate sul loro valore. */
     fun createProgress(context: Context, job: JobsiteRecord, estimate: EstimateRecord): Int = JobsiteStore(context).use { store ->
         if (store.progressItems(job.ge360Id).isNotEmpty()) return@use 0
+        // Il bagno a corpo si divide nelle sue fasi, cosi' l'avanzamento sale con le spunte della checklist.
         val items = estimate.items.filter { it.included && !it.optional && it.name.isNotBlank() }
-        val weights = PaymentRates.weights(items.map { it.total })
-        items.forEachIndexed { index, item ->
+            .flatMap { item -> WorkPhaseRules.values(item).map { (task, value) -> Triple(item, task, value) } }
+        val weights = PaymentRates.weights(items.map { it.third })
+        items.forEachIndexed { index, (item, task, _) ->
             store.saveProgressItem(JobsiteProgressItem(jobsiteId = job.ge360Id,
-                phase = item.room.ifBlank { item.section.ifBlank { "Lavorazioni" } }, title = item.name.trim(),
+                phase = item.room.ifBlank { item.section.ifBlank { "Lavorazioni" } }, title = task.title.trim(),
                 weight = weights[index], sortOrder = index))
         }
         items.size

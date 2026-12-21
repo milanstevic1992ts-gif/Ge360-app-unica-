@@ -92,6 +92,8 @@ class SiteLoadReminderReceiver : BroadcastReceiver() {
         val done = goAsync()
         Thread({
             try {
+                // Prima gli acquisti della prossima fase, cosi' il carico di domani li conta gia'.
+                runCatching { PhaseSuppliesStore.evening(app) }
                 runCatching { SiteLoadReminders.notifyTomorrow(app) }
                 runCatching { PaymentRatesSync.evening(app) }
                 runCatching { SiteLoadReminders.schedule(app) }

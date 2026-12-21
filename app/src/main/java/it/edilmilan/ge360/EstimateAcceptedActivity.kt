@@ -11,14 +11,10 @@ import android.widget.Toast
 import it.edilmilan.ge360.agenda.AgendaEntry
 import it.edilmilan.ge360.agenda.AgendaReminderScheduler
 import it.edilmilan.ge360.agenda.AgendaStore
-import it.edilmilan.ge360.attrezzi.ResourceKind
-import it.edilmilan.ge360.attrezzi.ResourceRequest
-import it.edilmilan.ge360.attrezzi.ToolsStore
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
 import it.edilmilan.ge360.centrocantiere.OperationsWorkflowPolicy
-import it.edilmilan.ge360.centrocantiere.WorkflowTemplates
 import it.edilmilan.ge360.core.common.ui.BaseGeActivity
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.GeRadius
@@ -106,11 +102,7 @@ class EstimateAcceptedActivity : BaseGeActivity() {
         renderPlan()
     }
 
-    private fun planItems(record: EstimateRecord): List<AcceptedJobPlanner.Item> =
-        record.items.filter { it.included && !it.optional }.map { item ->
-            AcceptedJobPlanner.Item(WorkflowTemplates.fromEstimateItem(item).phase,
-                listOf(item.name, item.description, item.category).joinToString(" "), item.quantity, item.unit)
-        }
+    private fun planItems(record: EstimateRecord): List<AcceptedJobPlanner.Item> = PhaseSuppliesStore.planItems(record)
 
     /** Tornando da «Modifica lavorazioni» il preventivo puo' essere cambiato: si rilegge. */
     override fun onResume() {
@@ -247,7 +239,7 @@ class EstimateAcceptedActivity : BaseGeActivity() {
         phasesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(phasesBox)
 
-        body.addView(geSectionLabel("Materiali calcolati dalle superfici"))
+        body.addView(geSectionLabel("Materiali · in lista ${PhaseSupplies.LEAD_DAYS} giorni prima di ogni fase"))
         materialsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(materialsBox)
 
@@ -302,7 +294,9 @@ class EstimateAcceptedActivity : BaseGeActivity() {
         if (plan.materials.isEmpty()) materialsBox.addView(geSignatureText(
             "Nessuna voce a m² riconosciuta dal calcolatore: aggiungi i materiali in Materiali e attrezzi.", GeType.BODY_SM))
         plan.materials.forEach { m ->
-            materialsBox.addView(geStatusRow(m.name, m.from, AcceptedJobPlanner.fmt(m.quantity) + " " + m.unit, GeTone.ACCENT))
+            materialsBox.addView(geStatusRow(m.name,
+                listOf("Fase " + m.phase, if (m.client) "del cliente, da controllare" else m.from).joinToString(" · "),
+                AcceptedJobPlanner.fmt(m.quantity) + " " + m.unit, if (m.client) GeTone.INFO else GeTone.ACCENT))
         }
     }
 
@@ -408,15 +402,9 @@ class EstimateAcceptedActivity : BaseGeActivity() {
                 PaymentRatesSync.createProgress(this, job, accepted)
                 val created = if (rates) PaymentRatesSync.create(this, job, accepted, startDay, plan.workingDays) else 0
                 if (created > 0) done += "$created rate"
-                // 4. Materiali da comprare.
-                ToolsStore(this).use { tools ->
-                    plan.materials.forEach { m ->
-                        tools.saveRequest(ResourceRequest(jobsiteId = job.ge360Id, jobsiteCode = job.code, jobsiteTitle = job.displayTitle(),
-                            kind = ResourceKind.MATERIAL, name = m.name, quantity = m.quantity, unit = m.unit,
-                            note = "Dal preventivo " + accepted.number + " · " + m.from, requestedBy = "Preventivo accettato"))
-                    }
-                }
-                done += "${plan.materials.size} materiali da comprare"
+                // 4. Acquisti: solo quelli delle fasi vicine, gli altri entrano in lista quando servono.
+                val soon = PhaseSuppliesStore.prepare(this, job.ge360Id)
+                done += if (soon.isEmpty()) "acquisti programmati per fase" else "acquisti della prima fase"
                 // 5. Promemoria.
                 saveReminders(job, startDay, plan, halfway = !rates)
                 done += "promemoria"
@@ -430,7 +418,7 @@ class EstimateAcceptedActivity : BaseGeActivity() {
             busy = false
             if (!geIsAlive()) return@geLoad
             result.onSuccess { code ->
-                toast("Cantiere $code programmato · checklist, materiali e promemoria pronti")
+                toast("Cantiere $code programmato · fasi, acquisti e promemoria pronti")
                 setResult(RESULT_OK)
                 finish()
             }.onFailure {

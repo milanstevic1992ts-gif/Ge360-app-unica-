@@ -1,6 +1,5 @@
 package it.edilmilan.ge360.centrocantiere
 
-import it.edilmilan.ge360.preventivi.EstimateItem
 import java.util.Locale
 
 data class WorkflowTaskTemplate(
@@ -171,26 +170,4 @@ object WorkflowTemplates {
         return ALL.firstOrNull { template -> template.workTypes.any { it.lowercase(Locale.ITALY) == normalized } }
             ?: RISTRUTTURAZIONE
     }
-
-    fun fromEstimateItem(item: EstimateItem): WorkflowTaskTemplate {
-        val raw = listOf(item.name, item.description, item.category, item.section, item.room)
-            .joinToString(" ")
-            .lowercase(Locale.ITALY)
-        val title = item.name.trim().ifBlank { item.description.trim().take(90).ifBlank { "Lavorazione da preventivo" } }
-        return when {
-            containsAny(raw, "demol", "rimozion", "smont") -> task("Demolizione", title, item.description, "demolizioni", photo = true)
-            containsAny(raw, "smalt", "macer", "rifiut", "trasporto", "conferimento", "fir") -> task("Smaltimento", title, item.description, "demolizioni", document = true)
-            containsAny(raw, "idraulic", "scaric", "tubaz", "sanitari", "rubinett") -> task("Impianti", title, item.description, "tracce", photo = true)
-            containsAny(raw, "elettric", "presa", "interrutt", "punto luce") -> task("Impianti", title, item.description, "tracce", photo = true)
-            containsAny(raw, "impermeabil", "guaina", "bandella") -> task("Impermeabilizzazione", title, item.description, "impermeabilizzazione", photo = true)
-            containsAny(raw, "piastrell", "rivestiment", "gres", "fug", "posa pav") -> task("Posa", title, item.description, "piastrelle")
-            containsAny(raw, "spc", "laminat", "lvt", "battiscopa") -> task("Posa", title, item.description, "pavimenti")
-            containsAny(raw, "cartong", "controsoff", "veletta") -> task("Cartongesso", title, item.description, "cartongesso", photo = true)
-            containsAny(raw, "rasatur", "stucc", "pittur", "tintegg", "fissativ") -> task("Finiture", title, item.description, "pittura")
-            containsAny(raw, "masset", "muratur", "riprist", "traccia", "intonac") -> task("Ripristini", title, item.description, "muratura")
-            else -> task("Lavorazioni", title, item.description)
-        }
-    }
-
-    private fun containsAny(value: String, vararg needles: String): Boolean = needles.any(value::contains)
 }

@@ -27,6 +27,11 @@ internal fun LiveJobsite.renderOverview(body: LinearLayout, data: LiveDataSet) =
     data.progress?.let { hero.extra.addView(geProgressLine(it, 100, Ge360Brand.Primary)) }
     body.addView(hero.root)
 
+    section("Preparazione")
+    body.addView(geStatusRow("Materiali e attrezzi per fase", "Cosa serve adesso e cosa comprare per la prossima fase", "Apri", GeTone.ACCENT) {
+        startActivity(PhaseSuppliesActivity.launch(this, site.ge360Id))
+    })
+
     section("Soldi del cantiere")
     fun tile(label: String, amount: Long?, signed: Boolean = false) =
         geStatTile(label) { value, detail ->
