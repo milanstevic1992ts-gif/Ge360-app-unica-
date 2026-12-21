@@ -27,7 +27,7 @@ import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.round
+
 
 /**
  * Formato ufficiale del preventivo EDIL MILAN STEVIC (dicembre 2026):
@@ -40,8 +40,6 @@ import kotlin.math.round
 private typealias PageDraw = (Canvas, Int, Int) -> Unit
 
 internal object EstimatePremiumPdf {
-    /** Aliquota indicata nel documento (lavori su abitazioni di privati). */
-    const val VAT_PERCENT = 10.0
 
     private const val W = 595f
     private const val H = 842f
@@ -76,7 +74,7 @@ internal object EstimatePremiumPdf {
     private val BOLD: Typeface = Typeface.create("sans-serif", Typeface.BOLD)
     private val BLACK: Typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
 
-    private class Block(val height: Float, val draw: (Canvas, Float) -> Unit)
+    private class Block(val height: Float, val keepNext: Boolean = false, val draw: (Canvas, Float) -> Unit)
 
     private class Doc(
         val context: Context,
@@ -87,8 +85,7 @@ internal object EstimatePremiumPdf {
         val issued = Date(r.createdAt)
         val expires = Date(r.createdAt + r.validityDays.coerceAtLeast(1) * 86_400_000L)
         val taxable = r.finalTotal
-        val vat = round2(taxable * VAT_PERCENT / 100.0)
-        val gross = round2(taxable + vat)
+
         val number = r.number.ifBlank { "—" }
         val pages = mutableListOf<PageDraw>()
         var capitolatoPage = 0
@@ -107,7 +104,13 @@ internal object EstimatePremiumPdf {
         val d = Doc(context, record, content, plan)
         try {
             d.pages.add { c: Canvas, n: Int, t: Int -> cover(c, d); footer(c, n, t) }
-            if (plan != null) d.pages.add { c: Canvas, n: Int, t: Int -> planPage(c, d, plan); footer(c, n, t) }
+            coverDetails(d)
+            plan?.rooms?.chunked(14)?.forEachIndexed { index, rows ->
+                d.pages.add { c, n, t ->
+                    planPage(c, d, plan, rows, index)
+                    footer(c, n, t)
+                }
+            }
             capitolato(d)
             quadro(d)
             condizioni(d)
@@ -169,7 +172,7 @@ internal object EstimatePremiumPdf {
     private fun euro(v: Double) = String.format(Locale.ITALY, "€ %,.2f", v)
     private fun num(v: Double) = String.format(Locale.ITALY, "%.2f", v)
     private fun pct(v: Double) = if (v % 1.0 == 0.0) v.toInt().toString() else String.format(Locale.ITALY, "%.1f", v)
-    private fun round2(v: Double) = round(v * 100.0) / 100.0
+
     private fun dateLong(d: Date) = SimpleDateFormat("d MMMM yyyy", Locale.ITALY).format(d)
     private fun dateShort(d: Date) = SimpleDateFormat("dd / MM / yyyy", Locale.ITALY).format(d)
     private fun dateSlash(d: Date) = SimpleDateFormat("dd/MM/yyyy", Locale.ITALY).format(d)
@@ -211,13 +214,15 @@ internal object EstimatePremiumPdf {
     }
 
     /** Box blu con importo complessivo e badge oro. Restituisce l'altezza. */
-    private fun priceBox(c: Canvas, d: Doc, y: Float, badge: String, withVatLine: Boolean): Float {
-        val h = if (withVatLine) 78f else 64f
+    private fun priceBox(c: Canvas, d: Doc, y: Float, badge: String): Float {
+        val h = 64f
         c.drawRoundRect(RectF(M, y, W - M, y + h), 9f, 9f, fill(BLU))
-        c.drawText("IMPORTO COMPLESSIVO A CORPO", M + 17f, y + 22f, tp(7.4f, BOLD, Color.WHITE, 0.04f))
-        c.drawText("${euro(d.taxable)} + IVA", M + 17f, y + 50f, tp(24f, BLACK, Color.WHITE))
-        if (withVatLine) c.drawText("IVA ${pct(VAT_PERCENT)}% ${euro(d.vat)} · Totale ${euro(d.gross)}", M + 17f, y + 66f,
-            tp(8.4f, REGULAR, Color.argb(215, 255, 255, 255)))
+        c.drawText("IMPORTO COMPLESSIVO", M + 17f, y + 22f, tp(7.4f, BOLD, Color.WHITE, 0.04f))
+        val amount = "${euro(d.taxable)} + IVA"
+        val paint = tp(23f, BLACK, Color.WHITE)
+        paint.textSize *= min(1f, 290f / paint.measureText(amount))
+        c.drawText(amount, M + 17f, y + 50f, paint)
+
         val bp = tp(8f, BLACK, BLU, 0.02f)
         val bw = bp.measureText(badge) + 38f
         val by = y + h / 2 - 15f
@@ -242,11 +247,10 @@ internal object EstimatePremiumPdf {
         }
         c.drawText("PROPOSTA TECNICO-ECONOMICA", M, y, tp(8f, BOLD, ORO_T, 0.05f))
         y += 10f
-        val title = sl(r.title.ifBlank { r.workType }.ifBlank { "Preventivo lavori" }, tp(28f, BLACK, BLU), CW, 1.05f)
+        val title = coverTitle(r)
         c.layout(title, M, y); y += title.height + 14f
-        if (r.generalDescription.isNotBlank()) {
-            val text = r.generalDescription.trim().let { if (it.length > 360) it.take(357).trimEnd() + "…" else it }
-            val sub = sl(rich(text), tp(10.5f, REGULAR, GRIGIO), CW, 1.35f)
+        val sub = coverDescription(r)
+        if (sub != null) {
             c.layout(sub, M, y); y += sub.height
         }
         y += 22f
@@ -257,7 +261,7 @@ internal object EstimatePremiumPdf {
         val cells = listOf(
             "PREVENTIVO N." to d.number, "DATA EMISSIONE" to dateLong(d.issued),
             "CLIENTE" to r.clientName.ifBlank { "Da definire" }, "INDIRIZZO CANTIERE" to place,
-            "VALIDITÀ" to "Fino al ${dateLong(d.expires)}", "TOTALE IVA INCLUSA" to euro(d.gross)
+            "VALIDITÀ" to "Fino al ${dateLong(d.expires)}", "PAGAMENTI" to "40% · 40% · 20%"
         )
         val rowH = 38f
         val box = RectF(M, y, W - M, y + rowH * 3 + 8f)
@@ -275,7 +279,7 @@ internal object EstimatePremiumPdf {
         }
         c.drawLine(M + 14f + colW + 7f, y + 10f, M + 14f + colW + 7f, y + rowH * 3 - 2f, stroke(LINEA, 1f))
         y = box.bottom + 16f
-        y += priceBox(c, d, y, "NESSUN ANTICIPO", true) + 20f
+        y += priceBox(c, d, y, "NESSUN ANTICIPO") + 20f
         val pillars = listOf(
             "TRASPARENZA" to "Pagamenti solo a fasi completate",
             "QUALITÀ" to "Lavorazioni descritte voce per voce",
@@ -297,6 +301,47 @@ internal object EstimatePremiumPdf {
 
     // ------------------------------------------------------------------ flow pages (capitolato, quadro, condizioni)
 
+    private fun titleOf(r: EstimateRecord) = r.title.ifBlank { r.workType }.ifBlank { "Preventivo lavori" }
+    private fun coverTitle(r: EstimateRecord): StaticLayout {
+        val title = sl(titleOf(r), tp(26f, BLACK, BLU), CW, 1.05f)
+        return if (title.height <= 70) title else sl("Preventivo lavori", tp(26f, BLACK, BLU), CW)
+    }
+
+    private fun coverDescription(r: EstimateRecord): StaticLayout? {
+        if (r.generalDescription.isBlank()) return null
+        val sub = sl(rich(r.generalDescription.trim()), tp(11f, REGULAR, GRIGIO), CW, 1.25f)
+        return if (sub.height <= 86) sub else sl("Descrizione completa nelle pagine seguenti.", tp(11f, REGULAR, GRIGIO), CW)
+    }
+
+    private fun coverDetails(d: Doc) {
+        val r = d.r
+        val details = mutableListOf<Block>()
+        if (coverTitle(r).text.toString() != titleOf(r)) details += paragraphBlock(titleOf(r))
+        val paint = tp(10.2f, BOLD, SCURO)
+        for ((key, value) in listOf("Cliente" to r.clientName, "Indirizzo cantiere" to EstimateParty.workPlace(r))) {
+            if (paint.measureText(value) > (CW - 28f) / 2 - 4f || value.lines().size > 1)
+                details += paragraphBlock("**$key:** $value")
+        }
+        if (r.generalDescription.isNotBlank() &&
+            sl(rich(r.generalDescription.trim()), tp(11f, REGULAR, GRIGIO), CW, 1.25f).height > 86)
+            details += paragraphBlock(r.generalDescription)
+        if (details.isNotEmpty()) flow(d, { "OGGETTO" }, "PREVENTIVO", "Descrizione dell’intervento", null, details)
+    }
+
+    // Suddivisione sulle righe effettive del carattere di stampa, inclusi accenti e grassetti.
+    private fun textBlocks(layout: Layout, x: Float, limit: Int = 380): List<Block> {
+        return EstimatePageBreaks.ranges(layout.lineCount, limit, layout::getLineTop, layout::getLineBottom).map { lines ->
+            val top = layout.getLineTop(lines.first)
+            val height = (layout.getLineBottom(lines.last) - top).toFloat()
+            Block(height) { c, y ->
+                c.save()
+                c.clipRect(x, y, x + layout.width, y + height)
+                c.layout(layout, x, y - top)
+                c.restore()
+            }
+        }
+    }
+
     /**
      * Impagina i blocchi su una o più pagine interne con testata. La prima pagina
      * porta occhiello, titolo e introduzione; le successive "(segue)".
@@ -308,13 +353,17 @@ internal object EstimatePremiumPdf {
         while (index < blocks.size || first) {
             val pageTitle = if (first) title else "$title (segue)"
             val titleL = sl(pageTitle, tp(20f, BLACK, BLU), CW, 1.05f)
+            check(titleL.height <= 140) { "Titolo troppo lungo per il formato ufficiale" }
             val introL = if (first && !intro.isNullOrBlank()) sl(rich(intro), tp(9.2f, REGULAR, GRIGIO), CW, 1.4f) else null
             var top = BODY_TOP + 10f + 8f + titleL.height + (introL?.let { 11f + it.height } ?: 0f) + 30f
             val pageBlocks = mutableListOf<Pair<Block, Float>>()
             while (index < blocks.size) {
                 val b = blocks[index]
                 val fits = top + b.height <= BODY_BOTTOM
-                if (!fits && pageBlocks.isNotEmpty()) break
+                val orphan = b.keepNext && index + 1 < blocks.size &&
+                    top + b.height + gap + blocks[index + 1].height > BODY_BOTTOM
+                if ((!fits || orphan) && pageBlocks.isNotEmpty()) break
+                check(fits) { "Blocco fuori pagina" }
                 pageBlocks += b to top
                 top += b.height + gap
                 index++
@@ -344,7 +393,7 @@ internal object EstimatePremiumPdf {
         val included = d.r.items.filter { it.included && !it.optional }
         if (included.isEmpty()) {
             flow(d, { "CAPITOLATO LAVORI / ${two(++d.capitolatoPage)}" }, "LAVORAZIONI E RIFERIMENTI", "Lavorazioni",
-                null, listOf(paragraphBlock("Nessuna voce inserita.", GRIGIO)))
+                null, paragraphBlock("Nessuna voce inserita.", GRIGIO))
             return
         }
         val sections = LinkedHashMap<String, MutableList<EstimateItem>>()
@@ -352,46 +401,41 @@ internal object EstimatePremiumPdf {
         var n = 0
         val names = sections.keys.toList()
         names.forEachIndexed { si, name ->
-            val blocks = sections.getValue(name).map { item -> faseBlock(d, ++n, item) }.toMutableList()
+            val blocks = sections.getValue(name).flatMap { item -> faseBlocks(d, ++n, item) }.toMutableList()
             if (si == names.lastIndex) technicalNote(d)?.let { blocks += it }
             flow(d, { "CAPITOLATO LAVORI / ${two(++d.capitolatoPage)}" }, "LAVORAZIONI E RIFERIMENTI", name,
                 if (si == 0) "Ogni lavorazione riporta immediatamente sotto le disposizioni applicabili o le norme tecniche di riferimento." else null,
-                blocks)
+                blocks, gap = 7f)
         }
     }
 
-    private fun faseBlock(d: Doc, n: Int, item: EstimateItem): Block {
-        val titleText = item.name.ifBlank { "Lavorazione" } + if (item.room.isNotBlank()) " — ${item.room}" else ""
-        val titleL = sl(titleText, tp(12f, BOLD, BLU), CW - 51f, 1.1f)
-        val bullets = item.description.split('\n').map { it.trim().removePrefix("•").removePrefix("-").trim() }
-            .filter { it.isNotEmpty() }
-            .ifEmpty { listOf(defaultLine(item)) }
-            .map { sl(rich(it), tp(8.4f, REGULAR, TESTO), CW - 9f - 10f, 1.35f) }
-        val norm = EstimateNorms.forItem(item)?.also { d.usedNorms += it.key }
-        val normL = norm?.let { sl(labelled(it.label.uppercase(Locale.ITALY), it.text, ORO_T), tp(7.3f, REGULAR, GRIGIO), CW - 9f - 22f, 1.35f) }
-        val bulletsH = bullets.sumOf { it.height.toDouble() + 3.0 }.toFloat()
-        val h = max(20f, titleL.height + 6f) + 10f + bulletsH + (normL?.let { 6f + it.height + 16f } ?: 0f)
-        return Block(h) { c, y ->
-            c.drawRoundRect(RectF(M, y, M + 34f, y + 20f), 6f, 6f, fill(ORO))
-            c.drawText(two(n), M + 17f, y + 13.8f, tp(9.4f, BLACK, BLU).apply { textAlign = Paint.Align.CENTER })
-            val tx = M + 51f
-            c.layout(titleL, tx, y + max(0f, (20f - titleL.height) / 2f).coerceAtMost(4f))
-            val lineY = y + max(20f, titleL.height + 6f)
-            c.drawLine(tx, lineY, W - M, lineY, stroke(LINEA, 1f))
-            var by = lineY + 10f
-            bullets.forEach { l ->
-                c.drawCircle(M + 12f, by + 5.6f, 1.9f, fill(ORO))
-                c.layout(l, M + 19f, by)
-                by += l.height + 3f
-            }
-            if (normL != null) {
-                by += 6f
-                val box = RectF(M + 9f, by, W - M, by + normL.height + 16f)
-                c.drawRoundRect(box, 4f, 4f, fill(FONDO))
-                c.drawRect(box.left, box.top, box.left + 3f, box.bottom, fill(ORO))
-                c.layout(normL, box.left + 13f, box.top + 8f)
+    private fun faseBlocks(d: Doc, n: Int, item: EstimateItem): List<Block> {
+        val title = item.name.ifBlank { "Lavorazione" } + if (item.room.isNotBlank()) " — ${item.room}" else ""
+        val parts = mutableListOf<Block>()
+        val heading = sl("${two(n)}   $title", tp(12f, BOLD, BLU), CW, 1.12f)
+        parts += textBlocks(heading, M, 120).map { Block(it.height, true, it.draw) }
+        val lines = item.description.lines().map { it.trim().removePrefix("•").removePrefix("-").trim() }
+            .filter { it.isNotEmpty() }.ifEmpty { listOf(defaultLine(item)) }
+        for (line in lines) {
+            val layout = sl(rich(line), tp(10.5f, REGULAR, TESTO), CW - 19f, 1.3f)
+            textBlocks(layout, M + 19f, 320).forEachIndexed { i, part ->
+                parts += Block(part.height + 2f) { c, y ->
+                    if (i == 0) c.drawCircle(M + 8f, y + 6f, 2f, fill(ORO))
+                    part.draw(c, y)
+                }
             }
         }
+        EstimateNorms.forItem(item)?.let { norm ->
+            d.usedNorms += norm.key
+            val note = sl(labelled(norm.label.uppercase(Locale.ITALY), norm.text, ORO_T),
+                tp(9f, REGULAR, GRIGIO), CW - 32f, 1.3f)
+            parts += Block(note.height + 18f) { c, y ->
+                c.drawRoundRect(RectF(M, y, W - M, y + note.height + 16f), 4f, 4f, fill(FONDO))
+                c.drawRect(M, y, M + 3f, y + note.height + 16f, fill(ORO))
+                c.layout(note, M + 14f, y + 8f)
+            }
+        }
+        return parts
     }
 
     private fun defaultLine(item: EstimateItem): String =
@@ -404,16 +448,15 @@ internal object EstimatePremiumPdf {
         if (d.usedNorms.any { it == "controsoffitto" || it == "cartongesso" })
             notes += "Le lastre H2 offrono maggiore resistenza all'umidità ambientale ma non sostituiscono un sistema impermeabilizzante nelle aree esposte all'acqua."
         if (notes.isEmpty()) return null
-        val l = sl(rich("**Nota tecnica:** " + notes.joinToString(" ")), tp(7.3f, REGULAR, GRIGIO), CW, 1.4f)
+        val l = sl(rich("**Nota tecnica:** " + notes.joinToString(" ")), tp(9f, REGULAR, GRIGIO), CW, 1.4f)
         return Block(l.height + 9f) { c, y -> c.drawLine(M, y, W - M, y, stroke(LINEA, 1f)); c.layout(l, M, y + 8f) }
     }
 
-    private fun paragraphBlock(text: String, color: Int = TESTO, size: Float = 7.9f): Block {
-        val l = sl(rich(text), tp(size, REGULAR, color), CW, 1.45f)
-        return Block(l.height.toFloat()) { c, y -> c.layout(l, M, y) }
-    }
+    private fun paragraphBlock(text: String, color: Int = TESTO, size: Float = 10f): List<Block> =
+        textBlocks(sl(rich(text), tp(size, REGULAR, color), CW, 1.3f), M)
 
-    private fun headingBlock(text: String): Block = Block(20f) { c, y ->
+
+    private fun headingBlock(text: String): Block = Block(20f, true) { c, y ->
         c.drawText(text.uppercase(Locale.ITALY), M, y + 17f, tp(8.4f, BLACK, BLU, 0.04f))
     }
 
@@ -422,7 +465,7 @@ internal object EstimatePremiumPdf {
     private fun quadro(d: Doc) {
         val r = d.r
         val blocks = mutableListOf<Block>()
-        blocks += Block(64f) { c, y -> priceBox(c, d, y, "0 € DI ANTICIPO", false) }
+        blocks += Block(64f) { c, y -> priceBox(c, d, y, "0 € DI ANTICIPO") }
         val adjustments = mutableListOf<Pair<String, String>>()
         if (r.discountValue != 0.0 || r.surchargeValue != 0.0 || r.rounding != 0.0) {
             adjustments += "Totale lavorazioni" to euro(r.subtotal)
@@ -437,32 +480,12 @@ internal object EstimatePremiumPdf {
                 c.drawText(v, W - M - 4f, yy, tp(8.2f, BOLD, SCURO).apply { textAlign = Paint.Align.RIGHT })
             }
         }
-        blocks += Block(44f) { c, y ->
-            val box = RectF(M, y, W - M, y + 44f)
-            val cw = CW / 3
-            c.drawRoundRect(box, 8f, 8f, fill(Color.WHITE))
-            c.save(); c.clipRect(M + 2 * cw, y, W - M, y + 44f); c.drawRoundRect(box, 8f, 8f, fill(FONDO)); c.restore()
-            c.drawRoundRect(box, 8f, 8f, stroke(LINEA, 1.5f))
-            listOf("IMPONIBILE" to euro(d.taxable), "IVA ${pct(VAT_PERCENT)}%" to euro(d.vat), "TOTALE IVA INCLUSA" to euro(d.gross))
-                .forEachIndexed { i, (k, v) ->
-                    val x = M + i * cw + 14f
-                    if (i > 0) c.drawLine(M + i * cw, y, M + i * cw, y + 44f, stroke(LINEA, 1f))
-                    c.drawText(k, x, y + 16f, tp(6.6f, BOLD, BLU2, 0.05f))
-                    c.drawText(v, x, y + 34f, tp(12f, BLACK, BLU))
-                }
-        }
-        blocks += Block(10f) { c, y -> c.drawText("PAGAMENTI COLLEGATI ALL'AVANZAMENTO", M, y + 9f, tp(7.8f, BLACK, BLU2, 0.04f)) }
-        val tranches = listOf(
-            Triple("DOPO DEMOLIZIONI E SMALTIMENTO", 40.0,
-                "Il primo pagamento sarà richiesto **soltanto a demolizioni concluse**, dopo la rimozione degli elementi previsti e il conferimento autorizzato delle macerie."),
-            Triple("AL COMPLETAMENTO DEI LAVORI", 60.0,
-                "Il saldo sarà richiesto **solo a intervento ultimato**, dopo finiture e pulizia finale. Il cliente potrà verificare il completamento delle lavorazioni concordate.")
-        )
-        tranches.forEachIndexed { i, (k, p, text) ->
-            val amount = round2(d.taxable * p / 100.0)
-            val vat = round2(amount * VAT_PERCENT / 100.0)
-            val textL = sl(rich(text), tp(8.2f, REGULAR, TESTO), CW - 31f - 40f, 1.4f)
-            val h = 72f + textL.height + 14f
+
+        blocks += Block(10f, true) { c, y -> c.drawText("PAGAMENTI COLLEGATI ALL'AVANZAMENTO", M, y + 9f, tp(7.8f, BLACK, BLU2, 0.04f)) }
+        EstimatePaymentPlan.rates(r).forEachIndexed { i, rate ->
+            val k = listOf("PRIMO AVANZAMENTO", "SECONDO AVANZAMENTO", "SALDO ALLA CONSEGNA")[i]
+            val textL = sl(rate.condition, tp(10f, REGULAR, TESTO), CW - 71f, 1.25f)
+            val h = 58f + textL.height + 12f
             blocks += Block(h) { c, y ->
                 c.drawCircle(M + 10.5f, y + 14f, 10.5f, fill(ORO))
                 c.drawText("${i + 1}", M + 10.5f, y + 17.5f, tp(9f, BLACK, BLU).apply { textAlign = Paint.Align.CENTER })
@@ -470,35 +493,34 @@ internal object EstimatePremiumPdf {
                 c.drawRoundRect(box, 11f, 11f, fill(Color.WHITE))
                 c.drawRoundRect(box, 11f, 11f, stroke(LINEA, 2f))
                 c.drawText(k, box.left + 20f, y + 22f, tp(8.8f, BOLD, BLU, 0.02f))
-                c.drawText("${pct(p)}%", box.right - 20f, y + 22f, tp(11f, BLACK, BLU2).apply { textAlign = Paint.Align.RIGHT })
-                c.drawText("${euro(amount)} + IVA", box.left + 20f, y + 48f, tp(18f, BLACK, BLU))
-                c.drawText("IVA ${pct(VAT_PERCENT)}% ${euro(vat)} · Totale ${euro(round2(amount + vat))}", box.left + 20f, y + 62f, tp(7.8f, REGULAR, GRIGIO))
-                c.layout(textL, box.left + 20f, y + 72f)
+                c.drawText("${rate.percent}%", box.right - 20f, y + 22f, tp(12f, BLACK, BLU2).apply { textAlign = Paint.Align.RIGHT })
+                c.drawText(rate.price, box.left + 20f, y + 46f, tp(17f, BLACK, BLU))
+
+                c.layout(textL, box.left + 20f, y + 56f)
             }
         }
         val optional = r.items.filter { it.optional }
         if (optional.isNotEmpty()) {
             blocks += headingBlock("Opzioni facoltative — non comprese nel totale")
             optional.forEach { item ->
-                val name = sl(item.name + if (item.room.isNotBlank()) " — ${item.room}" else "", tp(8.2f, REGULAR, TESTO), CW - 120f, 1.3f)
-                val price = if (SimpleEstimatePricing.isToDefine(item)) "da definire" else "${euro(item.total)} + IVA"
-                blocks += Block(name.height + 6f) { c, y ->
-                    c.layout(name, M + 4f, y)
-                    c.drawText(price, W - M - 4f, y + 9f, tp(8.2f, BOLD, SCURO).apply { textAlign = Paint.Align.RIGHT })
-                    c.drawLine(M, y + name.height + 4f, W - M, y + name.height + 4f, stroke(LINEA, 0.8f))
-                }
+                val name = item.name + if (item.room.isNotBlank()) " — ${item.room}" else ""
+                // Il totale di una voce facoltativa è zero per definizione nel calcolo del preventivo.
+                val priced = item.copy(included = true, optional = false)
+                val price = if (SimpleEstimatePricing.isToDefine(priced)) "da definire"
+                    else "${euro(calculateItemTotal(priced, r.calculationVersion))} + IVA"
+                blocks += paragraphBlock("$name · **$price**")
             }
         }
-        val promise = sl(rich("La scelta di **non chiedere anticipi** e di lasciare il **60% dell'importo fino alla conclusione dei lavori** è una garanzia concreta di chiarezza. Eventuali opere aggiuntive saranno comunicate e concordate per iscritto prima dell'esecuzione."),
+        val promise = sl(rich("**Nessun anticipo.** Le fasi sono indicative. Contano il valore dei lavori verificati e la consegna finale. Eventuali extra saranno concordati per iscritto prima dell’esecuzione."),
             tp(8.2f, REGULAR, TESTO), CW - 40f, 1.4f)
         blocks += Block(promise.height + 44f) { c, y ->
             c.drawRoundRect(RectF(M, y, W - M, y + promise.height + 44f), 8f, 8f, fill(FONDO))
             c.drawText("IL NOSTRO IMPEGNO", M + 20f, y + 22f, tp(9f, BLACK, BLU, 0.03f))
             c.layout(promise, M + 20f, y + 30f)
         }
-        flow(d, { "QUADRO ECONOMICO" }, "OFFERTA ECONOMICA", "Un importo chiaro. Due sole tranche.",
+        flow(d, { "QUADRO ECONOMICO" }, "OFFERTA ECONOMICA", "Pagamenti in tre fasi",
             "Nessun versamento alla firma né prima dell'avvio: ogni pagamento è collegato al completamento di una fase di lavoro definita e verificabile.",
-            blocks, gap = 12f)
+            blocks, gap = 9f)
     }
 
     // ------------------------------------------------------------------ 4. condizioni
@@ -531,9 +553,7 @@ internal object EstimatePremiumPdf {
             "Resta ferma la libertà della committenza di richiedere e confrontare altre offerte; non è tuttavia autorizzata la riproduzione, cessione o trasmissione, totale o parziale, del presente documento a terzi artigiani, imprese o professionisti allo scopo di utilizzarne descrizioni, lavorazioni, struttura, prezzi o soluzioni tecniche come base per la formulazione di preventivi concorrenti.",
             "Qualsiasi utilizzo del documento diverso dalla finalità per cui è stato redatto dovrà essere preventivamente autorizzato per iscritto dall'impresa. Ogni uso improprio o non autorizzato sarà considerato utilizzo non consentito del preventivo; l'impresa si riserva di tutelare il proprio lavoro e i propri contenuti nelle forme consentite dalla legge."
         ))
-        val prec = sl(rich("**Precisazioni economiche:** preventivo n. ${d.number}. Corrispettivo complessivo a corpo ${euro(d.taxable)} oltre IVA al ${pct(VAT_PERCENT)}% (${euro(d.vat)}), per un totale di ${euro(d.gross)} IVA inclusa."),
-            tp(7.6f, REGULAR, GRIGIO), CW, 1.4f)
-        blocks += Block(prec.height + 9f) { c, y -> c.drawLine(M, y, W - M, y, stroke(LINEA, 1f)); c.layout(prec, M, y + 8f) }
+        blocks += paragraphBlock("**Precisazioni economiche:** preventivo n. ${d.number}. Importo complessivo ${euro(d.taxable)} + IVA.")
         flow(d, { "CONDIZIONI DELL'OFFERTA" }, "CONDIZIONI E TUTELA", "Accordi chiari, fin dall'inizio",
             "Lavorazioni comprese, esclusioni, condizioni di validità e utilizzo della proposta commerciale.", blocks, gap = 7f)
     }
@@ -563,12 +583,12 @@ internal object EstimatePremiumPdf {
         }
         y += 100f + 8f
         // firma
-        val fh = 96f
+        val fh = 116f
         val fbox = RectF(M, y, W - M, y + fh)
         c.drawRoundRect(fbox, 11f, 11f, stroke(LINEA, 2f))
         c.drawText("PER ACCETTAZIONE — PREVENTIVO N. ${d.number}", M + 17f, y + 22f, tp(8.4f, BLACK, BLU, 0.04f))
-        val decl = sl("Il committente dichiara di aver letto e accettato il capitolato, il quadro economico (${euro(d.taxable)} + IVA ${pct(VAT_PERCENT)}%, totale ${euro(d.gross)}) e le condizioni dell'offerta.",
-            tp(7.5f, REGULAR, GRIGIO), CW - 34f, 1.35f)
+        val decl = sl("Il committente dichiara di aver letto e accettato il capitolato, il quadro economico (${euro(d.taxable)} + IVA) e le condizioni dell'offerta.",
+            tp(9f, REGULAR, GRIGIO), CW - 34f, 1.35f)
         c.layout(decl, M + 17f, y + 29f)
         val sw = (CW - 34f - 34f) / 3
         listOf("LUOGO E DATA", "FIRMA DEL COMMITTENTE", "TIMBRO E FIRMA DELL'IMPRESA").forEachIndexed { i, s ->
@@ -626,7 +646,7 @@ internal object EstimatePremiumPdf {
         }
     }
 
-    private fun planPage(c: Canvas, d: Doc, plan: EstimatePlanSnapshot) {
+    private fun planPage(c: Canvas, d: Doc, plan: EstimatePlanSnapshot, rowsOnPage: List<EstimatePlanRoom>, index: Int) {
         header(c, d, "RILIEVO E PLANIMETRIA")
         var y = BODY_TOP + 10f
         c.drawText("RILIEVO IN SOPRALLUOGO", M, y, tp(7.8f, BOLD, BLU2, 0.05f)); y += 8f
@@ -636,7 +656,9 @@ internal object EstimatePremiumPdf {
             tp(9.2f, REGULAR, GRIGIO), CW, 1.4f)
         c.layout(intro, M, y); y += intro.height + 14f
         c.drawLine(M, y, W - M, y, stroke(LINEA, 1f)); y += 14f
-        val rows = plan.rooms.size + if (plan.rooms.size > 1) 1 else 0
+        val last = (index + 1) * 14 >= plan.rooms.size
+        val rows = rowsOnPage.size + if (last && plan.rooms.size > 1) 1 else 0
+        check(title.height <= 70) { "Titolo planimetria troppo lungo" }
         val tableH = 22f + rows * 19f
         val noteH = 22f
         val boxH = (BODY_BOTTOM - y - 14f - tableH - noteH).coerceIn(150f, 380f)
@@ -664,13 +686,13 @@ internal object EstimatePremiumPdf {
         }
         c.drawRect(M, y, W - M, y + 20f, fill(FONDO))
         row(heads, y + 13f, true, false); y += 20f
-        plan.rooms.forEach { r ->
+        rowsOnPage.forEach { r ->
             row(listOf(r.name, r.mode, num(r.floorM2), num(r.ceilingM2), if (r.wallsM2 > 0) num(r.wallsM2) else "—",
                 num(r.perimeterMl), if (r.roomHeight > 0) num(r.roomHeight) else "—"), y + 13f, false, false)
             y += 19f
             c.drawLine(M, y, W - M, y, stroke(LINEA, 0.8f))
         }
-        if (plan.rooms.size > 1) {
+        if (last && plan.rooms.size > 1) {
             c.drawRect(M, y, W - M, y + 19f, fill(FONDO))
             row(listOf("Totale", "", num(plan.rooms.sumOf { it.floorM2 }), num(plan.rooms.sumOf { it.ceilingM2 }),
                 num(plan.rooms.sumOf { it.wallsM2 }), num(plan.rooms.sumOf { it.perimeterMl }), ""), y + 13f, false, true)
@@ -729,9 +751,9 @@ internal object EstimatePremiumPdf {
                     val nx = if (s.sign > 0) -v[1] else v[1]
                     val ny = if (s.sign > 0) v[0] else -v[0]
                     quota(a, b, nx, ny)
-                    w.openings.forEach { o ->
+                    w.openings.forEach opening@{ o ->
                         val s0 = max(0.0, o.offset); val s1 = min(w.length, s0 + o.width)
-                        if (s1 <= s0) return@forEach
+                        if (s1 <= s0) return@opening
                         val p0x = X(a[0] + v[0] * s0); val p0y = Y(a[1] + v[1] * s0)
                         val p1x = X(a[0] + v[0] * s1); val p1y = Y(a[1] + v[1] * s1)
                         c.drawLine(p0x, p0y, p1x, p1y, gap)

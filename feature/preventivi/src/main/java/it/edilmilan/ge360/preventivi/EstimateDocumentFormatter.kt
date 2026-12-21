@@ -39,7 +39,7 @@ internal object EstimateDocumentFormatter {
             (if (t.surchargeValue != 0.0) "Maggiorazione richiesta: " +
                 if (t.surchargeType == "percent") "${t.surchargeValue}%\n" else "${euro(t.surchargeValue)}\n" else "") +
             (if (t.rounding != 0.0) "Arrotondamento richiesto: ${euro(t.rounding)}\n" else "") +
-            "Totale: ${euro(t.finalTotal)}" +
+            "Totale: ${euro(t.finalTotal)} + IVA" +
             technicalText + notesText
     }
 

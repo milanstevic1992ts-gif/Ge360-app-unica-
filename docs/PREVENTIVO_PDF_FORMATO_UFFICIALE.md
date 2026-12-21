@@ -14,7 +14,7 @@ Il PDF condiviso da Preventivi segue il modello approvato (riferimento grafico i
 3. **Capitolato lavori** — una sezione per ogni `section` delle voci incluse; ogni voce è
    una fase numerata con le righe della descrizione come elenco puntato e, sotto, il
    riferimento normativo scelto da `EstimateNorms` in base alla lavorazione.
-4. **Quadro economico** — importo, imponibile / IVA / totale, due tranche 40% e 60%,
+4. **Quadro economico** — importo + IVA, tre rate 40%, 40% e 20%,
    eventuali opzioni facoltative con prezzo, impegno.
 5. **Condizioni** — note tecniche (materiali compresi / a carico cliente), esclusioni
    (sempre: idraulica, elettrico, imprevisti nascosti), validità, riservatezza.
@@ -22,8 +22,10 @@ Il PDF condiviso da Preventivi segue il modello approvato (riferimento grafico i
 
 ## Regole
 
-- Usa solo importi salvati: nessun ricalcolo (`finalTotal` = imponibile).
-- IVA indicata sempre: `EstimatePremiumPdf.VAT_PERCENT` (10%, lavori su abitazioni di privati).
+- Il totale salvato è esposto con + IVA senza aliquota fissa. Il saldo assorbe gli arrotondamenti.
+- Nessun anticipo. Rate al 40% e all’80% del valore eseguito e verificato, saldo alla consegna.
+- Le fasi indicative dipendono dai nomi e dagli importi delle voci incluse, ordinate per fase. Se una voce valorizzata è sconosciuta, si riportano solo le soglie. Le opzioni sono quotate separatamente.
+- I testi lunghi proseguono su righe intere. La tabella riporta al massimo 14 ambienti per pagina e il totale generale alla fine.
 - Se il formato ufficiale non si può generare, `EstimatePdfRenderer` ripiega sul PDF Express
   testuale: l'invio del preventivo non si blocca mai.
 - Immagini in `feature/preventivi/src/main/res/drawable-nodpi/ems_pdf_*.png`
