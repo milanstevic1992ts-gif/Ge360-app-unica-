@@ -20,6 +20,10 @@ class TerraceTemplateTest {
         assertEquals(listOf("S1", "B1", "B2", "B3", "B4", "C1", "C2", "C3", "C4", "S2", "S3"), keys(Options(Path.OVERLAY)))
         assertTrue(TerraceTemplate.description(Options(Path.OVERLAY)).contains("Nanoflex"))
         assertFalse(TerraceTemplate.description(Options(Path.DEMOLISH)).contains("Nanoflex"))
+        val text = TerraceTemplate.description(Options(Path.DEMOLISH, Walls.ARMED))
+        assertTrue(text.contains("1. Allestimento del cantiere"))
+        assertTrue(text.indexOf("PAVIMENTO") < text.indexOf("PARETI") && text.indexOf("PARETI") < text.indexOf("SMALTIMENTI"))
+        assertTrue(text.contains("13. Smaltimento dei rifiuti delle lavorazioni"))
     }
 
     @Test fun wallsAreNormalOrArmedThenPrimerAndPaint() {

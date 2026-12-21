@@ -34,6 +34,13 @@ object TerraceTemplate {
     data class Options(val path: Path = Path.DEMOLISH, val walls: Walls = Walls.NONE)
     data class Voice(val key: String, val title: String, val text: String, val measure: Measure) {
         val code: String get() = PREFIX + key
+        /** Il gruppo con cui la voce compare nel preventivo. */
+        val group: String get() = when {
+            key == "S1" -> "Cantiere"
+            key.startsWith("S") -> "Smaltimenti"
+            key.startsWith("D") -> "Pareti"
+            else -> "Pavimento"
+        }
     }
 
     private val setup = Voice("S1", "Allestimento del cantiere",
@@ -127,9 +134,12 @@ object TerraceTemplate {
 
     fun description(o: Options, skip: Set<String> = emptySet(), extras: List<Extra> = emptyList()): String = buildString {
         append(intro(o)).append(" Ogni lavorazione è una voce separata, con il suo prezzo.")
-        val all = voices(o).filterNot { it.key in skip }.map { Triple(it.title, it.measure.unit, it.text) } +
-            extras.map { Triple(it.title, it.unit, it.text) }
-        all.forEachIndexed { i, (title, unit, text) ->
+        val all = voices(o).filterNot { it.key in skip }.map { listOf(it.group, it.title, it.measure.unit, it.text) } +
+            extras.map { listOf("Lavorazioni fuori standard", it.title, it.unit, it.text) }
+        var lastGroup = ""
+        all.forEachIndexed { i, (group, title, unit, text) ->
+            if (group != lastGroup && group != "Cantiere") append("\n\n").append(group.uppercase())
+            lastGroup = group
             append("\n\n").append(i + 1).append(". ").append(title).append(" (").append(unit).append(")")
             if (text.isNotBlank()) append(".\n").append(text)
         }
@@ -185,7 +195,7 @@ object TerraceTemplate {
         return voices(o).filterNot { it.key in skip }.mapIndexed { i, v ->
             (byCode[v.code]?.copy() ?: EstimateItem(ge360Id = UUID.randomUUID().toString())).apply {
                 priceListCode = v.code
-                section = ROOM; room = ROOM; category = "Terrazza"
+                section = ROOM; room = ROOM; category = "Terrazza · " + v.group
                 name = v.title
                 description = v.text
                 quantity = if (v.measure == Measure.BODY) 1.0 else (quantities[v.measure] ?: 0.0).coerceAtLeast(0.0)
