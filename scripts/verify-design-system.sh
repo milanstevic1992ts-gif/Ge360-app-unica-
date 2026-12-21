@@ -16,6 +16,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MIGRATED="
 app/src/main/java/it/edilmilan/ge360/SiteDayPlanner.kt
 app/src/test/java/it/edilmilan/ge360/SiteDayPlannerTest.kt
+app/src/main/java/it/edilmilan/ge360/SiteDayStore.kt
+app/src/main/java/it/edilmilan/ge360/SiteDayUi.kt
+app/src/main/java/it/edilmilan/ge360/SiteLoadActivity.kt
+app/src/main/java/it/edilmilan/ge360/SiteLoadReminders.kt
 app/src/main/java/it/edilmilan/ge360/DossierExport.kt
 app/src/main/java/it/edilmilan/ge360/ClientFolderActivity.kt
 app/src/main/java/it/edilmilan/ge360/JobsiteClosingActivity.kt

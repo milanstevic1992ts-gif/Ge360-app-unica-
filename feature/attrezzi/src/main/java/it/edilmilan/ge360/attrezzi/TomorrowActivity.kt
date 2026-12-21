@@ -43,6 +43,13 @@ class TomorrowActivity : BaseGeActivity() {
         root.addView(geFilterRow(listOf("Scorta 0%", "Scorta 10%", "Scorta 20%"), "Scorta $margin%") {
             margin = it.removePrefix("Scorta ").removeSuffix("%").toInt(); render()
         })
+        // Passo 3: la stessa lista divisa per cantiere e per fase, con gli stati del furgone.
+        // La schermata sta nel modulo app (vede checklist e attrezzi): si apre per nome.
+        val phased = Intent().setClassName(packageName, "it.edilmilan.ge360.SiteLoadActivity")
+        if (phased.resolveActivity(packageManager) != null) root.addView(geSecondaryButton("Carico fase per fase") {
+            startActivity(phased.putExtra("it.edilmilan.ge360.extra.SITE_LOAD_DATE",
+                LocalDate.now().plusDays(dayOffset.toLong()).toString()))
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.SM) })
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)

@@ -75,6 +75,7 @@ class Ge360Application : Application() {
                     runCatching { DataHubAutoSync.schedule(app) }
                     runCatching { it.edilmilan.ge360.agenda.AgendaReminderScheduler.reschedule(app) }
                     runCatching { GreetingReminders.schedule(app) }
+                    runCatching { SiteLoadReminders.schedule(app) }
                 }
             }
         }, 2_500L)
