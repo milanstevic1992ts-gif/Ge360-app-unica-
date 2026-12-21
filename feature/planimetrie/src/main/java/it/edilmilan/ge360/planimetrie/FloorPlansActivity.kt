@@ -1,5 +1,7 @@
 package it.edilmilan.ge360.planimetrie
 
+import it.edilmilan.ge360.core.common.ui.geArchiveSummary
+
 import it.edilmilan.ge360.core.common.ui.brandRounded
 import android.content.Intent
 import android.graphics.Color
@@ -116,7 +118,7 @@ class FloorPlansActivity : AppCompatActivity() {
     private fun buildUi(): View {
         listRoot = geScreen()
         listRoot.addView(buildScreenHeaderWithSubtitle(
-            context = this, title = "Rilievi", subtitle = "Pianta 2D e vista 3D · Stanze e appartamenti",
+            context = this, title = "Rilievi", subtitle = "Pianta 2D e vista 3D",
             onBack = { finish() }))
         search = geSearchInput("Cerca rilievo, cliente, tipo…").apply {
             addTextChangedListener(object : TextWatcher {
@@ -125,14 +127,9 @@ class FloorPlansActivity : AppCompatActivity() {
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
+        count = geArchiveSummary("Caricamento rilievi…")
+        listRoot.addView(count, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(12) })
         listRoot.addView(search)
-        count = geSignatureText("Caricamento rilievi…", GeType.BODY_SM).apply {
-            background = brandRounded(Ge360Brand.Inverse, strokeDp = 0)
-            setTextColor(Ge360Brand.OnInverse)
-            setPadding(dp(14),dp(12),dp(14),dp(12))
-            layoutParams = LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(8); bottomMargin = dp(6) }
-        }
-        listRoot.addView(count)
         archiveAdapter = object : BaseAdapter() {
             override fun getCount() = visible.size
             override fun getItem(position: Int) = visible[position]

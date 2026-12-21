@@ -21,8 +21,8 @@ internal fun Context.surveyTabs(camera: SurveyCamera, changed: () -> Unit): Line
                 changed()
             }.apply {
                 isSelected = active
-                backgroundTintList = ColorStateList.valueOf(if (active) Ge360Brand.Forest else Ge360Brand.Surface)
-                setTextColor(if (active) Ge360Brand.OnSecondary else Ge360Brand.Forest)
+                backgroundTintList = ColorStateList.valueOf(if (active) Ge360Brand.PrimaryDark else Ge360Brand.Surface)
+                setTextColor(if (active) Ge360Brand.OnPrimary else Ge360Brand.Forest)
             }
             addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply {
                 if (index > 0) marginStart = dp(10)
@@ -57,6 +57,32 @@ internal class SurveyOverview(context: Context, val camera: SurveyCamera, val se
         fun block(view: View, height: Int = -2) {
             addView(view, LayoutParams(-1, height).apply { topMargin = context.dp(10) })
         }
+        val chosen = rooms.filter { it.ge360Id in selected }
+        val quantities = chosen.map { room ->
+            runCatching { PlanGeometryQuantitiesV2.measure(room,profiles[room.ge360Id].orEmpty(),
+                PlanWorkBindingV1.FLOOR).quantityM2 }.getOrNull()?.takeIf { it.isFinite() && it > 0 }
+        }
+        val total = if (null in quantities) "Da completare" else fmt(quantities.filterNotNull().sum()) + " m²"
+        val caption = when {
+            chosen.isEmpty() -> "Tocca una stanza"
+            chosen.size == 1 -> chosen.first().name
+            chosen.size == rooms.size -> "Tutti gli ambienti"
+            else -> "Selezione"
+        }
+        block(LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = context.brandRounded(Ge360Brand.Inverse, radiusDp = 18, strokeDp = 0)
+            val pad = context.dp(18)
+            setPadding(pad,pad,pad,pad)
+            addView(context.geSignatureText("PAVIMENTO · ${chosen.size} DI ${rooms.size} AMBIENTI", GeType.CAPTION, true).apply {
+                setTextColor(Ge360Brand.OnInverse)
+            })
+            val detail = if (chosen.isEmpty()) caption else "$caption · $total"
+            addView(context.geSignatureText(detail, 21f, true).apply {
+                setTextColor(Ge360Brand.OnInverse)
+                setPadding(0, context.dp(8), 0, 0)
+            })
+        })
         block(context.surveyTabs(camera) { render() })
         val drawing = SurveyRoomView(context, visible, profiles, camera, SurveyEstimateContract.SURFACE_FLOOR,
             { room, _ -> room.ge360Id in selected },
@@ -64,7 +90,7 @@ internal class SurveyOverview(context: Context, val camera: SurveyCamera, val se
                 if (!selected.add(room.ge360Id)) selected.remove(room.ge360Id)
                 render()
             })
-        block(drawing, context.dp(if (resources.configuration.screenHeightDp < 700) 245 else 316))
+        block(drawing, context.dp(if (resources.configuration.screenHeightDp < 700) 245 else 298))
         val strip = LinearLayout(context).apply { orientation = HORIZONTAL }
         fun chip(label: String, action: () -> Unit) {
             strip.addView(context.geSecondaryButton(label, action).apply {
@@ -91,44 +117,15 @@ internal class SurveyOverview(context: Context, val camera: SurveyCamera, val se
             render()
         }
         block(android.widget.HorizontalScrollView(context).apply { addView(strip) })
-        val chosen = rooms.filter { it.ge360Id in selected }
-        val quantities = chosen.map { room ->
-            runCatching { PlanGeometryQuantitiesV2.measure(room,profiles[room.ge360Id].orEmpty(),
-                PlanWorkBindingV1.FLOOR).quantityM2 }.getOrNull()?.takeIf { it.isFinite() && it > 0 }
-        }
-        val total = if (null in quantities) "Da completare" else fmt(quantities.filterNotNull().sum()) + " m²"
-        val caption = when {
-            chosen.isEmpty() -> "Tocca una stanza"
-            chosen.size == 1 -> chosen.first().name
-            chosen.size == rooms.size -> "Tutti gli ambienti"
-            else -> "Selezione"
-        }
-        block(LinearLayout(context).apply {
-            orientation = VERTICAL
-            background = context.brandRounded(Ge360Brand.Inverse, strokeDp = 0)
-            val pad = context.dp(14)
-            setPadding(pad,pad,pad,pad)
-            fun line(value: String, size: Float, bold: Boolean) = context.geSignatureText(value,size,bold).apply {
-                setTextColor(Ge360Brand.OnInverse)
-            }
-            addView(LinearLayout(context).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                addView(line(caption, GeType.H3, true), LayoutParams(0,-2,1f))
-                addView(line(total, GeType.H2, true))
-            })
-            addView(line("Pavimento  /  ${chosen.size} di ${rooms.size} ambienti",GeType.BODY_SM,false))
-            addView(context.geSecondaryButton("Seleziona ambienti") {
-                val checks = BooleanArray(rooms.size) { rooms[it].ge360Id in selected }
-                AlertDialog.Builder(context).setTitle("Ambienti del rilievo")
-                    .setMultiChoiceItems(rooms.map { it.name }.toTypedArray(), checks) { _, i, v -> checks[i] = v }
-                    .setNegativeButton("Annulla", null).setPositiveButton("Applica") { _, _ ->
-                        selected.clear()
-                        rooms.forEachIndexed { i, room -> if (checks[i]) selected.add(room.ge360Id) }
-                        render()
-                    }.show()
-            }.apply {
-                backgroundTintList = ColorStateList.valueOf(Ge360Brand.Surface)
-            }, LayoutParams(-1,-2).apply { topMargin = context.dp(10) })
+        block(context.geSecondaryButton("Seleziona ambienti") {
+            val checks = BooleanArray(rooms.size) { rooms[it].ge360Id in selected }
+            AlertDialog.Builder(context).setTitle("Ambienti del rilievo")
+                .setMultiChoiceItems(rooms.map { it.name }.toTypedArray(), checks) { _, i, v -> checks[i] = v }
+                .setNegativeButton("Annulla", null).setPositiveButton("Applica") { _, _ ->
+                    selected.clear()
+                    rooms.forEachIndexed { i, room -> if (checks[i]) selected.add(room.ge360Id) }
+                    render()
+                }.show()
         })
         if (bind != null) block(context.gePrimaryButton("Scegli superficie e lavoro") { bind(selected.toList()) }.apply {
             isEnabled = chosen.isNotEmpty()

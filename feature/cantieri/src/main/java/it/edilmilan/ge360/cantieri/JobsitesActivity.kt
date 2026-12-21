@@ -1,5 +1,7 @@
 package it.edilmilan.ge360.cantieri
 
+import it.edilmilan.ge360.core.common.ui.geArchiveSummary
+
 import it.edilmilan.ge360.core.common.ui.brandRounded
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import androidx.appcompat.app.AlertDialog
@@ -96,7 +98,7 @@ class JobsitesActivity : AppCompatActivity() {
     private fun buildScreen(): View {
         val root = geScreen()
         root.addView(it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle(
-            context = this, title = "Cantieri", subtitle = "Apri il lavoro o cerca nell'archivio.",
+            context = this, title = "Cantieri", subtitle = null,
             onBack = { finish() }, trailingLabel = "Dati", onTrailingClick = {
                 showDataMenu(root.getChildAt(0))
             }))
@@ -107,6 +109,8 @@ class JobsitesActivity : AppCompatActivity() {
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
+        countLabel = geArchiveSummary("Caricamento cantieri…")
+        root.addView(countLabel, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(12) })
         root.addView(searchInput)
         statusButton = geChoiceButton("Stato: ${if (activeStatus == "Tutti") "Non archiviati" else activeStatus} ▾",
             "Filtra cantieri", options = { listOf("Tutti non archiviati") + JobsiteStore.STATUSES },
@@ -115,13 +119,6 @@ class JobsitesActivity : AppCompatActivity() {
             renderRows()
         }
         root.addView(statusButton, LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(8) })
-        countLabel = geSignatureText("Caricamento cantieri…", GeType.BODY_SM).apply {
-            background = brandRounded(Ge360Brand.Inverse, strokeDp = 0)
-            setTextColor(Ge360Brand.OnInverse)
-            setPadding(dp(14),dp(12),dp(14),dp(12))
-            layoutParams = LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(8); bottomMargin = dp(6) }
-        }
-        root.addView(countLabel)
         adapter = object : BaseAdapter() {
             override fun getCount() = visibleRows.size
             override fun getItem(position: Int) = visibleRows[position]

@@ -1,5 +1,7 @@
 package it.edilmilan.ge360
 
+import it.edilmilan.ge360.core.common.ui.geArchiveSummary
+
 import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.core.common.ui.geActionBar
 import it.edilmilan.ge360.core.common.ui.geStatRow
@@ -220,22 +222,28 @@ class MainSectionFragment : Fragment() {
 
     private fun renderEstimates() {
         title("Preventivi", "Bozze, offerte e richiami")
-        primaryButton("+ Nuovo preventivo") { startActivity(SimpleEstimateActivity.newIntent(requireContext())) }
+        fun newEstimate() = startActivity(SimpleEstimateActivity.newIntent(requireContext()))
 
         val rows = runCatching {
             EstimateStore(requireContext().applicationContext).use { it.dashboardRows() }
         }.getOrElse {
+            primaryButton("Nuovo preventivo") { newEstimate() }
             emptyState("Preventivi non disponibili", "Riapri la schermata; se il problema resta, controlla il Centro diagnostico.")
             secondaryButton("Tutti i preventivi") { open(EstimatesActivity::class.java) }
             return
         }
         val summary = EstimateDashboard.summarize(rows, System.currentTimeMillis())
 
+        content.addView(requireContext().geArchiveSummary(
+            "${summary.waiting} in attesa · ${SimpleEstimatePricing.money(summary.waitingValue)}"
+        ), LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(12) })
+
+        primaryButton("Nuovo preventivo") { newEstimate() }
         tileRow(
             estimateTile("Da finire", summary.toFinish.toString(),
                 if (summary.toFinishWithPrices > 0) "${summary.toFinishWithPrices} con voci incomplete" else "bozze da completare",
                 Ge360Brand.Surface, Ge360Brand.TextSecondary),
-            estimateTile("In attesa", summary.waiting.toString(), "valgono ${SimpleEstimatePricing.money(summary.waitingValue)}",
+            estimateTile("Totale", rows.size.toString(), "preventivi in archivio",
                 Ge360Brand.Surface, Ge360Brand.TextSecondary)
         )
         tileRow(

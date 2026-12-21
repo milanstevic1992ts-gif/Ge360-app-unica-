@@ -76,7 +76,10 @@ fun Context.gePageHeader(
         val host = android.widget.HorizontalScrollView(this).apply { addView(buttons) }
         if (actions.size > 2 || compact) root.addView(host) else rail.addView(host)
     } else if (trailing != null && runAction != null) {
-        val button = geSecondaryButton(trailing, runAction)
+        val button = geSecondaryButton(trailing, runAction).apply {
+            minimumWidth = dp(100)
+            minimumHeight = dp(52)
+        }
         if (compact || trailing.length > 16) root.addView(button,LinearLayout.LayoutParams(-1,-2))
         else rail.addView(button, LinearLayout.LayoutParams(-2,-2))
     } else if (!compact && !shortScreen) {
@@ -86,10 +89,23 @@ fun Context.gePageHeader(
         text = caption
         applyGe360Title(if (compact) GeType.TITLE else GeType.DISPLAY)
         androidx.core.view.ViewCompat.setAccessibilityHeading(this,true)
-        setPadding(0,dp(GeSpace.SM),0,0)
+        setPadding(0,dp(GeSpace.LG),0,0)
     })
     if (!detail.isNullOrBlank()) root.addView(geSignatureText(detail,GeType.BODY).apply {
         setPadding(0,dp(GeSpace.XS),0,0)
     })
     return root
+}
+
+/** Riepilogo aggiornabile sopra i filtri. Su schermi bassi lascia spazio alla lista. */
+fun Context.geArchiveSummary(value: String): TextView {
+    val small = resources.configuration.screenHeightDp in 1..620
+    return geSignatureText(value, if (small) GeType.BODY else 21f, true).apply {
+        background = brandRounded(Ge360Brand.Inverse, radiusDp = GeRadius.CARD, strokeDp = 0)
+        setTextColor(Ge360Brand.OnInverse)
+        gravity = Gravity.CENTER_VERTICAL
+        val inset = dp(if (small) 10 else 18)
+        setPadding(inset, inset, inset, inset)
+        minimumHeight = dp(if (small) 48 else 68)
+    }
 }

@@ -264,7 +264,7 @@ fun MaterialButton.applyGe360Primary() {
     geButtonStates(Ge360Brand.PrimaryDark, Ge360Brand.OnPrimary)
     textSize = GeType.H3
     strokeWidth = 0
-    cornerRadius = context.dp(GeRadius.CONTROL)
+    cornerRadius = context.dp(15)
     insetTop = 0
     insetBottom = 0
     isAllCaps = false
@@ -273,9 +273,10 @@ fun MaterialButton.applyGe360Primary() {
 }
 
 fun MaterialButton.applyGe360Secondary() {
-    geButtonStates(Ge360Brand.ForestSoft, Ge360Brand.Forest)
+    geButtonStates(Ge360Brand.Surface, Ge360Brand.Forest)
+    textSize = 15f
     strokeWidth = 0
-    cornerRadius = context.dp(GeRadius.CONTROL)
+    cornerRadius = context.dp(15)
     insetTop = 0
     insetBottom = 0
     isAllCaps = false
@@ -288,7 +289,7 @@ fun MaterialButton.applyGe360Danger() {
     geButtonStates(Ge360Brand.DangerSoft, Ge360Brand.Danger)
     strokeColor = ColorStateList.valueOf(Ge360Brand.Danger)
     strokeWidth = context.dp(1)
-    cornerRadius = context.dp(GeRadius.CONTROL)
+    cornerRadius = context.dp(15)
     insetTop = 0
     insetBottom = 0
     isAllCaps = false

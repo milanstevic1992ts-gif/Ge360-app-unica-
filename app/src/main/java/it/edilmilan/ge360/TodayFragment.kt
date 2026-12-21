@@ -157,6 +157,16 @@ class TodayFragment : Fragment() {
         preferences = DashboardPreferences(context)
         dashboard = preferences.load()
         body.addView(buildHeader(context))
+        shortcutsBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(shortcutsBody)
+        body.addView(buildDayCard(context))
+        body.addView(buildWorkCard(context))
+        body.addView(context.geSecondaryButton("Altre azioni") {
+            val actions = DashboardPolicy.Shortcut.values().toList()
+            context.geSearchChoice("Azioni rapide", actions.map { it.label }) { index ->
+                startActivity(SmartNavigation.intent(context, actions[index].route))
+            }
+        })
         body.addView(buildOperationsCard(context))
         // Cantiere per cantiere: avanzamento, scadenze, da portare e da comprare.
         insights = AgentInsightsView(context).also { body.addView(it) }
@@ -170,10 +180,6 @@ class TodayFragment : Fragment() {
         body.addView(context.geActionBar(
             context.geSecondaryButton("Personalizza") { customizeDashboard() }
         ))
-        shortcutsBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(shortcutsBody)
-        body.addView(buildDayCard(context))
-        body.addView(buildWorkCard(context))
         teamCard = buildTeamCard(context)
         body.addView(teamCard)
         jarvisCard = buildJarvisCard(context)
@@ -234,13 +240,15 @@ class TodayFragment : Fragment() {
         addView(context.gePageHeader("Oggi", trailing = "Cerca", runAction = {
             (activity as? MainActivity)?.showUniversalSearch()
         }))
-        dayHeader = context.geSignatureText(formattedDate(dashboardDate), GeType.H3, true).apply {
+        dayHeader = context.geSignatureText(formattedDate(dashboardDate), 21f, true).apply {
             setTextColor(Ge360Brand.OnInverse)
         }
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = context.brandRounded(Ge360Brand.Inverse, strokeDp = 0)
             val pad = context.dp(GeSpace.LG)
+            minimumHeight = context.dp(133)
+            gravity = android.view.Gravity.CENTER_VERTICAL
             setPadding(pad,pad,pad,pad)
             addView(dayHeader)
             addView(context.geActionBar(
@@ -256,7 +264,7 @@ class TodayFragment : Fragment() {
         val context = requireContext()
         shortcutsBody.removeAllViews()
         shortcutsBody.addView(context.ge360Eyebrow("Azioni rapide").apply {
-            setPadding(0, context.dp(GeSpace.MD), 0, context.dp(GeSpace.SM))
+            setPadding(0, context.dp(GeSpace.XL), 0, 0)
         })
         dashboard.shortcuts.chunked(2).forEach { group ->
             shortcutsBody.addView(context.geActionBar(*group.map { shortcut ->
@@ -265,12 +273,6 @@ class TodayFragment : Fragment() {
                 }
             }.toTypedArray()))
         }
-        shortcutsBody.addView(context.geSecondaryButton("Altre azioni") {
-            val actions = DashboardPolicy.Shortcut.values().toList()
-            context.geSearchChoice("Azioni rapide", actions.map { it.label }) { index ->
-                startActivity(SmartNavigation.intent(context, actions[index].route))
-            }
-        })
         teamCard.visibility = if (dashboard.showTeam) View.VISIBLE else View.GONE
         jarvisCard.visibility = if (dashboard.showJarvis) View.VISIBLE else View.GONE
         organizationCard.visibility = if (dashboard.showOrganization) View.VISIBLE else View.GONE
@@ -332,9 +334,9 @@ class TodayFragment : Fragment() {
     // Piano del giorno
     // -----------------------------------------------------------------------
 
-    private fun card(context: Context, content: LinearLayout.() -> Unit): MaterialCardView =
+    private fun card(context: Context, fill: Int = Ge360Brand.Surface, content: LinearLayout.() -> Unit): MaterialCardView =
         MaterialCardView(context).apply {
-            applyGe360Card()
+            applyGe360Card(fill = fill, stroke = fill, radiusDp = 18)
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(context.dp(GeSpace.LG), context.dp(GeSpace.LG),
@@ -724,18 +726,18 @@ class TodayFragment : Fragment() {
             ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(GeSpace.SM) })
     }
 
-    private fun buildWorkCard(context: Context): View = card(context) {
-        addView(context.ge360Eyebrow("Lavoro in corso"))
+    private fun buildWorkCard(context: Context): View = card(context, Ge360Brand.ForestSoft) {
+        addView(context.ge360Eyebrow("Lavoro in corso").apply { setTextColor(Ge360Brand.Forest) })
         workTitle = context.geSignatureText("Cantieri e squadra", GeType.H2, true)
         addView(workTitle)
         workDetail = context.geSignatureText("Lettura in corso…", GeType.BODY_SM)
         addView(workDetail)
         workBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        addView(workBody)
         addView(context.gePrimaryButton("Ore e timer") {
             startActivity(SmartNavigation.intent(context, SmartNavigation.Route.HOURS))
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(GeSpace.SM) })
+        addView(workBody)
     }
 
     private fun buildTeamCard(context: Context): View = card(context) {
