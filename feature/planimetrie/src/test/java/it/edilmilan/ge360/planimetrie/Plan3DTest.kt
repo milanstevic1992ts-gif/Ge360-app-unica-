@@ -61,4 +61,13 @@ class Plan3DTest {
         assertEquals(20.0, Plan3D.clampPitch(-5.0), 0.0)
         assertEquals(0.5, Plan3D.clampZoom(0.1), 0.0)
     }
+
+    @Test fun terraceDrawsOnlyItsRealWalls() {
+        val sq = listOf(Plan3D.P(0.0, 0.0), Plan3D.P(4.0, 0.0), Plan3D.P(4.0, 3.0), Plan3D.P(0.0, 3.0))
+        fun walls(r: Plan3D.Room) = Plan3D.faces(listOf(r), Plan3D.Camera(), 400, 400, 1.0).count { it.kind == Plan3D.FaceKind.WALL }
+        val base = Plan3D.Room("t", "Terrazza", sq, 1.0, true, 12.0, 0.0)
+        assertEquals(4, walls(base))
+        assertEquals(1, walls(base.copy(openEdges = setOf(1, 2, 3))))
+        assertEquals(0, walls(base.copy(noWalls = true)))
+    }
 }

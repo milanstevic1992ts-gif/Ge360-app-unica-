@@ -96,7 +96,8 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         val detail: String,
         val ref: SurveySurfaceRef?,
         val problem: String? = null,
-        val makeWallsFor: FloorPlanRoom? = null
+        val makeWallsFor: FloorPlanRoom? = null,
+        val pickSidesFor: FloorPlanRoom? = null
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -286,7 +287,12 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
             planMode == SurveyEstimateContract.SURFACE_WALLS && wall != null -> SurveyEstimateContract.SURFACE_SINGLE_WALL
             else -> planMode
         }
-        if (isOutdoor(room)) OutdoorRooms.refusal(surface)?.let { toast(it); return }
+        if (isOutdoor(room)) {
+            OutdoorRooms.refusal(surface)?.let { toast(it); return }
+            if (wall != null && OutdoorRooms.isOpen(wall.note)) {
+                toast("Questo lato non è un muro: cambialo in «Quali lati sono muri?»"); return
+            }
+        }
         val wallId = if (surface == SurveyEstimateContract.SURFACE_SINGLE_WALL) wall?.ge360Id.orEmpty() else ""
         val row = surfaceRow(current, room, wallsByRoom[room.ge360Id].orEmpty(), surface, wallId, "")
         rowsByKey[row.key] = row
@@ -327,9 +333,19 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         }
         rows += surfaceRow(current, room, walls, SurveyEstimateContract.SURFACE_SKIRTING, "", "Battiscopa")
         walls.forEachIndexed { index, wall ->
-            val name = if (outdoor) "Lato ${index + 1}" else "Parete ${index + 1}"
-            rows += surfaceRow(current, room, walls, SurveyEstimateContract.SURFACE_SINGLE_WALL, wall.ge360Id,
-                if (outdoor) "$name · se è un muro" else name, name)
+            if (outdoor && OutdoorRooms.isOpen(wall.note)) return@forEachIndexed
+            val name = if (outdoor) "Muro ${index + 1}" else "Parete ${index + 1}"
+            rows += surfaceRow(current, room, walls, SurveyEstimateContract.SURFACE_SINGLE_WALL, wall.ge360Id, name, name)
+        }
+        if (outdoor && walls.isNotEmpty()) {
+            val open = walls.count { OutdoorRooms.isOpen(it.note) }
+            rows += RoomRow(
+                key = keyOf(room.ge360Id, "LATI", ""),
+                title = "Quali lati sono muri?",
+                detail = "${walls.size - open} muri · $open lati con ringhiera o parapetto",
+                ref = null,
+                pickSidesFor = room
+            )
         }
         if (walls.isEmpty() && room.mode == FloorPlanRoomModes.RECTANGULAR && room.length > 0.0 && room.width > 0.0) {
             rows += RoomRow(
@@ -348,7 +364,13 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
                            surface: String, wallId: String, title: String, wallLabel: String = ""): RoomRow {
         val key = keyOf(room.ge360Id, surface, wallId)
         return runCatching {
-            val (quantity, fingerprint) = if (surface == SurveyEstimateContract.SURFACE_SKIRTING) {
+            val (quantity, fingerprint) = if (surface == SurveyEstimateContract.SURFACE_SKIRTING && isOutdoor(room)) {
+                // Terrazza: battiscopa solo lungo i muri, non lungo la ringhiera.
+                require(walls.isNotEmpty()) { "prima scegli i muri della terrazza" }
+                val length = OutdoorRooms.skirtingLength(walls.map { it.length to OutdoorRooms.isOpen(it.note) })
+                require(length > 0.0) { "nessun lato è un muro" }
+                length to PlanGeometryQuantitiesV2.fingerprint(room, walls)
+            } else if (surface == SurveyEstimateContract.SURFACE_SKIRTING) {
                 require(room.perimeter() > 0.0) { "Perimetro non disponibile" }
                 room.perimeter() to PlanGeometryQuantitiesV2.fingerprint(room, walls)
             } else {
@@ -381,11 +403,16 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
     private fun surfaceTitle(surface: String): String = SurveyEstimateContract.surfaceLabel(surface)
 
     private fun roomRowView(row: RoomRow): View {
-        val enabled = row.ref != null || row.makeWallsFor != null
+        val enabled = row.ref != null || row.makeWallsFor != null || row.pickSidesFor != null
         val isSelected = row.key in selected
         val onTap: () -> Unit = {
             val rooms = row.makeWallsFor
-            if (rooms != null) confirmWalls(rooms) else toggle(row.key)
+            val sides = row.pickSidesFor
+            when {
+                rooms != null -> confirmWalls(rooms)
+                sides != null -> pickSides(sides)
+                else -> toggle(row.key)
+            }
         }
         return pickRow(
             title = row.title,
@@ -460,7 +487,10 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
             FloorPlanWall(length = room.width, direction = WallDirections.NORTH)
         )
         runCatching { store.replaceWalls(room, rows) }
-            .onSuccess { toast("Muri creati: ora puoi sceglierli uno alla volta") }
+            .onSuccess {
+                toast("Muri creati: ora puoi sceglierli uno alla volta")
+                if (isOutdoor(room)) { render(scrollTop = false); pickSides(room); return }
+            }
             .onFailure { toast("Muri non creati: ${it.message ?: "errore"}") }
         render(scrollTop = false)
     }
@@ -874,6 +904,30 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
     }
 
     private fun roomTitle(room: FloorPlanRoom): String = room.name.ifBlank { "Stanza" }
+
+    /** Terrazza: spunta i lati che sono muri; gli altri sono ringhiera o parapetto. */
+    private fun pickSides(room: FloorPlanRoom) {
+        val walls = store.walls(room.ge360Id).sortedBy { it.sortOrder }
+        if (walls.isEmpty()) return
+        val labels = walls.mapIndexed { i, w -> "Lato ${i + 1} · ${WallDirections.label(w.direction)} · ${fmt(w.length)} m" }
+        val checked = BooleanArray(walls.size) { !OutdoorRooms.isOpen(walls[it].note) }
+        AlertDialog.Builder(this)
+            .setTitle("Quali lati sono muri?")
+            .setMultiChoiceItems(labels.toTypedArray(), checked) { _, which, on -> checked[which] = on }
+            .setPositiveButton("Salva") { _, _ ->
+                runCatching {
+                    walls.forEachIndexed { i, w ->
+                        val note = OutdoorRooms.withOpen(w.note, !checked[i])
+                        if (note != w.note) { w.note = note; store.saveWall(w) }
+                    }
+                }.onFailure { toast("Lati non salvati: ${it.message ?: "errore"}") }
+                // Le scelte di prima su lati e battiscopa non valgono piu'.
+                selected.removeAll { it.startsWith(room.ge360Id + "|") }
+                render(scrollTop = false)
+            }
+            .setNegativeButton("Annulla", null)
+            .show()
+    }
 
     private fun isOutdoor(room: FloorPlanRoom): Boolean = OutdoorRooms.isOutdoor(room.roomType, room.name)
 

@@ -29,7 +29,11 @@ object Plan3D {
         val height: Double,
         val heightKnown: Boolean,
         val floorArea: Double,
-        val wallArea: Double
+        val wallArea: Double,
+        /** Lati senza muro (terrazza: ringhiera, parapetto): non si disegnano. */
+        val openEdges: Set<Int> = emptySet(),
+        /** Terrazza senza lati scelti: niente pareti, solo il pavimento. */
+        val noWalls: Boolean = false
     )
 
     data class Camera(val yawDeg: Double = 35.0, val pitchDeg: Double = 55.0, val zoom: Double = 1.0)
@@ -61,9 +65,11 @@ object Plan3D {
         return listOf(P(x, y), P(x + w, y), P(x + w, y + h), P(x, y + h))
     }
 
-    fun room(room: FloorPlanRoom, wallPoints: List<WallPoint> = emptyList()): Room = Room(
+    fun room(room: FloorPlanRoom, wallPoints: List<WallPoint> = emptyList(), openEdges: Set<Int> = emptySet(),
+             noWalls: Boolean = false): Room = Room(
         room.ge360Id, room.name.ifBlank { "Stanza" }, outline(room, wallPoints),
-        room.height.takeIf { it > 0.0 } ?: DEFAULT_HEIGHT, room.height > 0.0, room.floorArea(), room.wallArea())
+        room.height.takeIf { it > 0.0 } ?: DEFAULT_HEIGHT, room.height > 0.0, room.floorArea(), room.wallArea(),
+        openEdges, noWalls)
 
     /** Centro e raggio della casa, per tenerla tutta nello schermo. */
     fun bounds(rooms: List<Room>): Triple<P, Double, Double> {
@@ -111,9 +117,11 @@ object Plan3D {
         }
         val walls = rooms.flatMap { r ->
             val top = r.height * wallFactor
-            r.outline.indices.map { i ->
+            if (r.noWalls) return@flatMap emptyList<Face>()
+            r.outline.indices.filterNot { it in r.openEdges }.mapNotNull { i ->
                 val a = r.outline[i]
                 val b = r.outline[(i + 1) % r.outline.size]
+                if (a == b) return@mapNotNull null
                 val pts = listOf(pr(a, 0.0), pr(b, 0.0), pr(b, top), pr(a, top))
                 // Luce semplice: le pareti che guardano verso la telecamera sono piu' chiare.
                 val yaw = Math.toRadians(camera.yawDeg)

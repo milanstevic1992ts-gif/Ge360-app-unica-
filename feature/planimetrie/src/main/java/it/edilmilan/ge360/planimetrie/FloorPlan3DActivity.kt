@@ -56,7 +56,11 @@ class FloorPlan3DActivity : BaseGeActivity() {
         if (plan == null) { store.close(); finish(); return }
         rooms = store.rooms(plan.ge360Id).map { room ->
             val walls = if (room.mode == FloorPlanRoomModes.WALLS) store.walls(room.ge360Id).sortedBy { it.sortOrder } else emptyList()
-            Plan3D.room(room, if (walls.isNotEmpty()) FloorPlanWallGeometry.points(walls) else emptyList())
+            // Terrazza: solo i lati che sono muri; senza lati scelti, solo il pavimento.
+            val outdoor = OutdoorRooms.isOutdoor(room.roomType, room.name)
+            Plan3D.room(room, if (walls.isNotEmpty()) FloorPlanWallGeometry.points(walls) else emptyList(),
+                openEdges = if (outdoor) OutdoorRooms.openEdges(walls.map { it.note }) else emptySet(),
+                noWalls = outdoor && walls.isEmpty())
         }
         store.close()
 

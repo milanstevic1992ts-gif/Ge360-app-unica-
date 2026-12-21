@@ -226,3 +226,9 @@ I muri si scelgono uno alla volta: se mancano, "Scegli i muri della terrazza" cr
 i 4 lati e poi si spuntano solo quelli che sono muri (non ringhiera o parapetto).
 Anche toccando la pianta in modalita' Soffitti o Muri (senza un lato) la terrazza
 dice perche' non si puo'. Test: `OutdoorRoomsTest`.
+
+Lati della terrazza: ogni lato e' un muro oppure aperto (ringhiera, parapetto), segnato
+con `[LATO_APERTO]` in testa alla nota del lato (le aperture restano dopo). Si sceglie con
+"Quali lati sono muri?" (si apre da solo dopo "Crea i lati"). Il battiscopa della terrazza
+e' la somma dei soli lati muro; in 3D si disegnano solo i lati muro, e una terrazza senza
+lati scelti mostra solo il pavimento (`Plan3D.Room.openEdges` / `noWalls`).
