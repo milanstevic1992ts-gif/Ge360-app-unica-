@@ -185,6 +185,11 @@ class ClientsActivity : AppCompatActivity() {
         val email = field("Email", client.email, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, parent = advanced)
         val birthday = field("Compleanno", client.birthday, parent = advanced)
         val followUp = field("Follow-up", client.followUp, parent = advanced)
+        val greetings = android.widget.CheckBox(this).apply {
+            text = "Auguri"
+            isChecked = client.greetingsEnabled
+        }
+        advanced.addView(greetings)
         val phase = field("Fase relazione", client.relationshipPhase, parent = advanced)
         val notes = field("Note", client.notes, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE, 3, advanced)
 
@@ -230,6 +235,7 @@ class ClientsActivity : AppCompatActivity() {
                 client.address = address.text.toString()
                 client.birthday = birthday.text.toString()
                 client.followUp = followUp.text.toString()
+                client.greetingsEnabled = greetings.isChecked
                 client.relationshipPhase = phase.text.toString().ifBlank { "Nuovo contatto" }
                 client.notes = notes.text.toString()
                 client.temperature = temperature.selectedItem.toString()

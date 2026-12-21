@@ -45,6 +45,7 @@ data class ClientRecord(
     var lastInteractionAt: Long = 0,
     /** Passo 2: profilo per il sollecito, testo "chiave=valore;…" (vedi ClientProfile). */
     var profile: String = "",
+    var greetingsEnabled: Boolean = true,
     var createdAt: Long = System.currentTimeMillis(),
     var updatedAt: Long = System.currentTimeMillis()
 ) {
@@ -84,6 +85,7 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
                 follow_up TEXT NOT NULL DEFAULT '',
                 last_interaction_at INTEGER NOT NULL DEFAULT 0,
                 profile TEXT NOT NULL DEFAULT '',
+                greetings_enabled INTEGER NOT NULL DEFAULT 1,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL
             )""".trimIndent()
@@ -133,6 +135,7 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
         if (oldVersion < 2) createFactualTimeline(db)
         // v3: profilo del cliente per la strategia di sollecito (Passo 2).
         if (oldVersion < 3) db.execSQL("ALTER TABLE clients ADD COLUMN profile TEXT NOT NULL DEFAULT ''")
+        if (oldVersion < 4) db.execSQL("ALTER TABLE clients ADD COLUMN greetings_enabled INTEGER NOT NULL DEFAULT 1")
         require(newVersion == DB_VERSION) { "Migrazione Clienti non supportata" }
     }
 
@@ -446,6 +449,7 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
                 val duplicate = if (incoming.ge360Id.isNotBlank()) existingByUuid else findDuplicate(incoming.phone, incoming.email)
                 if (duplicate != null) {
                     incoming.id = duplicate.id
+                    if (!source.has("greetingsEnabled")) incoming.greetingsEnabled = duplicate.greetingsEnabled
                     if (incoming.ge360Id.isBlank() && duplicate.ge360Id.isNotBlank()) incoming.ge360Id = duplicate.ge360Id
                     if (duplicate.ge360JobsiteId.isNotBlank()) incoming.ge360JobsiteId = duplicate.ge360JobsiteId
                     incoming.createdAt = duplicate.createdAt
@@ -536,6 +540,7 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
         put("follow_up", c.followUp.trim())
         put("last_interaction_at", c.lastInteractionAt)
         put("profile", c.profile.trim())
+        put("greetings_enabled", if (c.greetingsEnabled) 1 else 0)
         put("created_at", c.createdAt)
         put("updated_at", c.updatedAt)
     }
@@ -559,6 +564,7 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
         followUp = c.getString(c.getColumnIndexOrThrow("follow_up")),
         lastInteractionAt = c.getLong(c.getColumnIndexOrThrow("last_interaction_at")),
         profile = c.getString(c.getColumnIndexOrThrow("profile")),
+        greetingsEnabled = c.getInt(c.getColumnIndexOrThrow("greetings_enabled")) != 0,
         createdAt = c.getLong(c.getColumnIndexOrThrow("created_at")),
         updatedAt = c.getLong(c.getColumnIndexOrThrow("updated_at"))
     )
@@ -582,6 +588,7 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
         .put("followUp", c.followUp)
         .put("lastInteractionAt", c.lastInteractionAt)
         .put("profile", c.profile)
+        .put("greetingsEnabled", c.greetingsEnabled)
         .put("createdAt", c.createdAt)
         .put("updatedAt", c.updatedAt)
 
@@ -603,13 +610,14 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
         followUp = o.optString("followUp", ""),
         lastInteractionAt = o.optLong("lastInteractionAt", 0),
         profile = o.optString("profile", ""),
+        greetingsEnabled = o.optBoolean("greetingsEnabled", true),
         createdAt = o.optLong("createdAt", System.currentTimeMillis()),
         updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
     )
 
     companion object {
         private const val DB_NAME = "ge360_clienti.db"
-        private const val DB_VERSION = 3
+        private const val DB_VERSION = 4
 
         fun normalizePhone(phone: String): String {
             var value = PhoneNumberUtils.normalizeNumber(phone.trim()) ?: ""

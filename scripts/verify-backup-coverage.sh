@@ -83,4 +83,8 @@ grep -Fq 'ge360.materials.v2' "$materials_v2" || {
   exit 1
 }
 
+client_store="feature/clienti/src/main/java/it/edilmilan/ge360/clienti/ClientStore.kt"
+for field in 'ALTER TABLE clients ADD COLUMN greetings_enabled' 'put("greetingsEnabled", c.greetingsEnabled)' 'optBoolean("greetingsEnabled", true)' 'getColumnIndexOrThrow("greetings_enabled")'; do
+  grep -Fq "$field" "$client_store" || { echo "Preferenza auguri mancante: $field" >&2; exit 1; }
+done
 echo "Copertura backup e Data Hub verificata."
