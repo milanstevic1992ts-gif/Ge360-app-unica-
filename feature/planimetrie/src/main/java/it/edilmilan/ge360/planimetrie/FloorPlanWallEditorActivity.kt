@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.planimetrie
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -258,7 +259,7 @@ class FloorPlanWallEditorActivity : AppCompatActivity() {
         root.addView(direction, lp(52))
         root.addView(note, lp(52))
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle(if (existing == null) "Aggiungi parete" else "Modifica parete")
             .setView(root)
             .setPositiveButton("Salva", null)

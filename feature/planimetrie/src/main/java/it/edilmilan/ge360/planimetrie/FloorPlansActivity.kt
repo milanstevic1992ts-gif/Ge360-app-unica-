@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.planimetrie
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -369,7 +370,7 @@ class FloorPlansActivity : AppCompatActivity() {
                 "senza cambiare importi, fatture o preventivo originale."
         }
         box.addView(confirm)
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle("Proponi variante di metratura")
             .setView(ScrollView(this).apply { addView(box) })
             .setNegativeButton("Annulla", null)
@@ -543,7 +544,7 @@ class FloorPlansActivity : AppCompatActivity() {
                 "fuori totale con prezzo 0 €, da prezzare manualmente."
         }
         preview.addView(confirm)
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle("Revisione metratura → bozza")
             .setView(ScrollView(this).apply { addView(preview) })
             .setNegativeButton("Annulla", null)
@@ -774,7 +775,7 @@ class FloorPlansActivity : AppCompatActivity() {
         selectedWalls.forEach { (_, _, box) -> box.setOnCheckedChangeListener { _, _ -> redrawPreview() } }
         surfaceChanged(0)
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle("Rilievo → lavorazioni selezionate")
             .setView(ScrollView(this).apply { addView(form) })
             .setNegativeButton("Annulla", null)
@@ -865,7 +866,7 @@ class FloorPlansActivity : AppCompatActivity() {
         val notes = EditText(this).apply { hint = "Note sopralluogo"; minLines = 3 }
         root.addView(title, lp(52)); root.addView(kind, lp(52)); root.addView(client, lp(52)); root.addView(notes, lp(92))
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle("Nuovo rilievo")
             .setView(ScrollView(this).apply { addView(root) })
             .setPositiveButton("Crea", null)

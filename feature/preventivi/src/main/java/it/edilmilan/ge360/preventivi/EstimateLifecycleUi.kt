@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.preventivi
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import androidx.appcompat.app.AlertDialog
 import android.content.Context
 import android.text.InputType
@@ -98,7 +99,7 @@ object EstimateLifecycleUi {
         root.addView(signer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 50)))
         root.addView(note, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 80)))
 
-        AlertDialog.Builder(context)
+        GeSheetBuilder(context)
             .setTitle("Accetta e congela ${estimate.number}")
             .setView(root)
             .setPositiveButton("Conferma") { _, _ ->
@@ -241,7 +242,7 @@ object EstimateLifecycleUi {
         root.addView(out)
         fun parse(e: EditText) = e.text.toString().trim().replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
 
-        val dialog = AlertDialog.Builder(context)
+        val dialog = GeSheetBuilder(context)
             .setTitle("Ricarico ≠ margine")
             .setView(root)
             .setPositiveButton("Calcola margine", null)
@@ -264,7 +265,7 @@ object EstimateLifecycleUi {
     }
 
     private fun textDialog(context: Context, title: String, text: String) {
-        AlertDialog.Builder(context)
+        GeSheetBuilder(context)
             .setTitle(title)
             .setView(ScrollView(context).apply {
                 addView(TextView(context).apply {

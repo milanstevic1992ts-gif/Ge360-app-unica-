@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.agenda
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
@@ -446,7 +447,7 @@ class WeeklySitePlannerActivity : AppCompatActivity() {
             setText(existing?.note.orEmpty())
         }
         box.addView(note)
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle(if (existing == null) "Assegna squadra" else "Modifica ore / istruzioni")
             .setView(ScrollView(this).apply { addView(box) })
             .setNegativeButton("Annulla", null)

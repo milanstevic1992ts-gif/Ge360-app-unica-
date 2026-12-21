@@ -1,5 +1,6 @@
 package it.edilmilan.ge360
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.content.Intent
 import android.text.Editable
 import android.text.TextWatcher
@@ -39,7 +40,7 @@ internal class UniversalSearchDialog(private val host: MainActivity, private val
         root.addView(query)
         val height = (host.resources.configuration.screenHeightDp / 2).coerceIn(160, 420)
         root.addView(ScrollView(host).apply { addView(results) }, LinearLayout.LayoutParams(-1, host.dp(height)))
-        val dialog = MaterialAlertDialogBuilder(host).setTitle("Cerca in GE360")
+        val dialog = GeSheetBuilder(host).setTitle("Cerca in GE360")
             .setView(root).setNegativeButton("Chiudi", null).create()
         fun open(target: Intent) {
             dialog.dismiss()

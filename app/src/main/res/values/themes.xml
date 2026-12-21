@@ -110,6 +110,11 @@
         <item name="colorOnSurface">@color/ge360_text</item>
         <item name="android:textColorPrimary">@color/ge360_text</item>
         <item name="android:textColorSecondary">@color/ge360_text_secondary</item>
+        <item name="bottomSheetStyle">@style/Widget.GE360.BottomSheet</item>
+    </style>
+    <!-- Il pannello disegna da se' fondo e angoli: il contenitore resta trasparente. -->
+    <style name="Widget.GE360.BottomSheet" parent="Widget.MaterialComponents.BottomSheet.Modal">
+        <item name="backgroundTint">@android:color/transparent</item>
     </style>
     <style name="ThemeOverlay.GE360.LegacyDialog" parent="ThemeOverlay.AppCompat.Dialog.Alert">
         <item name="android:windowBackground">@color/ge360_surface</item>

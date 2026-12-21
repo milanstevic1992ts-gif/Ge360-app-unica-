@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.preventivi
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.app.Activity
 import androidx.appcompat.app.AlertDialog
 import android.content.ClipData
@@ -194,7 +195,7 @@ object EstimateWorkflowTools {
         val hours = field("Ore previste", old.estimatedHours)
         fun parse(e: EditText) = e.text.toString().trim().replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
 
-        AlertDialog.Builder(context)
+        GeSheetBuilder(context)
             .setTitle(item.name)
             .setView(ScrollView(context).apply { addView(root) })
             .setPositiveButton("Salva") { _, _ ->

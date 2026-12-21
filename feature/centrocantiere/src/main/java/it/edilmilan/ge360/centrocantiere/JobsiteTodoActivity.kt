@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.centrocantiere
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -209,7 +210,7 @@ class JobsiteTodoActivity : BaseGeActivity() {
             "Domani" to { LocalDate.now().plusDays(1) }, "Entro 1 settimana" to { LocalDate.now().plusDays(7) }
         )
         box.addView(geFilterRow(choices.keys.toList(), "Nessuna data") { due = choices.getValue(it)() })
-        val dialog = AlertDialog.Builder(this).setTitle("Cosa c'è da fare").setView(box)
+        val dialog = GeSheetBuilder(this).setTitle("Cosa c'è da fare").setView(box)
             .setNegativeButton("Annulla", null).setPositiveButton("Aggiungi", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {

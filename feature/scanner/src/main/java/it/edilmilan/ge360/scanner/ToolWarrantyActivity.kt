@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.scanner
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.app.Activity
 import androidx.appcompat.app.AlertDialog
 import android.content.Intent
@@ -254,7 +255,7 @@ class ToolWarrantyActivity : AppCompatActivity() {
             setPadding(0, dp(12), 0, 0)
         })
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle(if (isNew) "Nuovo scontrino garanzia" else "Modifica scontrino")
             .setView(ScrollView(this).apply { addView(content) })
             .setPositiveButton("Salva", null)
@@ -372,7 +373,7 @@ class ToolWarrantyActivity : AppCompatActivity() {
             setOnClickListener { confirmDelete(record) }
         })
 
-        AlertDialog.Builder(this)
+        GeSheetBuilder(this)
             .setView(ScrollView(this).apply { addView(body) })
             .setPositiveButton("Chiudi", null)
             .show()

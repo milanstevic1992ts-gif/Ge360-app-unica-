@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.planimetrie
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.graphics.Typeface
 import android.os.Bundle
 import android.text.InputType
@@ -235,7 +236,7 @@ class FloorPlanOpeningEditorActivity : AppCompatActivity() {
         if (requestedType == OpeningTypes.DOOR) root.addView(swing, lp(52))
         root.addView(note, lp(52))
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle(if (existing == null) "Nuova $requestedType" else "Modifica $requestedType")
             .setView(root)
             .setPositiveButton("Salva", null)

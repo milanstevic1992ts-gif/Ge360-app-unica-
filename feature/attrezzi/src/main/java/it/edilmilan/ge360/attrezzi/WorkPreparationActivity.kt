@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.attrezzi
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import androidx.appcompat.app.AlertDialog
 import android.content.Intent
 import android.graphics.Typeface
@@ -250,7 +251,7 @@ class WorkPreparationActivity : AppCompatActivity() {
             isSingleLine = true
             setPadding(dp(18), dp(6), dp(18), dp(6))
         }
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle(if (kind == ResourceKind.TOOL) "Nuovo pacchetto attrezzi" else "Nuovo pacchetto materiali")
             .setMessage("Dagli un nome. Nel passaggio successivo scegli cosa contiene.")
             .setView(name)
@@ -336,7 +337,7 @@ class WorkPreparationActivity : AppCompatActivity() {
             isSingleLine = true
             setPadding(dp(18), dp(6), dp(18), dp(6))
         }
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle("Modifica pacchetto")
             .setView(name)
             .setPositiveButton("Avanti", null)
@@ -497,7 +498,7 @@ class WorkPreparationActivity : AppCompatActivity() {
             addView(controls, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(66)))
         }
 
-        AlertDialog.Builder(this)
+        GeSheetBuilder(this)
             .setView(content)
             .setPositiveButton(if (existing == null) "AGGIUNGI" else "AGGIORNA") { _, _ ->
                 saveCatalogResourceToJob(job, item, quantity.toDouble(), existing)

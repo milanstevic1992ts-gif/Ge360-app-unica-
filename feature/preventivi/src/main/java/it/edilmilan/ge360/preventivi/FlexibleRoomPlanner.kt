@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.preventivi
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import androidx.appcompat.app.AlertDialog
 import android.content.Context
 import android.graphics.Typeface
@@ -164,7 +165,7 @@ object FlexibleRoomPlanner {
         listOf(floor, ceiling, walls, perimeter).forEach { root.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50))) }
         fun parse(e: EditText) = e.text.toString().trim().replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
 
-        AlertDialog.Builder(context)
+        GeSheetBuilder(context)
             .setTitle("${room.name} · misure manuali")
             .setView(root)
             .setPositiveButton("Salva") { _, _ ->
@@ -397,7 +398,7 @@ object FlexibleRoomPlanner {
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
 
-        val dialog = AlertDialog.Builder(context)
+        val dialog = GeSheetBuilder(context)
             .setTitle(if (isNew) "Nuovo ambiente" else room.name)
             .setView(ScrollView(context).apply { addView(root) })
             .setPositiveButton("Applica", null)

@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.home
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import androidx.appcompat.app.AlertDialog
 import android.app.DatePickerDialog
 import android.content.Context
@@ -408,7 +409,7 @@ class TodayDashboardView @JvmOverloads constructor(
         })
         body.addView(timing)
 
-        val dialog = AlertDialog.Builder(context)
+        val dialog = GeSheetBuilder(context)
             .setTitle("Nuovo promemoria")
             .setView(body)
             .setPositiveButton("Salva", null)

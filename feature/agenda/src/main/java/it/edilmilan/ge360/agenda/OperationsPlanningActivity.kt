@@ -519,7 +519,7 @@ class OperationsPlanningActivity : AppCompatActivity() {
         if(contextSite.isBlank()) { form.addView(text("Cantiere")); form.addView(siteChoice) }
         form.addView(text("Referente")); form.addView(ownerChoice)
         form.addView(text("Con un referente selezionato, gli appuntamenti senza referente non vengono mostrati."))
-        MaterialAlertDialogBuilder(this).setTitle("Filtra calendario").setView(form)
+        GeSheetBuilder(this).setTitle("Filtra calendario").setView(form)
             .setNegativeButton("Annulla",null).setPositiveButton("Applica"){_,_->
                 if(contextSite.isBlank()) site=sites[siteChoice.selectedItemPosition].first
                 owner=owners[ownerChoice.selectedItemPosition]; renderAtTop()

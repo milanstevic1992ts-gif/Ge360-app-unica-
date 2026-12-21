@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.planimetrie
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -601,7 +602,7 @@ class FloorPlanEditorActivity : AppCompatActivity() {
         root.addView(kind, lp(50))
         root.addView(client, lp(50))
         root.addView(notes, lp(90))
-        AlertDialog.Builder(this)
+        GeSheetBuilder(this)
             .setTitle("Dati rilievo")
             .setView(root)
             .setPositiveButton("Salva") { _, _ ->

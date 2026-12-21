@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.cantieri
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import androidx.appcompat.app.AlertDialog
 import android.graphics.Color
 import android.graphics.Typeface
@@ -364,7 +365,7 @@ class JobsiteProgressActivity : AppCompatActivity() {
             hint = "Nota per la rilevazione (facoltativa)"
             minLines = 2
         }
-        AlertDialog.Builder(this)
+        GeSheetBuilder(this)
             .setTitle("Registrare lo stato di adesso?")
             .setMessage("GE360 salva la percentuale pesata, le fasi e l'orario reali. " +
                 "La rilevazione sarà storica e non verrà sovrascritta dalle modifiche successive.")

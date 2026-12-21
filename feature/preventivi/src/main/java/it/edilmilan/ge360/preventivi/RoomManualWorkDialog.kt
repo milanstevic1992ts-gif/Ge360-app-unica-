@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.preventivi
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import androidx.appcompat.app.AlertDialog
 import android.content.Context
 import android.graphics.Typeface
@@ -146,7 +147,7 @@ object RoomManualWorkDialog {
 
         fun parse(field: EditText): Double = field.text.toString().trim().replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
 
-        val dialog = AlertDialog.Builder(context)
+        val dialog = GeSheetBuilder(context)
             .setTitle(if (preset == null) "+ Lavorazione manuale" else "+ ${preset.name}")
             .setView(ScrollView(context).apply { addView(root) })
             .setPositiveButton("Aggiungi", null)

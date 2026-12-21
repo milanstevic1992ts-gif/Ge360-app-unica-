@@ -208,7 +208,7 @@ class InvoiceSquareActivity : BaseGeActivity() {
             setPadding(dp(GeSpace.XL), dp(GeSpace.SM), dp(GeSpace.XL), 0)
         }
         root.geLabeledField("Importo con IVA in euro", input)
-        MaterialAlertDialogBuilder(this).setTitle("DDT n. " + ddt.documentNumber).setView(root)
+        GeSheetBuilder(this).setTitle("DDT n. " + ddt.documentNumber).setView(root)
             .setMessage("Corregge la spesa già registrata, non ne crea un'altra.")
             .setNegativeButton("Annulla", null).setPositiveButton("Correggi") { _, _ ->
                 val cents = MoneyInput.cents(input.text.toString())
@@ -237,7 +237,7 @@ class InvoiceSquareActivity : BaseGeActivity() {
                 setOnCheckedChangeListener { _, checked -> paid = checked }
             })
         }
-        MaterialAlertDialogBuilder(this).setTitle(if (changes.isEmpty()) "Confermi la quadratura?" else "Adeguare i DDT?")
+        GeSheetBuilder(this).setTitle(if (changes.isEmpty()) "Confermi la quadratura?" else "Adeguare i DDT?")
             .setMessage(message).setView(box).setNegativeButton("Annulla", null)
             .setPositiveButton("Conferma") { _, _ ->
                 val settled = paid

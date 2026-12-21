@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.jarvis
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.graphics.Typeface
 import android.text.InputType
 import android.view.Gravity
@@ -339,7 +340,7 @@ class TrainerLearningDialog(
 
     private fun askRejectReason(onReason: (String) -> Unit) {
         val note = multiline("Motivo del rifiuto (opzionale)", 3)
-        AlertDialog.Builder(activity)
+        GeSheetBuilder(activity)
             .setTitle("Rifiuta esempio")
             .setView(note)
             .setPositiveButton("RIFIUTA") { _, _ -> onReason(note.text.toString().trim()) }
@@ -350,7 +351,7 @@ class TrainerLearningDialog(
     private fun showScopePicker(title: String, onSelected: (TrainerScopeOption) -> Unit) {
         val root = formRoot()
         val controls = addScopeControls(root)
-        val dialog = AlertDialog.Builder(activity)
+        val dialog = GeSheetBuilder(activity)
             .setTitle(title)
             .setView(root)
             .setPositiveButton("CONTINUA", null)

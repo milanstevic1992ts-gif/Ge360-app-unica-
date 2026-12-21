@@ -585,7 +585,7 @@ open class CollaboratorsActivity : AppCompatActivity() {
         }
         root.addView(picker)
         root.addView(dateButton("Fatto il ", workDate) { workDate = it })
-        val dialog = MaterialAlertDialogBuilder(this).setTitle((if (square) "Metri fatti da " else "Lavoro di ") + person.name)
+        val dialog = GeSheetBuilder(this).setTitle((if (square) "Metri fatti da " else "Lavoro di ") + person.name)
             .setMessage("Segna quanto gli devi. Il pagamento lo registri dopo con Paga.")
             .setView(ScrollView(this).apply { addView(root) })
             .setNegativeButton("Annulla", null).setPositiveButton("Registra", null).create()
@@ -660,7 +660,7 @@ open class CollaboratorsActivity : AppCompatActivity() {
 
     /** [save] runs off the main thread; the form closes only after a confirmed write. */
     private fun confirmDialog(title: String, message: String, form: Form, save: (Entry, String?) -> Unit) {
-        val dialog = MaterialAlertDialogBuilder(this).setTitle(title).setMessage(message)
+        val dialog = GeSheetBuilder(this).setTitle(title).setMessage(message)
             .setView(ScrollView(this).apply { addView(form.root) })
             .setNegativeButton("Annulla", null).setPositiveButton("Registra", null).create()
         fun attempt(reason: String?) {
@@ -733,7 +733,7 @@ open class CollaboratorsActivity : AppCompatActivity() {
         root.geLabeledField("Telefono", phone)
         root.geLabeledField("Note", note)
         root.addView(active)
-        val dialog = MaterialAlertDialogBuilder(this).setTitle(if (existing == null) "Nuovo collaboratore" else "Modifica collaboratore")
+        val dialog = GeSheetBuilder(this).setTitle(if (existing == null) "Nuovo collaboratore" else "Modifica collaboratore")
             .setView(ScrollView(this).apply { addView(root) })
             .setNegativeButton("Annulla", null).setPositiveButton("Salva", null).create()
         dialog.setOnShowListener {

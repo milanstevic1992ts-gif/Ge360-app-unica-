@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.jarvis
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -98,7 +99,7 @@ class TrainerPairingDialog(
             setPadding(0, dp(6), 0, 0)
         })
 
-        val dialog = AlertDialog.Builder(activity)
+        val dialog = GeSheetBuilder(activity)
             .setTitle("Dispositivo Trainer")
             .setView(root)
             .setPositiveButton("ABBINA / VERIFICA", null)

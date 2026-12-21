@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.giornata
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import it.edilmilan.ge360.core.common.economy.MoneyInput
 import android.graphics.Color
 import android.os.Bundle
@@ -369,7 +370,7 @@ class CompensationActivity : AppCompatActivity() {
                     if (reversal != null) " · STORNATA: ${reversal.reason}" else " · ${part.reason}",12f,false))
                 if (reversal == null) details.addView(action("STORNA RIPARTIZIONE") {
                     val why = edit("Motivo dello storno")
-                    val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Storna ripartizione")
+                    val dialog = GeSheetBuilder(this).setTitle("Storna ripartizione")
                         .setMessage("La quota originale resta nello storico. Nessun movimento di cassa viene modificato.")
                         .setView(why).setNegativeButton("Annulla",null).setPositiveButton("Storna",null).create()
                     dialog.setOnShowListener {
@@ -473,7 +474,7 @@ class CompensationActivity : AppCompatActivity() {
 
     private fun showMonthlyIntelligence(initial: YearMonth = YearMonth.now(java.time.ZoneId.of("Europe/Rome"))) {
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12),dp(6),dp(12),dp(12)) }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Statistiche mensili")
+        val dialog = GeSheetBuilder(this).setTitle("Statistiche mensili")
             .setView(ScrollView(this).apply { addView(form) }).setNegativeButton("Chiudi", null).create()
         dialog.setOnDismissListener { intelligenceLoader.cancel() }
         var month = initial
@@ -568,7 +569,7 @@ class CompensationActivity : AppCompatActivity() {
         val people = daily.personnel(activeOnly = true).sortedBy { it.name.lowercase(Locale.ITALY) }
         val assignments = daily.assignments(monday, end)
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(6), dp(12), dp(12)) }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Squadre · $monday – $end")
+        val dialog = GeSheetBuilder(this).setTitle("Squadre · $monday – $end")
             .setView(ScrollView(this).apply { addView(form) }).setNegativeButton("Chiudi", null).create()
         form.addView(action("← Settimana precedente") { dialog.dismiss(); showWorkforceWeek(monday.minusWeeks(1)) })
         form.addView(action("Settimana successiva →") { dialog.dismiss(); showWorkforceWeek(monday.plusWeeks(1)) })
@@ -614,7 +615,7 @@ class CompensationActivity : AppCompatActivity() {
         val accrued = ledger.accruals()
         val people = daily.personnel(activeOnly = true).sortedBy { it.name.lowercase(Locale.ITALY) }
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(6), dp(12), dp(12)) }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Paghe settimanali · $monday – $end")
+        val dialog = GeSheetBuilder(this).setTitle("Paghe settimanali · $monday – $end")
             .setView(ScrollView(this).apply { addView(form) }).setNegativeButton("Chiudi", null).create()
         form.addView(action("← Settimana precedente") { dialog.dismiss(); reviewWeeklyPay(monday.minusWeeks(1)) })
         if (monday.plusWeeks(1) <= today) form.addView(action("Settimana successiva →") { dialog.dismiss(); reviewWeeklyPay(monday.plusWeeks(1)) })
@@ -651,7 +652,7 @@ class CompensationActivity : AppCompatActivity() {
         val name = edit("Nome e cognome")
         val role = edit("Ruolo").apply { setText("Dipendente") }
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(name); addView(role) }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Registra personale")
+        val dialog = GeSheetBuilder(this).setTitle("Registra personale")
             .setView(form).setNegativeButton("Annulla", null).setPositiveButton("Continua", null).create()
         dialog.setOnShowListener {
             dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -682,7 +683,7 @@ class CompensationActivity : AppCompatActivity() {
             addView(text("Tipo di paga", 13f, true)); addView(mode)
             addView(text("Importo a settimana, importo al mese, tariffa al m² o importo a corpo", 13f, false)); addView(rate)
         }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Paga di ${person.name}")
+        val dialog = GeSheetBuilder(this).setTitle("Paga di ${person.name}")
             .setMessage("Valore gestionale predefinito per le prossime registrazioni. Non crea un debito, un pagamento o una busta paga. I compensi storici restano invariati.")
             .setView(form).setNegativeButton("Annulla", null).setPositiveButton("Salva", null).create()
         dialog.setOnShowListener {
@@ -730,7 +731,7 @@ class CompensationActivity : AppCompatActivity() {
         updatePreview()
         form.addView(geFieldLabel("Data prestazione")); form.addView(date)
         form.addView(description)
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Maturato · ${person.name}")
+        val dialog = GeSheetBuilder(this).setTitle("Maturato · ${person.name}")
             .setMessage("Verifica l'importo maturato. Puoi cambiare il prezzo per questa registrazione senza cambiare la paga predefinita.")
             .setView(ScrollView(this).apply { addView(form) }).setNegativeButton("Annulla", null).setPositiveButton("Scegli cantieri", null).create()
         dialog.setOnShowListener {
@@ -811,7 +812,7 @@ class CompensationActivity : AppCompatActivity() {
                         }
                         val basis = if (proposal.usable) "Proposta in proporzione alle ore effettive chiuse del periodo."
                             else "${proposal.reason ?: "Dati non sufficienti"}. Proposta manuale in parti uguali: verifica e modifica le quote."
-                        val review = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Ripartisci il costo")
+                        val review = GeSheetBuilder(this).setTitle("Ripartisci il costo")
                             .setMessage("$basis Il totale delle quote deve essere ${money(accrual.amountCents)}.")
                             .setView(ScrollView(this).apply { addView(form) }).setNegativeButton("Annulla", null).setPositiveButton("Verifica", null).create()
                         review.setOnShowListener {
@@ -888,7 +889,7 @@ class CompensationActivity : AppCompatActivity() {
             addView(geActionBar(geSecondaryButton("4 ore") { hours.setText("4") },
                 geSecondaryButton("8 ore") { hours.setText("8") }))
         }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Assegna ${person.name}")
+        val dialog = GeSheetBuilder(this).setTitle("Assegna ${person.name}")
             .setMessage("Pianifica la presenza; non registra ore effettive né un costo maturato. Puoi assegnare più cantieri in giorni diversi o dividere le ore della giornata.")
             .setView(form).setNegativeButton("Annulla", null).setPositiveButton("Assegna", null).create()
         dialog.setOnShowListener {
@@ -921,7 +922,7 @@ class CompensationActivity : AppCompatActivity() {
         val amount = edit("Quota in euro",true).apply { setText(BigDecimal.valueOf(remaining,2).toPlainString()) }
         val reason = edit("Motivo della ripartizione")
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(picker); addView(amount); addView(reason) }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Attribuisci costo maturato")
+        val dialog = GeSheetBuilder(this).setTitle("Attribuisci costo maturato")
             .setMessage("La quota non crea pagamenti né nuove spese. Le ripartizioni sono storiche e non sovrascrivibili.")
             .setView(form).setNegativeButton("Annulla",null).setPositiveButton("Salva",null).create()
         dialog.setOnShowListener {
@@ -969,7 +970,7 @@ class CompensationActivity : AppCompatActivity() {
         form.addView(description)
         form.addView(text("CANTIERE (FACOLTATIVO)", 12f, true))
         form.addView(jobsite)
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle("Nuovo compenso")
             .setView(form)
             .setNegativeButton("Annulla", null)
@@ -1090,7 +1091,7 @@ class CompensationActivity : AppCompatActivity() {
             addView(text("Categoria dell'uscita", 12f, true))
             addView(categories)
         }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle("Registra uscita in Spese")
             .setView(container)
             .setNegativeButton("Annulla", null)
@@ -1185,7 +1186,7 @@ class CompensationActivity : AppCompatActivity() {
             addView(input)
             addView(paymentDate)
         }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle("Registra pagamento")
             .setMessage("Registra soltanto un pagamento già fatto. L'uscita viene scritta anche in Spese. Non viene eseguito nessun bonifico.")
             .setView(form)

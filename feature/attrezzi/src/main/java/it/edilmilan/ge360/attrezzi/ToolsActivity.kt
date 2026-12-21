@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.attrezzi
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.app.Activity
 import androidx.appcompat.app.AlertDialog
 import android.content.Intent
@@ -190,7 +191,7 @@ class ToolsActivity : AppCompatActivity() {
         val box = formBox()
         val name = field(item.name, "Nome"); val qty = numberField(item.quantity); val unit = spinner(ToolsStore.UNITS, item.unit); val statusSpin = spinner(ToolsStore.RESOURCE_STATUSES, item.status); val note = multiline(item.note, "Nota")
         addLabeled(box, "Nome", name); addLabeled(box, "Quantità", qty); addLabeled(box, "Unità", unit); addLabeled(box, "Stato", statusSpin); addLabeled(box, "Nota", note, 82)
-        val d = AlertDialog.Builder(this).setTitle("Dotazione cantiere").setView(ScrollView(this).apply { addView(box) }).setPositiveButton("Salva", null).setNegativeButton("Annulla", null).create()
+        val d = GeSheetBuilder(this).setTitle("Dotazione cantiere").setView(ScrollView(this).apply { addView(box) }).setPositiveButton("Salva", null).setNegativeButton("Annulla", null).create()
         d.setOnShowListener { d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             if (name.text.toString().isBlank()) { name.error = "Nome obbligatorio"; return@setOnClickListener }
             item.name = name.text.toString().trim(); item.quantity = parseNumber(qty.text.toString()).coerceAtLeast(0.01); item.unit = unit.selectedItem.toString(); item.status = statusSpin.selectedItem.toString(); item.note = note.text.toString().trim(); store.saveJobResource(item); d.dismiss(); refresh()

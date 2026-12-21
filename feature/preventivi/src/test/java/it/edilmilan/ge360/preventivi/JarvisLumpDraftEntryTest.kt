@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.preventivi
 
+import it.edilmilan.ge360.core.common.ui.geButton
 import it.edilmilan.ge360.core.common.JarvisOperationalCommand
 import it.edilmilan.ge360.core.common.ui.showJarvisCommandEntry
 import android.view.View
@@ -29,7 +30,7 @@ class JarvisLumpDraftEntryTest {
         val controller = Robolectric.buildActivity(EstimatesActivity::class.java, EstimatesActivity.lumpDraftIntent(context, command))
         controller.get().setTheme(com.google.android.material.R.style.Theme_MaterialComponents_DayNight_NoActionBar)
         controller.setup()
-        val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+        val dialog = ShadowDialog.getLatestDialog()
         val input = fields(dialog.window!!.decorView).single { it.hint.toString() == "Nome lavorazione" }
         input.setText("Prova ricreazione")
         val saved = android.os.Bundle()
@@ -54,14 +55,14 @@ class JarvisLumpDraftEntryTest {
             host.get().showJarvisCommandEntry { command ->
                 intent = EstimatesActivity.lumpDraftIntent(context, command as JarvisOperationalCommand.Estimate)
             }
-            val entry = ShadowDialog.getLatestDialog() as AlertDialog
+            val entry = ShadowDialog.getLatestDialog()
             fields(entry.window!!.decorView).single().setText("preventivo a corpo da $raw euro")
-            entry.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            entry.geButton(AlertDialog.BUTTON_POSITIVE)!!.performClick()
             host.stop().destroy()
             val controller = Robolectric.buildActivity(EstimatesActivity::class.java, requireNotNull(intent))
             controller.get().setTheme(com.google.android.material.R.style.Theme_MaterialComponents_DayNight_NoActionBar)
             controller.create().start()
-            val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+            val dialog = ShadowDialog.getLatestDialog()
             val inputs = fields(dialog.window!!.decorView).toList()
             val price = inputs.single { it.hint.toString() == "Prezzo €" }
             assertEquals(0, expected.toBigDecimal().compareTo(price.text.toString().replace(',', '.').toBigDecimal()))

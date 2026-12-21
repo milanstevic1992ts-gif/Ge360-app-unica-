@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.preventivi
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import androidx.appcompat.app.AlertDialog
 import android.content.Context
 import android.graphics.Typeface
@@ -262,7 +263,7 @@ object BathroomConfigurator {
         }
 
         val scroll = ScrollView(context).apply { addView(root) }
-        val dialog = AlertDialog.Builder(context)
+        val dialog = GeSheetBuilder(context)
             .setTitle("Configura bagno")
             .setView(scroll)
             .setPositiveButton("Applica", null)

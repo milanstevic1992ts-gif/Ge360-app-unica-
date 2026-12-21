@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.galleria
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
@@ -574,7 +575,7 @@ class GalleryActivity : BaseGeActivity() {
         box.addView(tags, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
         box.addView(favorite, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle("Metadati foto")
             .setView(box)
             .setPositiveButton("Salva", null)

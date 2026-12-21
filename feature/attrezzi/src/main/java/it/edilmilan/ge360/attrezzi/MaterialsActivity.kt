@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.attrezzi
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.content.Intent
 import androidx.appcompat.app.AlertDialog
 import it.edilmilan.ge360.core.common.Ge360Contracts
@@ -319,7 +320,7 @@ class MaterialsActivity : AppCompatActivity() {
             applyGe360Secondary()
             setOnClickListener { showMaterialVariance(item, jobIds[jobSelect.selectedItemPosition], result) }
         })
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle("Previsto / consumato · ${item.name}")
             .setMessage("Le quantità previste sono confermate manualmente. " +
                 "Un carico non prova un acquisto, un reso è rientro a stock.")
@@ -477,7 +478,7 @@ class MaterialsActivity : AppCompatActivity() {
                     text = "Storna consumo"
                     setOnClickListener {
                         val why = EditText(this@MaterialsActivity).apply { hint = "Motivo del reso" }
-                        AlertDialog.Builder(this@MaterialsActivity).setTitle("Reso integrale del consumo")
+                        GeSheetBuilder(this@MaterialsActivity).setTitle("Reso integrale del consumo")
                             .setMessage("Il consumo originale rimane nello storico; viene registrato un reso collegato.")
                             .setView(why).setNegativeButton("Annulla",null).setPositiveButton("Storna") { _,_ ->
                                 runCatching { inventory.reverseConsumption(movement.ge360Id,why.text.toString()) }
@@ -545,7 +546,7 @@ class MaterialsActivity : AppCompatActivity() {
         addLabeled(box, "Barcode", barcode)
         addLabeled(box, "Note", note, 86)
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle(if (item.id > 0) "Modifica materiale" else "Nuovo materiale")
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("Salva", null)
@@ -611,7 +612,7 @@ class MaterialsActivity : AppCompatActivity() {
         addLabeled(box, "Cantiere (facoltativo)", job)
         addLabeled(box, "Nota", note, 82)
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle(item.name)
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("Registra", null)

@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.clienti
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.Manifest
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -197,7 +198,7 @@ class ClientsActivity : AppCompatActivity() {
         geAdvancedSection(content, advanced, false, "Email, note e relazione")
 
         val scroll = ScrollView(this).apply { addView(content) }
-        val dialog = MaterialAlertDialogBuilder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle(if (client.id > 0) "Modifica cliente" else "Nuovo cliente")
             .setView(scroll)
             .setPositiveButton("Salva", null)
@@ -395,7 +396,7 @@ class ClientsActivity : AppCompatActivity() {
         })
         body.addView(actions)
 
-        AlertDialog.Builder(this)
+        GeSheetBuilder(this)
             .setView(ScrollView(this).apply { addView(body) })
             .setPositiveButton("Chiudi") { _, _ -> loadClients() }
             .show()
@@ -448,7 +449,7 @@ class ClientsActivity : AppCompatActivity() {
         form.addView(source)
         form.addView(description)
         form.addView(followUpDate)
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle("Aggiungi alla cronologia")
             .setMessage("Annota fatti e comunicazioni, non valutazioni della personalità.")
             .setView(ScrollView(this).apply { addView(form) })
@@ -491,7 +492,7 @@ class ClientsActivity : AppCompatActivity() {
         content.addView(TextView(this).apply { text = "$signal · ${signed(RelationshipRules.deltaFor(signal))}"; setTypeface(typeface, Typeface.BOLD) })
         content.addView(spinner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
         content.addView(detail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(90)))
-        AlertDialog.Builder(this)
+        GeSheetBuilder(this)
             .setTitle("Registra segnale")
             .setView(content)
             .setPositiveButton("Registra") { _, _ ->

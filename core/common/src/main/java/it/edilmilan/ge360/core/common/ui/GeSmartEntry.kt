@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.core.common.ui
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.content.Context
 import android.text.Editable
 import android.text.TextWatcher
@@ -75,7 +76,7 @@ fun Context.geSearchChoice(title: String, labels: List<String>, selected: Int = 
         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = refresh(s.toString())
         override fun afterTextChanged(s: Editable?) = Unit
     })
-    val dialog = MaterialAlertDialogBuilder(this).setTitle(title).setView(root)
+    val dialog = GeSheetBuilder(this).setTitle(title).setView(root)
         .setNegativeButton("Annulla", null).create()
     list.setOnItemClickListener { _, _, position, _ ->
         val original = visible.getOrNull(position) ?: return@setOnItemClickListener

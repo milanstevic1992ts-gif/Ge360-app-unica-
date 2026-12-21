@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.centrocantiere
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import androidx.appcompat.app.AlertDialog
 import android.content.Intent
 import android.graphics.Typeface
@@ -479,7 +480,7 @@ class JobsiteCenterActivity : AppCompatActivity() {
         body.addView(title, full(dp(54)))
         body.addView(detail, full(dp(80)))
         body.addView(owner, full(dp(54)))
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle("Nuova attività")
             .setView(body)
             .setPositiveButton("Aggiungi", null)
@@ -508,7 +509,7 @@ class JobsiteCenterActivity : AppCompatActivity() {
         val pinned = CheckBox(this).apply { this.text = "Nota importante / fissata" }
         body.addView(text, full(dp(110)))
         body.addView(pinned)
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle("Aggiungi nota")
             .setView(body)
             .setPositiveButton("Salva", null)

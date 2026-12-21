@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.scanner
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.app.Activity
 import androidx.appcompat.app.AlertDialog
 import android.content.Intent
@@ -622,7 +623,7 @@ class ScannerActivity : AppCompatActivity() {
             textSize = 12f
         })
 
-        val dialog = MaterialAlertDialogBuilder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle(if (record.id > 0) "Modifica documento" else "Controlla scansione")
             .setView(ScrollView(this).apply { addView(content) })
             .setPositiveButton("Salva", null)
@@ -910,7 +911,7 @@ class ScannerActivity : AppCompatActivity() {
             setOnClickListener { confirmDelete(record) }
         })
 
-        AlertDialog.Builder(this)
+        GeSheetBuilder(this)
             .setView(ScrollView(this).apply { addView(body) })
             .setPositiveButton("Chiudi", null)
             .show()

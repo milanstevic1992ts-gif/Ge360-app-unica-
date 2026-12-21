@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.home
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
@@ -195,7 +196,7 @@ class DailySitesView(context: Context) : LinearLayout(context) {
         val unit = context.geInput("Unità: sacchi, pz, l…")
         box.addView(context.geFilterRow(KINDS, kind) { kind = it; val tool = it == KINDS[2]; qty.visibility = if (tool) GONE else VISIBLE; unit.visibility = qty.visibility })
         box.addView(name); box.addView(qty); box.addView(unit)
-        val dialog = AlertDialog.Builder(context).setTitle(job.displayTitle()).setView(box)
+        val dialog = GeSheetBuilder(context).setTitle(job.displayTitle()).setView(box)
             .setNegativeButton("Annulla", null).setPositiveButton("Aggiungi", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {

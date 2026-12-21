@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.messaggi
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import androidx.appcompat.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -157,7 +158,7 @@ class MessagesActivity : AppCompatActivity() {
             content.addView(field, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, if (field.minLines > 1) dp(92) else dp(50)))
         }
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle(template.title)
             .setView(ScrollView(this).apply { addView(content) })
             .setPositiveButton("Genera", null)
@@ -223,7 +224,7 @@ class MessagesActivity : AppCompatActivity() {
                 setOnClickListener { shareText(field.text.toString()) }
             })
         }
-        AlertDialog.Builder(this)
+        GeSheetBuilder(this)
             .setTitle(template.title)
             .setView(box)
             .setPositiveButton("Chiudi", null)
@@ -272,7 +273,7 @@ class MessagesActivity : AppCompatActivity() {
         }
         body.addView(HorizontalScrollView(this).apply { addView(variableRow) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)))
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle(if (item.id > 0) "Modifica modello" else "Nuovo modello")
             .setView(ScrollView(this).apply { addView(body) })
             .setPositiveButton("Salva", null)

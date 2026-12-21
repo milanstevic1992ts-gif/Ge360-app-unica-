@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.agenda
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.Manifest
@@ -567,7 +568,7 @@ class AgendaActivity : AppCompatActivity() {
         val hasAdvanced = entry.priority == AgendaEntry.HIGH || entry.repeat != AgendaEntry.REPEAT_NONE ||
             entry.reminderLeadMinutes > 0 || entry.clientGe360Id.isNotBlank() || entry.jobsiteGe360Id.isNotBlank()
         geAdvancedSection(form, advanced, hasAdvanced, "Collegamenti e priorità")
-        val dialog = MaterialAlertDialogBuilder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle((if (entry.title.isBlank()) "Nuovo" else "Modifica") + when (entry.kind) {
                 AgendaEntry.NOTE -> " · Nota"
                 AgendaEntry.TASK -> " · Attività"

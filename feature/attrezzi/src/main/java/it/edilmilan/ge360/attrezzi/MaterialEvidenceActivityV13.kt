@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.attrezzi
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import androidx.appcompat.app.AlertDialog
 import android.os.Bundle
 import android.text.InputType
@@ -378,7 +379,7 @@ class MaterialEvidenceActivityV13 : AppCompatActivity() {
             addView(label("Copia il valore verificato dalla fattura. " +
                 "Non viene ripartito il totale OCR, e non si crea un movimento Spese.", 11f))
         }
-        val dialog = AlertDialog.Builder(this).setTitle("Costo documentato · V15")
+        val dialog = GeSheetBuilder(this).setTitle("Costo documentato · V15")
             .setView(ScrollView(this).apply { addView(form) })
             .setNegativeButton("Chiudi", null)
             .setPositiveButton("CONTINUA", null).create()
@@ -455,7 +456,7 @@ class MaterialEvidenceActivityV13 : AppCompatActivity() {
             addView(label("Il prezzo budget rimane associato a questa revisione. " +
                 "Una nuova previsione richiede una nuova conferma economica.", 11f))
         }
-        val dialog = AlertDialog.Builder(this).setTitle("Budget materiali · V15")
+        val dialog = GeSheetBuilder(this).setTitle("Budget materiali · V15")
             .setView(ScrollView(this).apply { addView(form) })
             .setNegativeButton("Chiudi", null)
             .setPositiveButton("CONTINUA", null).create()
@@ -555,7 +556,7 @@ class MaterialEvidenceActivityV13 : AppCompatActivity() {
             addView(label("La stessa merce può comparire su entrambi i documenti. " +
                 "La quantità abbinata NON viene aggiunta due volte.", 11f))
         }
-        val dialog = AlertDialog.Builder(this).setTitle("Riconciliazione V14")
+        val dialog = GeSheetBuilder(this).setTitle("Riconciliazione V14")
             .setView(ScrollView(this).apply { addView(form) })
             .setNegativeButton("Chiudi", null)
             .setPositiveButton("CONFRONTA", null).create()
@@ -656,7 +657,7 @@ class MaterialEvidenceActivityV13 : AppCompatActivity() {
             field("QUANTITÀ VERIFICATA SUL DOCUMENTO", quantity)
             addView(label("Non vengono generati acquisti da OCR o da descrizioni simili.", 11f))
         }
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle("Collega documento e materiale")
             .setView(ScrollView(this).apply { addView(form) })
             .setNegativeButton("Indietro", null)

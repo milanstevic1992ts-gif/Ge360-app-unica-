@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.preventivi
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
@@ -811,7 +812,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
             addView(length, lp())
             addView(width, lp(top = GeSpace.SM))
         }
-        AlertDialog.Builder(this)
+        GeSheetBuilder(this)
             .setTitle("Calcola i metri quadri")
             .setView(box)
             .setNegativeButton("Annulla", null)
@@ -1298,7 +1299,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
             setPadding(dp(GeSpace.XL), dp(GeSpace.SM), dp(GeSpace.XL), 0)
             addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        AlertDialog.Builder(this)
+        GeSheetBuilder(this)
             .setTitle(title)
             .setView(box)
             .setNegativeButton("Annulla", null)
@@ -1322,7 +1323,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
         list.adapter = listAdapter
         box.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             if (options.size > 6) dp(360) else ViewGroup.LayoutParams.WRAP_CONTENT))
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle(title)
             .setView(box)
             .setNegativeButton("Annulla", null)

@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.jarvis
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
@@ -303,7 +304,7 @@ class VoiceTrainerFlow(
         }
         refresh()
 
-        val dialog = AlertDialog.Builder(activity)
+        val dialog = GeSheetBuilder(activity)
             .setTitle(title)
             .setView(root)
             .setPositiveButton("CONTINUA", null)

@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.giornata
 
+import it.edilmilan.ge360.core.common.ui.geButton
 import android.content.DialogInterface
 import android.content.Intent
 import android.os.Looper
@@ -44,9 +45,9 @@ class CollaboratorScreenTest {
         fail("Schermata non aggiornata")
     }
 
-    private fun dialog(): AlertDialog {
+    private fun dialog(): android.app.Dialog {
         shadowOf(Looper.getMainLooper()).idle()
-        return ShadowDialog.getLatestDialog() as AlertDialog
+        return ShadowDialog.getLatestDialog()
     }
 
     @Test fun compensationDialogWritesOneExpense() {
@@ -67,7 +68,7 @@ class CollaboratorScreenTest {
         assertEquals("550,50", amount.text.toString())
         amount.setText("550.50")
         assertEquals("550.50", amount.text.toString())
-        form.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        form.geButton(DialogInterface.BUTTON_POSITIVE)!!.performClick()
         assertFalse(form.isShowing)
         FinanceStore(app).use { assertEquals(550.50, it.all().single().amount, 0.0) }
         controller.pause().stop().destroy()
@@ -101,12 +102,12 @@ class CollaboratorScreenTest {
         amount.setText("550.50")
         assertEquals("550.50", amount.text.toString())
         amount.setText("550,50")
-        form.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        form.geButton(DialogInterface.BUTTON_POSITIVE)!!.performClick()
         waitFor { dialog() !== form }
         assertTrue(form.isShowing)
         assertFalse(activity.isFinishing)
         FinanceStore(app).use { assertEquals(1, it.all().size) }
-        val confirm = dialog().getButton(DialogInterface.BUTTON_POSITIVE)
+        val confirm = dialog().geButton(DialogInterface.BUTTON_POSITIVE)!!
         assertEquals("È un altro pagamento", confirm.text.toString())
         confirm.performClick()
         waitFor { !form.isShowing }
@@ -132,8 +133,8 @@ class CollaboratorScreenTest {
 
     private fun View.labels() = views(this).filterIsInstance<TextView>()
     private fun View.click(label: String) = labels().first { it.text == label }.performClick()
-    private fun AlertDialog.fields() = views(window!!.decorView).filterIsInstance<EditText>().toList()
-    private fun AlertDialog.submit() {
+    private fun android.app.Dialog.fields() = views(window!!.decorView).filterIsInstance<EditText>().toList()
+    private fun android.app.Dialog.submit() {
         getButton(DialogInterface.BUTTON_POSITIVE).performClick()
         waitFor { !isShowing }
     }

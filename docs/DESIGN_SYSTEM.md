@@ -91,6 +91,8 @@ Se un valore non c'è, quasi sempre serve quello più vicino, non uno nuovo.
 | `geHeroCard()` | card scura in cima alla schermata; si aggiorna con `show()` e `setAction()` |
 | `geProgressLine(done, total)` | barra "fatto su totale", il numero va sempre scritto accanto |
 | `geBottomSheet(title, subtitle) { body, sheet -> }` | pannello dal basso al posto dei popup con un form dentro |
+| `GeSheetBuilder(context)` | stessi metodi di `MaterialAlertDialogBuilder` (titolo, vista, bottoni, `create()`, `getButton`) ma apre un pannello dal basso: per portare un form cambiando solo il nome del builder |
+| `dialog.geButton(which)` | bottone di un popup o di un pannello con la stessa chiamata (test) |
 
 `scripts/verify-design-system.sh` protegge le schermate gia' migrate: niente
 `dp(numero)`, niente colori esadecimali, niente `setView` nei popup. L'elenco

@@ -258,9 +258,17 @@ fun Context.geBottomSheet(
     title: String,
     subtitle: String? = null,
     content: (body: LinearLayout, sheet: BottomSheetDialog) -> Unit
-): BottomSheetDialog {
+): BottomSheetDialog = fillBottomSheet(BottomSheetDialog(this), title, subtitle, content)
+
+internal fun <T : BottomSheetDialog> Context.fillBottomSheet(
+    sheet: T,
+    title: String,
+    subtitle: String?,
+    content: (body: LinearLayout, sheet: T) -> Unit,
+    /** False when the content has its own scrolling list: no outer scroll, no drag to close. */
+    scrollable: Boolean = true
+): T {
     Ge360Brand.sync(this)
-    val sheet = BottomSheetDialog(this)
     val radius = dp(GeRadius.CARD + GeSpace.XS).toFloat()
     val column = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -288,10 +296,14 @@ fun Context.geBottomSheet(
     }
     content(body, sheet)
     column.addView(body)
-    sheet.setContentView(ScrollView(this).apply {
+    if (scrollable) sheet.setContentView(ScrollView(this).apply {
         isFillViewport = true
         addView(column)
-    })
+    }) else {
+        sheet.setContentView(column)
+        // The list scrolls by itself; dragging the sheet would steal its gestures.
+        sheet.behavior.isDraggable = false
+    }
     sheet.setOnShowListener {
         // Il contenitore di Material ha un fondo suo: lo togliamo per vedere gli angoli.
         sheet.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)
@@ -300,4 +312,115 @@ fun Context.geBottomSheet(
     sheet.behavior.skipCollapsed = true
     sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
     return sheet
+}
+
+// ---------------------------------------------------------------------------
+// Builder compatibile con i popup
+// ---------------------------------------------------------------------------
+
+/**
+ * Stessi metodi di `MaterialAlertDialogBuilder`, ma apre un [geBottomSheet].
+ *
+ * Serve a portare i form dentro i popup (setView) nei pannelli dal basso
+ * cambiando solo il nome del builder: titolo, vista, bottoni e listener
+ * restano identici. Come in un popup, toccare un bottone chiama il listener e
+ * poi chiude il pannello.
+ *
+ * Non sostituisce i popup di conferma o di sola lettura (setMessage senza
+ * vista): quelli restano popup, e' giusto che interrompano.
+ */
+class GeSheetBuilder(private val context: Context) {
+    private class Action(val label: CharSequence, val listener: android.content.DialogInterface.OnClickListener?, val which: Int)
+
+    private var title: CharSequence = ""
+    private var message: CharSequence? = null
+    private var view: View? = null
+    private var positive: Action? = null
+    private var negative: Action? = null
+    private var neutral: Action? = null
+    private var cancelable = true
+    private var onDismiss: android.content.DialogInterface.OnDismissListener? = null
+    private var onCancel: android.content.DialogInterface.OnCancelListener? = null
+
+    fun setTitle(value: CharSequence?): GeSheetBuilder = apply { title = value ?: "" }
+    fun setTitle(value: Int): GeSheetBuilder = apply { title = context.getString(value) }
+    fun setMessage(value: CharSequence?): GeSheetBuilder = apply { message = value }
+    fun setMessage(value: Int): GeSheetBuilder = apply { message = context.getString(value) }
+    fun setView(value: View?): GeSheetBuilder = apply { view = value }
+    fun setCancelable(value: Boolean): GeSheetBuilder = apply { cancelable = value }
+    fun setOnDismissListener(listener: android.content.DialogInterface.OnDismissListener?): GeSheetBuilder = apply { onDismiss = listener }
+    fun setOnCancelListener(listener: android.content.DialogInterface.OnCancelListener?): GeSheetBuilder = apply { onCancel = listener }
+
+    fun setPositiveButton(label: CharSequence, listener: android.content.DialogInterface.OnClickListener?): GeSheetBuilder =
+        apply { positive = Action(label, listener, android.content.DialogInterface.BUTTON_POSITIVE) }
+    fun setPositiveButton(label: Int, listener: android.content.DialogInterface.OnClickListener?): GeSheetBuilder =
+        setPositiveButton(context.getString(label), listener)
+    fun setNegativeButton(label: CharSequence, listener: android.content.DialogInterface.OnClickListener?): GeSheetBuilder =
+        apply { negative = Action(label, listener, android.content.DialogInterface.BUTTON_NEGATIVE) }
+    fun setNegativeButton(label: Int, listener: android.content.DialogInterface.OnClickListener?): GeSheetBuilder =
+        setNegativeButton(context.getString(label), listener)
+    fun setNeutralButton(label: CharSequence, listener: android.content.DialogInterface.OnClickListener?): GeSheetBuilder =
+        apply { neutral = Action(label, listener, android.content.DialogInterface.BUTTON_NEUTRAL) }
+    fun setNeutralButton(label: Int, listener: android.content.DialogInterface.OnClickListener?): GeSheetBuilder =
+        setNeutralButton(context.getString(label), listener)
+
+    fun create(): GeSheetDialog {
+        val hasList = view?.let { containsList(it) } == true
+        val sheet = context.fillBottomSheet(GeSheetDialog(context), title.toString(), null, scrollable = !hasList, content = { body, opened ->
+            message?.takeIf { it.isNotBlank() }?.let { body.addView(context.geSignatureText(it.toString(), GeType.BODY)) }
+            view?.let { content ->
+                (content.parent as? ViewGroup)?.removeView(content)
+                body.addView(content)
+            }
+            fun button(action: Action, primary: Boolean): MaterialButton = MaterialButton(context).apply {
+                text = action.label
+                if (primary) applyGe360Primary() else applyGe360Secondary()
+                // Default as in a popup: listener, then close. Code that validates first
+                // replaces this with getButton(which).setOnClickListener { ... }.
+                setOnClickListener {
+                    action.listener?.onClick(opened, action.which)
+                    opened.dismiss()
+                }
+                opened.buttons[action.which] = this
+            }
+            val buttons = listOfNotNull(neutral?.let { button(it, false) }, negative?.let { button(it, false) },
+                positive?.let { button(it, true) })
+            if (buttons.isNotEmpty()) body.addView(context.geActionBar(*buttons.toTypedArray()))
+        })
+        sheet.setCancelable(cancelable)
+        onDismiss?.let { sheet.setOnDismissListener(it) }
+        onCancel?.let { sheet.setOnCancelListener(it) }
+        return sheet
+    }
+
+    fun show(): GeSheetDialog = create().also { it.show() }
+
+    private fun containsList(root: View): Boolean = when (root) {
+        is android.widget.AbsListView, is androidx.recyclerview.widget.RecyclerView -> true
+        is ViewGroup -> (0 until root.childCount).any { containsList(root.getChildAt(it)) }
+        else -> false
+    }
+}
+
+/**
+ * Pannello creato da [GeSheetBuilder]. Come `AlertDialog`, espone [getButton]:
+ * il codice che controlla i campi prima di chiudere continua a funzionare.
+ */
+class GeSheetDialog internal constructor(context: Context) : BottomSheetDialog(context) {
+    internal val buttons = mutableMapOf<Int, MaterialButton>()
+
+    /** Bottone del pannello; uno invisibile e scollegato se quel bottone non esiste. */
+    fun getButton(which: Int): android.widget.Button =
+        buttons[which] ?: MaterialButton(context).apply { visibility = View.GONE }
+}
+
+/**
+ * Bottone di un popup classico o di un [GeSheetDialog], con la stessa chiamata.
+ * Serve soprattutto ai test, che non devono sapere quale dei due si e' aperto.
+ */
+fun android.app.Dialog.geButton(which: Int): android.widget.Button? = when (this) {
+    is GeSheetDialog -> getButton(which)
+    is androidx.appcompat.app.AlertDialog -> getButton(which)
+    is android.app.AlertDialog -> getButton(which)
+    else -> null
 }

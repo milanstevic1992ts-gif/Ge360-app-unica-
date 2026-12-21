@@ -127,7 +127,7 @@ class AgentInboxActivity : AppCompatActivity() {
         val approve = decision == "approved"
         val warning = if (row.sourceStatus == "historical_unverified")
             "\nIl PDF potrebbe essere una versione storica." else ""
-        AlertDialog.Builder(this).setTitle(if (approve) "Registrare approvazione?" else "Registrare rifiuto?")
+        GeSheetBuilder(this).setTitle(if (approve) "Registrare approvazione?" else "Registrare rifiuto?")
             .setMessage("La decisione è definitiva per questo risultato e non modifica fatture, pagamenti, cantieri o documenti." + warning)
             .setView(note).setNegativeButton("Annulla", null)
             .setPositiveButton("Conferma") { _, _ ->

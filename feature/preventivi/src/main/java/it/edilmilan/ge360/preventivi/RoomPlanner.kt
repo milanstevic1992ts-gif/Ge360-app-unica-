@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.preventivi
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import androidx.appcompat.app.AlertDialog
 import android.content.ContentValues
 import android.content.Context
@@ -647,7 +648,7 @@ object RoomPlanner {
             renderChecklist(newType)
         })
 
-        val dialog = AlertDialog.Builder(context)
+        val dialog = GeSheetBuilder(context)
             .setTitle(if (isNew) "Nuovo ambiente" else "Modifica ${room.name}")
             .setView(ScrollView(context).apply { addView(root) })
             .setPositiveButton("Applica", null)

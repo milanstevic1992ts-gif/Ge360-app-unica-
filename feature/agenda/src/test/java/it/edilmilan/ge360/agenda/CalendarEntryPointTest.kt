@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.agenda
 
+import it.edilmilan.ge360.core.common.ui.geButton
 import android.content.Context
 import android.os.Looper
 import android.content.res.Configuration
@@ -53,7 +54,7 @@ class CalendarEntryPointTest {
         assertEquals(LinearLayout.VERTICAL, (create.parent as LinearLayout).orientation)
         assertTrue(create.minimumHeight >= GeTouch.COMFORTABLE * activity.resources.displayMetrics.density - 1)
         create.performClick()
-        val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+        val dialog = ShadowDialog.getLatestDialog()
         shadowOf(Looper.getMainLooper()).idle()
         val views = descendants(dialog.window!!.decorView).toList()
         for (label in listOf("Titolo", "Dettagli (facoltativi)")) {
@@ -68,7 +69,7 @@ class CalendarEntryPointTest {
             val field = views.filterIsInstance<android.widget.EditText>().single { it.id == target }
             assertTrue(field.minimumHeight >= 48 * activity.resources.displayMetrics.density - 1)
             if (label == "Titolo") {
-                dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+                dialog.geButton(DialogInterface.BUTTON_POSITIVE)!!.performClick()
                 assertEquals("Inserisci un testo", field.error.toString())
                 assertTrue(dialog.isShowing)
             }
@@ -87,15 +88,15 @@ class CalendarEntryPointTest {
         store.save(item)
         val entry = descendants(activity.window.decorView).filterIsInstance<TextView>().first { it.text == "Google Calendar" }
         val preferences = activity.getSharedPreferences("calendar-link", Context.MODE_PRIVATE)
-        fun dialog() = ShadowDialog.getLatestDialog() as AlertDialog
+        fun dialog() = ShadowDialog.getLatestDialog()
         entry.performClick()
-        assertEquals("Attiva e sincronizza", dialog().getButton(DialogInterface.BUTTON_POSITIVE).text.toString())
-        dialog().getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
+        assertEquals("Attiva e sincronizza", dialog().geButton(DialogInterface.BUTTON_POSITIVE)!!.text.toString())
+        dialog().geButton(DialogInterface.BUTTON_NEGATIVE)!!.performClick()
         shadowOf(Looper.getMainLooper()).idle()
         assertFalse(preferences.getBoolean("enabled", false))
         preferences.edit().putBoolean("enabled", true).commit()
         entry.performClick()
-        dialog().getButton(DialogInterface.BUTTON_NEUTRAL).performClick()
+        dialog().geButton(DialogInterface.BUTTON_NEUTRAL)!!.performClick()
         shadowOf(Looper.getMainLooper()).idle()
         assertFalse(preferences.getBoolean("enabled", true))
         assertTrue(store.list().any { it.id == item.id && it.title == item.title })

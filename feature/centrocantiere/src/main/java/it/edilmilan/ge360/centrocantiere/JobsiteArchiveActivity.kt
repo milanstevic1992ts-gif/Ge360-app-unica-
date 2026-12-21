@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.centrocantiere
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.app.Activity
 import androidx.appcompat.app.AlertDialog
 import android.content.Intent
@@ -292,7 +293,7 @@ class JobsiteArchiveActivity : AppCompatActivity() {
         val note = EditText(this).apply { setText(value.note); hint = "Nota / versione / riferimento"; minLines = 2; gravity = Gravity.TOP }
         body.addView(title, full(dp(54)))
         body.addView(note, full(dp(82)))
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle(if (value.category == JobsiteArchiveCategories.PLAN) "Salva planimetria" else "Salva documento cliente")
             .setView(body)
             .setPositiveButton("Salva", null)
@@ -380,7 +381,7 @@ class JobsiteArchiveActivity : AppCompatActivity() {
         body.addView(priority, full(dp(52)))
         body.addView(pinned)
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle(if (source == null) if (internal) "Nuovo appunto interno" else "Nuovo appunto cliente" else "Modifica appunto")
             .setView(ScrollView(this).apply { addView(body) })
             .setPositiveButton("Salva", null)

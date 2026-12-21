@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.scanner
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import androidx.appcompat.app.AlertDialog
 import android.content.Intent
 import android.graphics.Typeface
@@ -303,7 +304,7 @@ class FirActivity : AppCompatActivity() {
         }
         content.addView(verified)
 
-        val dialog = MaterialAlertDialogBuilder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle(if (record.id > 0) "Modifica FIR" else "Nuovo FIR")
             .setView(ScrollView(this).apply { addView(content) })
             .setPositiveButton("Salva", null)
@@ -487,7 +488,7 @@ class FirActivity : AppCompatActivity() {
             setOnClickListener { confirmDelete(record) }
         })
 
-        AlertDialog.Builder(this)
+        GeSheetBuilder(this)
             .setView(ScrollView(this).apply { addView(body) })
             .setPositiveButton("Chiudi", null)
             .show()

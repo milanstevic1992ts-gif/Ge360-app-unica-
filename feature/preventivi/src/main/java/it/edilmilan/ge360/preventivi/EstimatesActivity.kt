@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.preventivi
 
+import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.app.Activity
 import androidx.appcompat.app.AlertDialog
 import android.content.Intent
@@ -432,7 +433,7 @@ class EstimatesActivity : AppCompatActivity() {
             box.addView(TextView(this).apply {
                 text = "Verifica tecnica già registrata: " + variant.reviewReason
             })
-            AlertDialog.Builder(this).setTitle("Variante già verificata")
+            GeSheetBuilder(this).setTitle("Variante già verificata")
                 .setView(ScrollView(this).apply { addView(box) })
                 .setPositiveButton("APRI ECONOMIA") { _, _ ->
                     openMetricVariantEconomics(estimateGe360Id, variant)
@@ -450,7 +451,7 @@ class EstimatesActivity : AppCompatActivity() {
         }
         box.addView(note)
         box.addView(confirm)
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle("Verifica tecnica variante")
             .setView(ScrollView(this).apply { addView(box) })
             .setNegativeButton("Annulla", null)
@@ -530,7 +531,7 @@ class EstimatesActivity : AppCompatActivity() {
         box.addView(price)
         box.addView(reason)
         box.addView(confirm)
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle("Nuova proposta economica variante")
             .setView(ScrollView(this).apply { addView(box) })
             .setNegativeButton("Annulla", null)
@@ -659,7 +660,7 @@ class EstimatesActivity : AppCompatActivity() {
                     }.joinToString("\n")
                 textSize = 14f
             })
-            AlertDialog.Builder(this).setTitle("Accordo esterno annotato")
+            GeSheetBuilder(this).setTitle("Accordo esterno annotato")
                 .setView(ScrollView(this).apply { addView(box) })
                 .setPositiveButton(if (latest?.status == MetricAgreementCorrectionV5.STATUS_PROPOSED)
                     "APRI PROPOSTA" else "NUOVA RETTIFICA") { _, _ ->
@@ -694,7 +695,7 @@ class EstimatesActivity : AppCompatActivity() {
         box.addView(date)
         box.addView(note)
         box.addView(confirm)
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle("Annota accordo esterno")
             .setView(ScrollView(this).apply { addView(box) })
             .setNegativeButton("Annulla", null)
@@ -757,7 +758,7 @@ class EstimatesActivity : AppCompatActivity() {
         root.addView(amount)
         root.addView(reason)
         root.addView(confirm)
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle("Proponi rettifica economica")
             .setView(ScrollView(this).apply { addView(root) })
             .setNegativeButton("Annulla", null)
@@ -810,7 +811,7 @@ class EstimatesActivity : AppCompatActivity() {
         })
         addAgreementFiles(root, quoteId, economic.ge360Id, correction.ge360Id)
         if (correction.status == MetricAgreementCorrectionV5.STATUS_ATTESTED) {
-            AlertDialog.Builder(this).setTitle("Rettifica annotata")
+            GeSheetBuilder(this).setTitle("Rettifica annotata")
                 .setView(ScrollView(this).apply { addView(root) })
                 .setPositiveButton("NUOVA RETTIFICA") { _, _ ->
                     proposeAgreementCorrection(quoteId, economic)
@@ -840,7 +841,7 @@ class EstimatesActivity : AppCompatActivity() {
         root.addView(date)
         root.addView(note)
         root.addView(confirm)
-        val dialog = AlertDialog.Builder(this).setTitle("Annota accordo rettificato")
+        val dialog = GeSheetBuilder(this).setTitle("Annota accordo rettificato")
             .setView(ScrollView(this).apply { addView(root) })
             .setNegativeButton("Annulla", null)
             .setPositiveButton("CONFERMA RETTIFICA", null)
@@ -1021,7 +1022,7 @@ class EstimatesActivity : AppCompatActivity() {
             r.finalNotes = notes.text.toString().trim()
         }
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle(if (r.id > 0) "Modifica ${r.number}" else "Nuovo preventivo")
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton(if (r.id == 0L) "Aggiungi lavorazioni" else "Salva", null)
@@ -1598,7 +1599,7 @@ class EstimatesActivity : AppCompatActivity() {
         }
         content.addView(quickText("Verifica quantità, unità e prezzo. Un prezzo senza unità non viene interpretato come tariffa per m²/ml. Se manca un dato, inseriscilo tu. Zero richiede conferma esplicita.", 12))
         suggest()
-        val dialog = AlertDialog.Builder(this).setTitle("Conferma lavorazione")
+        val dialog = GeSheetBuilder(this).setTitle("Conferma lavorazione")
             .setView(ScrollView(this).apply { addView(content) }).setNegativeButton("Annulla", null)
             .setPositiveButton("Conferma", null).create()
         dialog.setOnShowListener {
@@ -1650,7 +1651,7 @@ class EstimatesActivity : AppCompatActivity() {
             root.addView(quickText(label, 13)); root.addView(field, lp52())
         }
         root.addView(quickText("Misure lorde rettangolari: porte e finestre non sottratte. Disponibili fino alla chiusura del carrello; per conservarle usa il configuratore ambienti.", 13))
-        val dialog = AlertDialog.Builder(this).setTitle("Misura ambiente").setView(ScrollView(this).apply { addView(root) })
+        val dialog = GeSheetBuilder(this).setTitle("Misura ambiente").setView(ScrollView(this).apply { addView(root) })
             .setNegativeButton("Annulla", null).setPositiveButton("Calcola", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -1723,7 +1724,7 @@ class EstimatesActivity : AppCompatActivity() {
     private fun saveCustomPackage(codes: List<String>, onSaved: () -> Unit = {}) {
         if (codes.isEmpty()) { toast("Seleziona almeno una lavorazione"); return }
         val input = EditText(this).apply { hint = "Nome del pacchetto"; isSingleLine = true }
-        val dialog = AlertDialog.Builder(this).setTitle("Salva modello personale")
+        val dialog = GeSheetBuilder(this).setTitle("Salva modello personale")
             .setMessage("Memorizza solo le lavorazioni. Quantità e prezzi verranno verificati ogni volta. Modello locale su questo dispositivo.")
             .setView(input).setNegativeButton("Annulla", null).setPositiveButton("Salva", null).create()
         dialog.setOnShowListener {
@@ -2508,7 +2509,7 @@ class EstimatesActivity : AppCompatActivity() {
         root.addView(label("Sconto")); root.addView(dt, lp52()); root.addView(discount, lp52())
         root.addView(label("Maggiorazione")); root.addView(st, lp52()); root.addView(surcharge, lp52())
         root.addView(label("Arrotondamento (+/- €)")); root.addView(rounding, lp52())
-        val dialog = AlertDialog.Builder(this).setTitle("Correzioni del totale")
+        val dialog = GeSheetBuilder(this).setTitle("Correzioni del totale")
             .setView(ScrollView(this).apply { addView(root) }).setPositiveButton("Applica", null)
             .setNegativeButton("Annulla", null).create()
         dialog.setOnShowListener {
@@ -2680,7 +2681,7 @@ class EstimatesActivity : AppCompatActivity() {
         val isTechnical = item.priceListCode.startsWith(StandardWorkCatalog.PREFIX) ||
             item.priceListCode.startsWith(BathroomWorkCatalog.PREFIX) ||
             GuidedWorkCatalog.isGuidedCode(item.priceListCode)
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle(if (isTechnical) "Voce tecnica ${item.priceListCode}" else "Voce preventivo")
             .setView(ScrollView(this).apply { addView(root) })
             .setPositiveButton("Salva", null)
@@ -2873,7 +2874,7 @@ class EstimatesActivity : AppCompatActivity() {
             adapter = ArrayAdapter(this@EstimatesActivity, android.R.layout.simple_spinner_dropdown_item, EstimateStore.UNITS)
         }
         listOf<View>(name, category, unit, price).forEach { root.addView(it, lp52()) }
-        val dialog = AlertDialog.Builder(this)
+        val dialog = GeSheetBuilder(this)
             .setTitle("Nuova voce prezzario")
             .setView(root)
             .setPositiveButton("Salva", null)
@@ -2983,7 +2984,7 @@ class EstimatesActivity : AppCompatActivity() {
             })
             addView(field)
         }
-        val dialog = AlertDialog.Builder(this).setTitle("Calcola acconto e saldo")
+        val dialog = GeSheetBuilder(this).setTitle("Calcola acconto e saldo")
             .setView(content).setNegativeButton("Annulla", null).setPositiveButton("Calcola", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
