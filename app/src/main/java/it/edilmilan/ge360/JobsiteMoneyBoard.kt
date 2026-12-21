@@ -56,14 +56,14 @@ internal object LiveRules {
 
     private fun greeting(name: String) = if (name.isBlank()) "Buongiorno" else "Buongiorno $name"
 
-    fun sal(name: String, title: String, amount: Long, progress: Int?, done: String?, next: String?) =
+    fun sal(name: String, title: String, amount: Long, progress: Int?, done: String?, next: String?, vat: Boolean = false) =
         buildString {
             require(amount > 0 && title.isNotBlank())
             append("${greeting(name)},\n")
             progress?.let { append("Avanzamento lavori al $it%. ") }
             if (!done.isNullOrBlank()) append("Fase completata: $done. ")
             if (!next.isNullOrBlank()) append("Prossima fase: $next. ")
-            append("Come d’accordo le chiedo ${euro(amount)} per $title. Grazie!")
+            append("Come d’accordo le chiedo ${euro(amount)}${if (vat) " + IVA" else ""} per $title. Grazie!")
         }
 
     fun extra(name: String, work: String, quantity: String, price: Long, change: Long, total: Long) =

@@ -5,7 +5,7 @@ import java.math.RoundingMode
 import java.util.Locale
 
 /** Le fasi sono indicative. La scadenza dipende dal valore effettivamente eseguito. */
-internal object EstimatePaymentPlan {
+object EstimatePaymentPlan {
     data class Rate(val percent: Int, val amount: BigDecimal?, val condition: String) {
         val price: String get() = amount?.let { String.format(Locale.ITALY, "€ %,.2f + IVA", it) } ?: "Importo da definire"
     }

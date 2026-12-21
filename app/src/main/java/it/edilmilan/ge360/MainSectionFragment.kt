@@ -50,6 +50,7 @@ import it.edilmilan.ge360.planimetrie.FloorPlanEditorActivity
 import it.edilmilan.ge360.planimetrie.FloorPlanStore
 import it.edilmilan.ge360.planimetrie.FloorPlansActivity
 import it.edilmilan.ge360.preventivi.EstimateDashboard
+import it.edilmilan.ge360.preventivi.EstimateLifecycleUi
 import it.edilmilan.ge360.preventivi.EstimateStore
 import it.edilmilan.ge360.preventivi.EstimatesActivity
 import it.edilmilan.ge360.preventivi.SimpleEstimateActivity
@@ -265,6 +266,11 @@ class MainSectionFragment : Fragment() {
                 listCard(row.displayClient(), detail, follow.badge.label, fill, ink) {
                     startActivity(SimpleEstimateActivity.newIntent(requireContext(), estimateId = row.ge360Id))
                 }
+                // Gia' inviato: la risposta del cliente si segna da qui.
+                if (follow.badge == EstimateDashboard.Badge.CALL || follow.badge == EstimateDashboard.Badge.SENT)
+                    secondaryButton(EstimateLifecycleUi.ACCEPT_LABEL + " · scegli l'inizio") {
+                        EstimateLifecycleUi.openAccepted(requireContext(), row.ge360Id)
+                    }
             }
         }
         secondaryButton("Tutti i preventivi") { open(EstimatesActivity::class.java) }

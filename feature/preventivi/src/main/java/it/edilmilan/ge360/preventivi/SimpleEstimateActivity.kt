@@ -919,6 +919,13 @@ class SimpleEstimateActivity : BaseGeActivity() {
                 color = Ge360Brand.OnInverse))
         }, lp(top = GeSpace.MD))
 
+        if (record.items.isNotEmpty() && pending.isEmpty()) body.addView(card(fill = Ge360Brand.SuccessSoft, stroke = Ge360Brand.Success,
+            onClick = ::acceptEstimate) {
+            addView(label(EstimateLifecycleUi.ACCEPT_LABEL, GeType.H3, bold = true, color = Ge360Brand.Success))
+            addView(label("Il cliente ha detto sì: scegli la data di inizio e crea il cantiere con le rate.",
+                GeType.BODY_SM, color = Ge360Brand.Text), lp(top = GeSpace.XS))
+        }, lp(top = GeSpace.MD))
+
         body.addView(linkText("Apri nell'editor completo") { openInFullEditor() }, lp(top = GeSpace.SM))
 
         footer.addView(LinearLayout(this).apply {
@@ -1039,6 +1046,11 @@ class SimpleEstimateActivity : BaseGeActivity() {
         if (!save()) return
         openFullEditor(record.ge360Id, pdf = true)
         finish()
+    }
+
+    private fun acceptEstimate() {
+        if ((record.id == 0L || hasEdits()) && !save()) return
+        if (EstimateLifecycleUi.openAccepted(this, record.ge360Id)) finish() else toast("Schermata di accettazione non disponibile")
     }
 
     private fun openInFullEditor() {

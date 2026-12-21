@@ -18,7 +18,7 @@ internal fun LiveJobsite.requestSal(data: LiveDataSet, sal: Sal) = with(screen) 
     if (cents <= 0 || sal.title.isBlank()) return@with alert("Completa il SAL in Lavori")
     val due = LiveRules.date(sal.dueDate)?.format(liveDate) ?: "da completare"
     val message = LiveRules.sal(data.client?.firstName.orEmpty(), sal.title, cents,
-        data.progress, data.done, data.next)
+        data.progress, data.done, data.next, PaymentRates.threshold(sal.note) != null)
     geBottomSheet("Richiedi · ${sal.title}", "Avanzamento · ${data.progress?.let { "$it%" } ?: "da completare"}") { body, sheet ->
         body.addView(geStatusRow(sal.title, "Scadenza · $due", LiveRules.euro(cents), GeTone.ACCENT))
         body.addView(geSectionLabel("Messaggio"))
@@ -48,6 +48,8 @@ internal fun LiveJobsite.payment(data: LiveDataSet, sal: Sal) = with(screen) {
     val amount = LiveRules.euro(Money.cents(sal.amount))
     geBottomSheet("Segna pagato", listOf(site.clientName, site.displayTitle()).filter { it.isNotBlank() }.joinToString(" · ")) { body, sheet ->
         body.addView(geStatusRow(sal.title, site.code, amount, GeTone.SUCCESS))
+        if (PaymentRates.threshold(sal.note) != null) body.addView(geSignatureText(
+            "Importo senza IVA: nel cantiere si registra questo, così il totale torna con il preventivo.", GeType.BODY_SM))
         var date = LocalDate.now(LiveJobsite.zone)
         val methods = listOf("Bonifico", "Contanti", "Assegno")
         var method = methods.first()

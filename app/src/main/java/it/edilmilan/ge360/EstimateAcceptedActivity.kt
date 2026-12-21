@@ -77,6 +77,8 @@ class EstimateAcceptedActivity : BaseGeActivity() {
     /** Prezzo concordato diverso dal totale del preventivo (vuoto = quello del preventivo). */
     private var agreedOther = false
     private var agreedText = ""
+    /** Le tre rate del preventivo come SAL del cantiere. */
+    private var withRates = true
     private lateinit var hero: it.edilmilan.ge360.core.common.ui.GeHeroCard
     private lateinit var priceBox: LinearLayout
 
@@ -84,6 +86,7 @@ class EstimateAcceptedActivity : BaseGeActivity() {
     private lateinit var durationDetail: TextView
     private lateinit var phasesBox: LinearLayout
     private lateinit var materialsBox: LinearLayout
+    private lateinit var ratesBox: LinearLayout
     private lateinit var createButton: com.google.android.material.button.MaterialButton
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -128,6 +131,30 @@ class EstimateAcceptedActivity : BaseGeActivity() {
             listOf(estimate.clientName, estimate.number, if (agreedValue() != null) "prezzo concordato" else "")
                 .filter { it.isNotBlank() }.joinToString(" · "))
         hero.action.visibility = View.GONE
+        renderRates()
+    }
+
+    /** Importi e date previste delle rate, con il prezzo concordato se c'e'. */
+    private fun renderRates() {
+        if (!::ratesBox.isInitialized) return
+        ratesBox.removeAllViews()
+        val plan = AcceptedJobPlanner.plan(items, start)
+        val rates = PaymentRatesSync.rates(estimate.copy(finalTotal = agreedValue() ?: estimate.finalTotal), start, plan.workingDays)
+        if (rates.isEmpty()) {
+            ratesBox.addView(geSignatureText("Rate non disponibili: manca il totale del preventivo.", GeType.BODY_SM))
+            return
+        }
+        rates.forEach { rate ->
+            ratesBox.addView(geStatusRow(rate.title, (if (rate.threshold == 100) "Alla consegna" else "Al ${rate.threshold}% dei lavori") +
+                " · prevista " + rate.due.format(dayLabel), LiveRules.euro(rate.cents) + " + IVA",
+                if (withRates) GeTone.ACCENT else GeTone.NEUTRAL))
+        }
+        ratesBox.addView(CheckBox(this).apply {
+            text = "Crea le tre rate e avvisami quando posso chiederle"
+            minHeight = dp(GeTouch.MINIMUM)
+            isChecked = withRates
+            setOnCheckedChangeListener { _, on -> withRates = on; renderRates() }
+        })
     }
 
     /** Il prezzo concordato scritto, se e' "altro prezzo" ed e' valido. */
@@ -212,6 +239,10 @@ class EstimateAcceptedActivity : BaseGeActivity() {
             }
         }.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.MD) } })
 
+        body.addView(geSectionLabel("Pagamenti · come nel preventivo"))
+        ratesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(ratesBox)
+
         body.addView(geSectionLabel("Fasi del lavoro · dal preventivo"))
         phasesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(phasesBox)
@@ -231,7 +262,7 @@ class EstimateAcceptedActivity : BaseGeActivity() {
         }.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.MD) } })
 
         body.addView(geSignatureText(
-            "Creo anche i promemoria: materiali da caricare la sera prima dell'inizio e il SAL a metà lavori.",
+            "Creo anche i promemoria: inizio del cantiere e materiali da caricare la sera prima.",
             GeType.BODY_SM, true).apply {
             setTextColor(Ge360Brand.Accent)
             background = brandRounded(Ge360Brand.PrimarySoft, Ge360Brand.PrimarySoft, GeRadius.SMALL, 0)
@@ -255,6 +286,7 @@ class EstimateAcceptedActivity : BaseGeActivity() {
         durationTitle.text = "${plan.workingDays} giorni lavorativi · stima"
         durationDetail.text = "Dal " + start.format(dayLabel) + " al " + plan.end.format(dayLabel) +
             " · si corregge in Piano lavorazioni"
+        renderRates()
         phasesBox.removeAllViews()
         if (plan.phases.isEmpty()) phasesBox.addView(geSignatureText("Nessuna voce inclusa nel preventivo.", GeType.BODY_SM))
         val windows = AcceptedJobPlanner.windows(plan, start)
@@ -323,6 +355,7 @@ class EstimateAcceptedActivity : BaseGeActivity() {
         val plan = AcceptedJobPlanner.plan(items, start)
         val startDay = start
         val crew = chosenTeam.toList()
+        val rates = withRates
         geLoad({
             val done = mutableListOf<String>()
             try {
@@ -371,6 +404,10 @@ class EstimateAcceptedActivity : BaseGeActivity() {
                         }
                 }
                 if (dated > 0) done += "$dated voci con data"
+                // 3c. Avanzamento a valore e rate del preventivo come SAL del cantiere.
+                PaymentRatesSync.createProgress(this, job, accepted)
+                val created = if (rates) PaymentRatesSync.create(this, job, accepted, startDay, plan.workingDays) else 0
+                if (created > 0) done += "$created rate"
                 // 4. Materiali da comprare.
                 ToolsStore(this).use { tools ->
                     plan.materials.forEach { m ->
@@ -381,7 +418,7 @@ class EstimateAcceptedActivity : BaseGeActivity() {
                 }
                 done += "${plan.materials.size} materiali da comprare"
                 // 5. Promemoria.
-                saveReminders(job, startDay, plan)
+                saveReminders(job, startDay, plan, halfway = !rates)
                 done += "promemoria"
                 job.code
             } catch (error: Exception) {
@@ -403,7 +440,7 @@ class EstimateAcceptedActivity : BaseGeActivity() {
         }
     }
 
-    private fun saveReminders(job: JobsiteRecord, startDay: LocalDate, plan: AcceptedJobPlanner.Plan) {
+    private fun saveReminders(job: JobsiteRecord, startDay: LocalDate, plan: AcceptedJobPlanner.Plan, halfway: Boolean) {
         val agenda = AgendaStore(this)
         val now = System.currentTimeMillis()
         fun at(day: LocalDate, hour: Int, minute: Int = 0) = day.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
@@ -416,7 +453,8 @@ class EstimateAcceptedActivity : BaseGeActivity() {
             title = "Domani parte ${job.code}: carica materiali e attrezzi", body = title,
             dueAt = evening, reminderEnabled = true, reminderLeadMinutes = 0,
             jobsiteGe360Id = job.ge360Id, clientGe360Id = job.clientGe360Id))
-        if (plan.workingDays >= 4) {
+        // Con le rate automatiche le date previste sono gia' in agenda come SAL.
+        if (halfway && plan.workingDays >= 4) {
             val middle = AcceptedJobPlanner.endDate(startDay, plan.workingDays / 2)
             agenda.save(AgendaEntry(kind = AgendaEntry.TASK, title = "SAL a metà lavori · ${job.code}", body = title,
                 dueAt = at(middle, 17), reminderEnabled = true, reminderLeadMinutes = 0,

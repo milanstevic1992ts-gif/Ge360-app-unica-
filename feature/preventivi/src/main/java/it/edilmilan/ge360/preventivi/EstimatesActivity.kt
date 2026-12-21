@@ -1252,6 +1252,16 @@ class EstimatesActivity : AppCompatActivity() {
             openPdfPreview(draft, unsaved = true, preservePreviewAmounts = true) { saveCart(true) }
         }.apply { contentDescription = "Anteprima PDF preventivo" }
         saveButton = quickButton("Salva") { saveCart(false) }
+        // Il cliente ha detto sì: data di inizio, rate e cantiere in una schermata.
+        if (r.id > 0) controls.addView(quickButton(EstimateLifecycleUi.ACCEPT_LABEL + " · scegli l'inizio", secondary = true) {
+            when {
+                !totalsValid || r.items.isEmpty() -> toast("Completa prima le lavorazioni")
+                EstimateUxAudit.hasCartEdits(r, source) -> toast("Salva prima le modifiche")
+                SimpleEstimatePricing.pendingItems(r).isNotEmpty() -> toast("Completa prima quantità e prezzi mancanti")
+                EstimateLifecycleUi.openAccepted(this, r.ge360Id) -> dialog.dismiss()
+                else -> toast("Schermata di accettazione non disponibile")
+            }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         controls.addView(LinearLayout(this).apply {
             val wide = resources.configuration.screenWidthDp >= 360 && resources.configuration.fontScale <= 1.25f
             orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL

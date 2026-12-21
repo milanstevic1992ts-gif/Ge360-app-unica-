@@ -93,6 +93,7 @@ class SiteLoadReminderReceiver : BroadcastReceiver() {
         Thread({
             try {
                 runCatching { SiteLoadReminders.notifyTomorrow(app) }
+                runCatching { PaymentRatesSync.evening(app) }
                 runCatching { SiteLoadReminders.schedule(app) }
             } finally {
                 done.finish()

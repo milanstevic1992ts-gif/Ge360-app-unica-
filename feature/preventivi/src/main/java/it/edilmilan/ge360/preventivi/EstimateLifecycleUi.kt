@@ -92,15 +92,17 @@ object EstimateLifecycleUi {
      * (build senza modulo app) resta il popup di sempre.
      */
     private fun acceptDialog(context: Context, estimate: EstimateRecord, onApplied: () -> Unit) {
-        if (estimate.ge360Id.isNotBlank()) {
-            val opened = runCatching {
-                context.startActivity(android.content.Intent().setClassName(context.packageName, ACCEPTED_SCREEN)
-                    .putExtra(ACCEPTED_EXTRA, estimate.ge360Id))
-            }.isSuccess
-            if (opened) return
-        }
+        if (openAccepted(context, estimate.ge360Id)) return
         classicAcceptDialog(context, estimate, onApplied)
     }
+
+    /** «Preventivo accettato»: prezzo concordato, data di inizio, rate e cantiere in una schermata. */
+    fun openAccepted(context: Context, estimateId: String): Boolean = estimateId.isNotBlank() && runCatching {
+        context.startActivity(android.content.Intent().setClassName(context.packageName, ACCEPTED_SCREEN)
+            .putExtra(ACCEPTED_EXTRA, estimateId))
+    }.isSuccess
+
+    const val ACCEPT_LABEL = "✓ Preventivo accettato"
 
     private const val ACCEPTED_SCREEN = "it.edilmilan.ge360.EstimateAcceptedActivity"
     private const val ACCEPTED_EXTRA = "it.edilmilan.ge360.extra.ACCEPT_ESTIMATE_ID"

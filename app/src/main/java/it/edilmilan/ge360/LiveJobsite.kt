@@ -102,8 +102,12 @@ internal class LiveJobsite(val screen: Activity, private val body: LinearLayout,
         fun read(context: Context, id: String): LiveDataSet {
             require(id.isNotBlank())
             val today = LocalDate.now(zone)
-            val (site, progress, milestones) = JobsiteStore(context).use {
-                Triple(requireNotNull(it.getByGe360Id(id)), it.progressSummary(id)?.percent, it.milestones(id))
+            val (site, progress, milestones) = JobsiteStore(context).use { jobs ->
+                val row = requireNotNull(jobs.getByGe360Id(id))
+                val percent = JobsiteWorkflowStore(context).use { PaymentRatesSync.progress(jobs, it, id) }
+                // Prima di mostrare i SAL: le rate che hanno raggiunto la soglia diventano «Da richiedere».
+                PaymentRatesSync.sync(jobs, id, percent)
+                Triple(row, percent, jobs.milestones(id))
             }
             val (quote, changes) = contract(context, id)
             val (client, delta, last) = ClientStore(context).use { store ->
