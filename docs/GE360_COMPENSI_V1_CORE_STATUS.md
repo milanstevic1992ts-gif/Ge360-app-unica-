@@ -18,7 +18,7 @@ Base originaria Android `main` verificata: `91bbf01808fce6acd375ef6f5525ff0d278f
 ## Vincoli importanti
 
 - Uno screenshot, una fattura o un riferimento documento **non** costituiscono pagamento. Il saldo rappresenta **pagamenti dichiarati manualmente** nella nuova schermata; non una verifica bancaria.
-- Le registrazioni di pagamenti preesistenti in `FinanceStore`, `SlobodanWeeklyPay` e `ExternalCollaboratorsActivity` non vengono importate o sovrascritte automaticamente. I dati dei due registri non vanno sommati senza riconciliazione.
+- Le registrazioni di pagamenti preesistenti in `FinanceStore`, `WeeklyPay` e `ExternalCollaboratorsActivity` non vengono importate o sovrascritte automaticamente. I dati dei due registri non vanno sommati senza riconciliazione.
 - I nuovi pagamenti non sono ancora transazioni Spese: non dichiarare contabilità unificata o doppio conteggio risolto a livello di bilancio.
 - L'allegato fattura viene registrato nel DocumentStore/Scanner e legato al maturato per UUID; il PDF resta contenuto nel backup Scanner. Nessuna fattura viene inviata a terzi.
 - Esiste ora un collegamento **esplicito** alle Spese già registrate: controllo UUID, tipo uscita aziendale, importo in centesimi, data e cantiere quando entrambi dichiarati. Il movimento resta nel `FinanceStore`, non viene duplicato.

@@ -28,7 +28,7 @@ internal object CollaboratorPolicy {
         !person.active -> null
         profile != null -> profile.rateCents.takeIf { profile.type == PersonnelPayType.WEEKLY }
         ExternalCollaboratorLedger.isExternal(person) -> null
-        person.name.trim().equals(SlobodanWeeklyPay.PERSON_NAME, true) -> SLOBODAN_WEEKLY_CENTS
+        person.name.trim().equals(WeeklyPay.PERSON_NAME, true) -> SLOBODAN_WEEKLY_CENTS
         else -> null
     }
 
@@ -52,7 +52,7 @@ internal object CollaboratorPolicy {
     }
 
     fun category(person: PersonnelRecord): String =
-        if (ExternalCollaboratorLedger.isExternal(person)) ExternalCollaboratorLedger.CATEGORY else SlobodanWeeklyPay.CATEGORY
+        if (ExternalCollaboratorLedger.isExternal(person)) ExternalCollaboratorLedger.CATEGORY else WeeklyPay.CATEGORY
 
     /** Names are unique in the archive: saving a homonym would replace the existing person. */
     fun nameTaken(name: String, ownId: String, people: List<PersonnelRecord>): Boolean =
@@ -70,7 +70,7 @@ internal object WeeklyPayReader {
              accruals: List<CompensationAccrualV1>): Week? {
         val cents = CollaboratorPolicy.weeklyCents(person, PersonnelPayRules.current(agreements, person.ge360Id)) ?: return null
         val state = CollaboratorPolicy.weekState(person.ge360Id, monday,
-            SlobodanWeeklyPay.isPaid(finance, person, monday), agreements, accruals) { ledger.balance(it).remainingCents }
+            WeeklyPay.isPaid(finance, person, monday), agreements, accruals) { ledger.balance(it).remainingCents }
         return Week(person, monday, cents, state)
     }
 

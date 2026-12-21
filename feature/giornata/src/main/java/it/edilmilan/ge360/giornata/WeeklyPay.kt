@@ -25,7 +25,15 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
-object SlobodanWeeklyPay {
+/**
+ * Weekly pay of any collaborator paid "a settimana".
+ *
+ * Was `SlobodanWeeklyPay`: it started for one person and became generic
+ * (amounts come from each person's pay profile). [PERSON_NAME] only seeds the
+ * very first collaborator on a new install; stored payment ids ("weekly-pay:")
+ * and the alarm action are unchanged, so nothing already saved is affected.
+ */
+object WeeklyPay {
     const val PERSON_NAME = "Slobodan"
     const val CATEGORY = "Collaboratori"
     private const val PAYMENT_PREFIX = "weekly-pay"
@@ -135,7 +143,7 @@ object PayReminders {
                 CompensationStore(app).use { ledger ->
                     val people = daily.personnel(activeOnly = true)
                     val agreements = ledger.agreements()
-                    val thisWeek = SlobodanWeeklyPay.weekStart(today)
+                    val thisWeek = WeeklyPay.weekStart(today)
                     val lastWeek = thisWeek.minusWeeks(1)
                     val weeks = buildList<WeeklyPayReader.Week> {
                         if (includeLastWeek) addAll(WeeklyPayReader.unpaid(people, lastWeek, finance, ledger).filter { week ->
@@ -147,7 +155,7 @@ object PayReminders {
                         if (today.dayOfWeek >= DayOfWeek.SATURDAY)
                             addAll(WeeklyPayReader.unpaid(people, thisWeek, finance, ledger))
                     }.map { week ->
-                        Due(week.person.name, "settimana " + SlobodanWeeklyPay.periodLabel(week.monday),
+                        Due(week.person.name, "settimana " + WeeklyPay.periodLabel(week.monday),
                             week.cents, week.monday.isBefore(thisWeek))
                     }
                     val months = WeeklyPayReader.unpaidMonths(people, agreements, finance.all(), today).map { (person, month) ->

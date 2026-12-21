@@ -63,7 +63,7 @@ class CollaboratorPolicyTest {
         assertEquals("acconto · bagno", ExternalCollaboratorLedger.userNote(FinanceRecord(note = "[Esterno:Idro] Idraulico · acconto · bagno"), plumber))
         assertEquals("", ExternalCollaboratorLedger.userNote(FinanceRecord(note = "[Esterno:Idro] Idraulico"), plumber))
         val weekly = FinanceRecord(ge360Id = "weekly-pay:p:2026-12-14", note = "Slobodan · paga settimanale · 14 dic – 20 dic · contanti")
-        assertEquals("contanti", SlobodanWeeklyPay.userNote(weekly))
-        assertEquals(monday, SlobodanWeeklyPay.weekOf(weekly))
+        assertEquals("contanti", WeeklyPay.userNote(weekly))
+        assertEquals(monday, WeeklyPay.weekOf(weekly))
     }
 }

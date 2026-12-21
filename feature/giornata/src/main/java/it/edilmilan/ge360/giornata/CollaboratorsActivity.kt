@@ -138,9 +138,9 @@ open class CollaboratorsActivity : AppCompatActivity() {
     }
 
     private fun read(daily: DailyStore, finance: FinanceStore, ledger: CompensationStore, jobs: JobsiteStore): Snapshot {
-        SlobodanWeeklyPay.ensurePersonnel(daily)
+        WeeklyPay.ensurePersonnel(daily)
         val today = LocalDate.now()
-        val monday = SlobodanWeeklyPay.weekStart(today)
+        val monday = WeeklyPay.weekStart(today)
         val agreements = ledger.agreements()
         val accruals = ledger.accruals()
         val owners = agreements.associate { it.ge360Id to it.collaboratorGe360Id }
@@ -162,15 +162,15 @@ open class CollaboratorsActivity : AppCompatActivity() {
             val profile = PersonnelPayRules.current(agreements, person.ge360Id)
             val linked = linkedExpenses[person.ge360Id].orEmpty()
             val payments = expenses.filter {
-                ExternalCollaboratorLedger.ownedBy(it, person) || SlobodanWeeklyPay.ownedBy(it, person) ||
+                ExternalCollaboratorLedger.ownedBy(it, person) || WeeklyPay.ownedBy(it, person) ||
                     MonthlyPay.ownedBy(it, person) || it.ge360Id in linked
             }.sortedWith(compareByDescending<FinanceRecord> { it.date }.thenByDescending { it.updatedAt })
             val weeklyIds = agreements.filter { it.collaboratorGe360Id == person.ge360Id && it.mode == CompensationMode.WEEKLY }
                 .map { it.ge360Id }.toSet()
-            val recordedWeeks = payments.filter { SlobodanWeeklyPay.ownedBy(it, person) }.mapNotNull { SlobodanWeeklyPay.weekOf(it) } +
+            val recordedWeeks = payments.filter { WeeklyPay.ownedBy(it, person) }.mapNotNull { WeeklyPay.weekOf(it) } +
                 accruals.filter { it.agreementGe360Id in weeklyIds && it.status != CompensationAccrualStatus.VOIDED }.map { it.periodStart } +
                 // The first week of a new person counts even before any payment.
-                listOfNotNull(PersonnelPayRules.since(agreements, person.ge360Id, PersonnelPayType.WEEKLY)?.let { SlobodanWeeklyPay.weekStart(it) })
+                listOfNotNull(PersonnelPayRules.since(agreements, person.ge360Id, PersonnelPayType.WEEKLY)?.let { WeeklyPay.weekStart(it) })
             val history = CollaboratorPolicy.knownWeeks(monday, WEEKS_SHOWN, recordedWeeks)
                 .mapNotNull { WeeklyPayReader.week(person, it, finance, ledger, agreements, accruals) }
             val current = history.firstOrNull { it.monday == monday }
@@ -196,7 +196,7 @@ open class CollaboratorsActivity : AppCompatActivity() {
         }
         val month = today.toString().take(7)
         val paid = expenses.filter { it.date.startsWith(month) &&
-            it.category in setOf(SlobodanWeeklyPay.CATEGORY, ExternalCollaboratorLedger.CATEGORY) }
+            it.category in setOf(WeeklyPay.CATEGORY, ExternalCollaboratorLedger.CATEGORY) }
             .fold(0L) { total, row -> Math.addExact(total, EconomicEngine.cents(row.amount)) }
         return Snapshot(rows, jobs.list().filter { it.status != JobsiteStore.STATUS_ARCHIVED }, paid, PieceworkPay.unregistered(events).size)
     }
@@ -277,7 +277,7 @@ open class CollaboratorsActivity : AppCompatActivity() {
 
     private fun payLines(box: LinearLayout, row: Row) {
         row.weeks.forEach { week ->
-            val label = "Settimana " + SlobodanWeeklyPay.periodLabel(week.monday)
+            val label = "Settimana " + WeeklyPay.periodLabel(week.monday)
             when (week.state) {
                 WeekPayState.PAID -> box.addView(settled(weekPaidText(row, week)))
                 WeekPayState.DUE -> box.addView(attention("$label: da registrare · " + money(week.cents)))
@@ -303,8 +303,8 @@ open class CollaboratorsActivity : AppCompatActivity() {
     }
 
     private fun weekPaidText(row: Row, week: WeeklyPayReader.Week): String {
-        val payment = row.payments.firstOrNull { SlobodanWeeklyPay.ownedBy(it, row.person) && SlobodanWeeklyPay.weekOf(it) == week.monday }
-        return "Settimana " + SlobodanWeeklyPay.periodLabel(week.monday) + ": " +
+        val payment = row.payments.firstOrNull { WeeklyPay.ownedBy(it, row.person) && WeeklyPay.weekOf(it) == week.monday }
+        return "Settimana " + WeeklyPay.periodLabel(week.monday) + ": " +
             if (payment == null) "pagata in Compensi" else "pagata " + money(EconomicEngine.cents(payment.amount)) + " il " + date(payment.date)
     }
 
@@ -373,7 +373,7 @@ open class CollaboratorsActivity : AppCompatActivity() {
         if (row.weekHistory.size < 2) return
         body.addView(geSectionLabel("Ultime settimane"))
         row.weekHistory.forEach { week ->
-            val label = "Settimana " + SlobodanWeeklyPay.periodLabel(week.monday)
+            val label = "Settimana " + WeeklyPay.periodLabel(week.monday)
             when (week.state) {
                 WeekPayState.PAID -> body.addView(settled(weekPaidText(row, week)))
                 WeekPayState.LEDGER_DUE -> body.addView(attention("$label: da saldare in Compensi"))
@@ -435,8 +435,8 @@ open class CollaboratorsActivity : AppCompatActivity() {
         val monthly = MonthlyPay.ownedBy(payment, row.person)
         when {
             // A weekly payment keeps its own identity: it is corrected, not deleted and recreated.
-            SlobodanWeeklyPay.ownedBy(payment, row.person) -> {
-                val monday = SlobodanWeeklyPay.weekOf(payment)
+            WeeklyPay.ownedBy(payment, row.person) -> {
+                val monday = WeeklyPay.weekOf(payment)
                 if (monday == null) toast("Pagamento modificabile da Spese")
                 else weeklyPayment(row.person, monday, EconomicEngine.cents(payment.amount), payment)
                 return
@@ -613,11 +613,11 @@ open class CollaboratorsActivity : AppCompatActivity() {
     }
 
     private fun weeklyPayment(person: PersonnelRecord, monday: LocalDate, cents: Long, existing: FinanceRecord?) {
-        val form = paymentForm(cents, existing?.let { SlobodanWeeklyPay.userNote(it) }.orEmpty(),
+        val form = paymentForm(cents, existing?.let { WeeklyPay.userNote(it) }.orEmpty(),
             existing?.let { parse(it.date) } ?: LocalDate.now())
         form.root.geLabeledField("Nota (facoltativa)", form.note)
         confirmDialog(if (existing == null) "Paga ${person.name}" else "Modifica pagamento",
-            "Settimana " + SlobodanWeeklyPay.periodLabel(monday) + ". Viene registrata un'uscita in Spese.", form) { entry, reason ->
+            "Settimana " + WeeklyPay.periodLabel(monday) + ". Viene registrata un'uscita in Spese.", form) { entry, reason ->
             val app = applicationContext
             CompensationStore(app).use { ledger ->
                 require(!PersonnelPayRules.weeklyExists(person.ge360Id, monday, ledger.agreements(), ledger.accruals())) {
@@ -625,7 +625,7 @@ open class CollaboratorsActivity : AppCompatActivity() {
                 }
             }
             FinanceStore(app).use { finance ->
-                SlobodanWeeklyPay.savePayment(finance, person, EconomicEngine.euroDouble(entry.cents), entry.note,
+                WeeklyPay.savePayment(finance, person, EconomicEngine.euroDouble(entry.cents), entry.note,
                     entry.date, monday, existing, reason)
             }
         }

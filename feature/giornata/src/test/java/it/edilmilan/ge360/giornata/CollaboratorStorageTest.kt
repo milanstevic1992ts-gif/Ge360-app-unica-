@@ -37,17 +37,17 @@ class CollaboratorStorageTest {
 
     @Test fun weeklyCorrectionAndDuplicateConfirmation() {
         FinanceStore(app).use { f ->
-            SlobodanWeeklyPay.savePayment(f, person, 550.50)
+            WeeklyPay.savePayment(f, person, 550.50)
             val first = f.all().single()
             assertEquals(550.50, first.amount, 0.0)
-            SlobodanWeeklyPay.savePayment(f, person, 560.50, expected = first)
+            WeeklyPay.savePayment(f, person, 560.50, expected = first)
             assertEquals(first.ge360Id, f.all().single().ge360Id)
             assertEquals(560.50, f.all().single().amount, 0.0)
             val other = PersonnelRecord(name = "Altro Demo")
             DailyStore(app).use { it.savePersonnel(other) }
-            assertThrows(PossibleDuplicateExpense::class.java) { SlobodanWeeklyPay.savePayment(f, other, 560.50) }
+            assertThrows(PossibleDuplicateExpense::class.java) { WeeklyPay.savePayment(f, other, 560.50) }
             assertEquals(1, f.all().size)
-            SlobodanWeeklyPay.savePayment(f, other, 560.50, duplicateReason = "Altra persona confermata")
+            WeeklyPay.savePayment(f, other, 560.50, duplicateReason = "Altra persona confermata")
             assertEquals(2, f.all().size)
         }
     }
@@ -128,13 +128,13 @@ class CollaboratorStorageTest {
             archive.getJSONArray("sessions").getJSONObject(0).put("endedAt", session.startedAt + 120L * 60000)
             daily.importJson(archive.toString(), true)
             FinanceStore(app).use { f ->
-                SlobodanWeeklyPay.savePayment(f, person, 550.50)
+                WeeklyPay.savePayment(f, person, 550.50)
                 val renamed = requireNotNull(daily.getPersonnel(person.ge360Id)).copy(name = "Nuovo Demo")
                 daily.savePersonnel(renamed)
                 daily.ensurePersonnelCatalog()
                 assertEquals(session.ge360Id, daily.sessionsForPersonnel(renamed).single().ge360Id)
                 assertEquals(120L, daily.sessionsForPersonnel(renamed).single().durationMinutes())
-                assertTrue(SlobodanWeeklyPay.isPaid(f, renamed))
+                assertTrue(WeeklyPay.isPaid(f, renamed))
                 assertNull(daily.personnelByName(person.name))
                 assertFalse(person.name in daily.knownCollaborators())
             }
@@ -181,13 +181,13 @@ class CollaboratorStorageTest {
             ledger.saveAgreement(PersonnelPayDefault(monthly.ge360Id, PersonnelPayType.MONTHLY, 150000, now).agreement())
             FinanceStore(app).use { f ->
                 val people = listOf(person, monthly)
-                val monday = SlobodanWeeklyPay.weekStart(today)
+                val monday = WeeklyPay.weekStart(today)
                 val month = YearMonth.from(today)
                 fun weekly() = WeeklyPayReader.unpaid(people, monday, f, ledger)
                 fun due() = WeeklyPayReader.unpaidMonths(people, ledger.agreements(), f.all(), month.atEndOfMonth())
                 assertEquals(person, weekly().single().person)
                 assertEquals(monthly, due().single().first)
-                SlobodanWeeklyPay.savePayment(f, person, 550.50)
+                WeeklyPay.savePayment(f, person, 550.50)
                 MonthlyPay.savePayment(f, monthly, month, 90000, "", today, true, CollaboratorPolicy.category(monthly), null, null)
                 assertTrue(weekly().isEmpty())
                 assertTrue(due().isEmpty())

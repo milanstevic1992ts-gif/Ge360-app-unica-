@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PAY="$ROOT/feature/giornata/src/main/java/it/edilmilan/ge360/giornata/SlobodanWeeklyPay.kt"
+PAY="$ROOT/feature/giornata/src/main/java/it/edilmilan/ge360/giornata/WeeklyPay.kt"
 UI="$ROOT/feature/giornata/src/main/java/it/edilmilan/ge360/giornata/CollaboratorsActivity.kt"
 MANIFEST="$ROOT/feature/giornata/src/main/AndroidManifest.xml"
 GRADLE="$ROOT/feature/giornata/build.gradle.kts"

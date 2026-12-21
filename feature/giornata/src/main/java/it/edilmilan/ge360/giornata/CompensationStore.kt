@@ -15,7 +15,7 @@ import it.edilmilan.ge360.core.common.economy.EconomicEngine
 
 /**
  * Offline-only ledger for confirmed accruals and manually registered payments.
- * Independent of the legacy FinanceStore / SlobodanWeeklyPay ledger.
+ * Independent of the legacy FinanceStore / WeeklyPay ledger.
  *
  * No payment creates a FinanceRecord; optional finance UUID is only a cross-reference.
  * Backup is versioned; import is transactional and never overwrites an existing UUID in merge mode.

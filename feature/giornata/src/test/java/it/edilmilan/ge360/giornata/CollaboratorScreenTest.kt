@@ -78,7 +78,7 @@ class CollaboratorScreenTest {
         val one = PersonnelRecord(name = "Ada Demo")
         val two = PersonnelRecord(name = "Eva Demo")
         DailyStore(app).use { it.savePersonnel(one); it.savePersonnel(two) }
-        FinanceStore(app).use { SlobodanWeeklyPay.savePayment(it, one, 550.50) }
+        FinanceStore(app).use { WeeklyPay.savePayment(it, one, 550.50) }
         CompensationStore(app).use {
             it.saveAgreement(PersonnelPayDefault(two.ge360Id, PersonnelPayType.WEEKLY,
                 55050, System.currentTimeMillis()).agreement())
@@ -208,7 +208,7 @@ class CollaboratorScreenTest {
         waitFor { root.labels().any { it.text.contains("pagata 550,50") } }
         val original = FinanceStore(app).use { it.all().single() }
         assertEquals(550.50, original.amount, 0.0)
-        assertEquals(SlobodanWeeklyPay.weekStart().minusWeeks(7), SlobodanWeeklyPay.weekOf(original))
+        assertEquals(WeeklyPay.weekStart().minusWeeks(7), WeeklyPay.weekOf(original))
         views(root).first { it.contentDescription?.startsWith("Pagamento 550") == true }.performClick()
         val edit = dialog()
         assertEquals("550,50", edit.fields().first().text.toString())
