@@ -88,12 +88,13 @@ internal fun LiveJobsite.renderMoney(body: LinearLayout, data: LiveDataSet) = wi
                 if (total == null || total < 0) alert("Verifica il totale")
                 else whatsapp(data, LiveRules.extra(data.client?.firstName.orEmpty(), row.work,
                     "${row.quantity} ${row.unit}", row.price, row.amount, total))
-            }, gePrimaryButton("Confermato") { confirmChange(data, change) }))
+            }, geSecondaryButton("Confermato") { confirmChange(data, change) }))
         }
     }
 
+    // Arancione solo «Richiedi su WhatsApp»: in questa pagina e' l'azione che conta.
     if (data.quote != null) body.addView(geActionBar(
-        gePrimaryButton("+ Lavoro aggiunto") { extra(data, false) },
+        geSecondaryButton("+ Lavoro aggiunto") { extra(data, false) },
         geSecondaryButton("− Lavoro tolto") { extra(data, true) }))
 
     section("Ultimi movimenti")
@@ -102,7 +103,7 @@ internal fun LiveJobsite.renderMoney(body: LinearLayout, data: LiveDataSet) = wi
     for (move in moves) body.addView(geStatusRow(move.title,
         listOf(stampText(move.at), move.detail).filter { it.isNotBlank() }.joinToString(" · "), euro(move.amount)))
     body.addView(geActionBar(
-        gePrimaryButton("+ Spesa") { openNewExpense(site) },
+        geSecondaryButton("+ Spesa") { openNewExpense(site) },
         geSecondaryButton("+ Entrata") { openOn(site, ExpensesActivity::class.java) {
             putExtra(ExpensesActivity.EXTRA_NEW_EXPENSE, true)
             putExtra(ExpensesActivity.EXTRA_AS_INCOME, true)

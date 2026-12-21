@@ -225,3 +225,46 @@ class GeTabRow internal constructor(context: Context, private val options: List<
 
 fun Context.geTabRow(options: List<String>, selected: String, onSelect: (String) -> Unit): GeTabRow =
     GeTabRow(this, options, onSelect).apply { select(selected) }
+
+/** Tessera bassa per registrare: icona a sinistra, nome e stato di oggi a destra. */
+fun Context.geQuickTile(title: String, detail: String, iconRes: Int, onClick: () -> Unit): MaterialCardView =
+    MaterialCardView(this).apply {
+        Ge360Brand.sync(context)
+        applyGe360Card(radiusDp = GeRadius.CARD - 2)
+        isClickable = true
+        isFocusable = true
+        contentDescription = "$title, $detail"
+        setOnClickListener { onClick() }
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            minimumHeight = dp(GeTouch.COMFORTABLE + GeSpace.LG + 2)
+            setPadding(dp(GeSpace.MD), dp(GeSpace.SM), dp(GeSpace.SM), dp(GeSpace.SM))
+            addView(android.widget.FrameLayout(context).apply {
+                background = brandRounded(Ge360Brand.PrimarySoft, Ge360Brand.PrimarySoft, GeRadius.SMALL, 0)
+                addView(android.widget.ImageView(context).apply {
+                    setImageResource(iconRes)
+                    setColorFilter(Ge360Brand.Accent)
+                }, android.widget.FrameLayout.LayoutParams(dp(GeSpace.XL), dp(GeSpace.XL), Gravity.CENTER))
+            }, LinearLayout.LayoutParams(dp(GeSpace.XXL + GeSpace.SM), dp(GeSpace.XXL + GeSpace.SM)).apply {
+                marginEnd = dp(GeSpace.SM + 2)
+            })
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(context).apply {
+                    text = title
+                    textSize = GeType.H3
+                    setTextColor(Ge360Brand.Text)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                })
+                addView(TextView(context).apply {
+                    text = detail
+                    textSize = GeType.CAPTION
+                    setTextColor(Ge360Brand.TextSecondary)
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        })
+    }

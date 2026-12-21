@@ -54,12 +54,12 @@ internal fun LiveJobsite.renderToday(body: LinearLayout, data: JobsiteDayStore.R
     body.addView(geSectionLabel("Registra"))
     val present = data.people.filter { it.timer || (it.hours ?: 0.0) > 0 }
     body.addView(geResponsiveTiles(listOf(
-        geActionTile("Foto", if (data.photos == 0) "Nessuna oggi" else "${data.photos} oggi") { openCamera(site) },
-        geActionTile("Presenze", if (present.isEmpty()) "Da segnare" else present.joinToString(", ") { person ->
+        geQuickTile("Foto", if (data.photos == 0) "Nessuna oggi" else "${data.photos} oggi", R.drawable.ic_today_photo) { openCamera(site) },
+        geQuickTile("Presenze", if (present.isEmpty()) "Da segnare" else present.joinToString(", ") { person ->
             person.record.name + if (person.timer) "" else " " + JobsiteToday.hours(person.hours ?: 0.0)
-        }) { presenceSheet(data) },
-        geActionTile("Spesa", if (data.spent > 0) LiveRules.euro(data.spent) + " oggi" else "Nessuna oggi") { openNewExpense(site) },
-        geActionTile("Nota", if (data.openTodos == 0) "Appunto o cosa da fare" else "${data.openTodos} da fare") { noteSheet(site) })))
+        }, R.drawable.ic_today_people) { presenceSheet(data) },
+        geQuickTile("Spesa", if (data.spent > 0) LiveRules.euro(data.spent) + " oggi" else "Nessuna oggi", R.drawable.ic_today_expense) { openNewExpense(site) },
+        geQuickTile("Nota", if (data.openTodos == 0) "Appunto" else "${data.openTodos} da fare", R.drawable.ic_today_note) { noteSheet(site) })))
 
     // 3. Solo quello che serve
     body.addView(geSectionLabel("Serve la tua attenzione"))
