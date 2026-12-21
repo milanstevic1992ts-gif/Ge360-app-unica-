@@ -74,6 +74,7 @@ class JobsiteHubActivity : AppCompatActivity() {
     private var showSummary = false
     /** Tab shown: one of [TABS]. Survives rotation. */
     private var tab = TAB_OVERVIEW
+    private lateinit var liveOverview: LinearLayout
     private lateinit var summaryButton: com.google.android.material.button.MaterialButton
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -93,6 +94,7 @@ class JobsiteHubActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (::liveOverview.isInitialized) it.edilmilan.ge360.core.common.JobsiteFlow.overview?.invoke(this, liveOverview, jobsite.ge360Id)
         if (::summaryContainer.isInitialized && showSummary) refreshSummary()
         if (::controlContainer.isInitialized && ::jobsite.isInitialized) loadControlPulse()
     }
@@ -148,6 +150,8 @@ class JobsiteHubActivity : AppCompatActivity() {
         }
         root.addView(geFilterRow(TABS, tab) { showTab(it) })
 
+        liveOverview = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        overview.addView(liveOverview)
         overview.addView(geSignatureText(listOf(jobsite.clientName, jobsite.address)
             .filter { it.isNotBlank() }.distinct().joinToString(" · "), GeType.BODY_SM))
         overview.addView(contactsRow())

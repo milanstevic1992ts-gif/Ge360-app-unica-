@@ -57,7 +57,7 @@ internal class LiveJobsite(val screen: Activity, private val body: LinearLayout,
     }
 
     private fun render(body: LinearLayout, data: LiveDataSet) {
-        body.addView(screen.geSectionLabel(data.site.displayTitle()))
+        renderOverview(body, data)
     }
 
     companion object {
