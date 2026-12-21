@@ -634,6 +634,9 @@ object ClientBackupManager {
         scheduler.schedule(job)
     }
 
+    fun configuredTree(context: Context): Uri? = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getString(DRIVE_URI, null)?.takeIf { it.isNotBlank() }?.let(Uri::parse)
+
     fun configureDrive(context: Context, uri: Uri) {
         context.contentResolver.takePersistableUriPermission(
             uri,

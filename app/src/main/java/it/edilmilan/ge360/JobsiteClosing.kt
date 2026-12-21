@@ -32,6 +32,12 @@ internal object JobsiteClosingCheck {
 
 internal class JobsiteFinalReport(val money: JobsiteMoneyBoard, val start: LocalDate?, val end: LocalDate?,
                                   plannedStart: LocalDate?, plannedEnd: LocalDate?) {
+    companion object {
+        fun date(value: String) = LiveRules.date(value) ?: runCatching {
+            LocalDate.parse(value.trim(), java.time.format.DateTimeFormatter.ofPattern("d/M/uuuu")
+                .withResolverStyle(java.time.format.ResolverStyle.STRICT))
+        }.getOrNull()
+    }
     private fun days(a: LocalDate?, b: LocalDate?) =
         if (a == null || b == null || b < a) null else ChronoUnit.DAYS.between(a, b) + 1
     val actual = days(start, end)

@@ -141,7 +141,7 @@ class JobsiteClosingActivity : BaseGeActivity() {
         body.addView(geHeroCard().apply {
             show("Margine finale",money.margin?.let(LiveRules::euro) ?: "Non disponibile",
                 percent?.let { "$it%" }.orEmpty(),"Stima all’accettazione non disponibile")
-        })
+        }.root)
         amount("Preventivo",money.quote)
         amount("Extra confermati",money.extras.takeIf { money.quote != null })
         amount("Incassato",money.paid)

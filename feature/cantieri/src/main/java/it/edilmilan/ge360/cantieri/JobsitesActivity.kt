@@ -211,37 +211,11 @@ class JobsitesActivity : AppCompatActivity() {
     }
 
     private fun closeJobsite(jobsite: JobsiteRecord) {
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Fine cantiere · ${jobsite.code}")
-            .setMessage(
-                "Confermi la chiusura di ${jobsite.displayTitle()}?\n\n" +
-                    "Il cantiere verrà impostato come Archiviato e sparirà dalle viste operative. " +
-                    "Rimangono nel database e nella cartella del cantiere tutti i dati collegati: " +
-                    "foto, documenti, FIR, note/checklist, cronologia, preventivi, ore, spese, planimetrie e dati dei moduli.\n\n" +
-                    "Potrai sempre trovarlo nel filtro Archivio e riaprirlo."
-            )
-            .setPositiveButton("ARCHIVIA CANTIERE") { _, _ ->
-                store.setStatus(jobsite.id, JobsiteStore.STATUS_ARCHIVED)
-                Toast.makeText(this, "Cantiere archiviato. Salvataggio finale richiesto.", Toast.LENGTH_LONG).show()
-                // Uscendo dalla schermata il coordinatore globale di persistenza forza la materializzazione
-                // della cartella cantiere e la replica di sicurezza.
-                finish()
-            }
-            .setNegativeButton("Annulla", null)
-            .show()
+        it.edilmilan.ge360.core.common.JobsiteFlow.closing?.invoke(this,jobsite.ge360Id)
     }
 
     private fun reopenJobsite(jobsite: JobsiteRecord) {
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Riapri cantiere")
-            .setMessage("Riportare ${jobsite.displayTitle()} nell’operativo come In corso?")
-            .setPositiveButton("RIAPRI") { _, _ ->
-                store.setStatus(jobsite.id, JobsiteStore.STATUS_ACTIVE)
-                loadJobsites()
-                Toast.makeText(this, "Cantiere riaperto", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Annulla", null)
-            .show()
+        it.edilmilan.ge360.core.common.JobsiteFlow.reopen?.invoke(this,jobsite.ge360Id)
     }
 
     private fun openCenter(jobsite: JobsiteRecord) {
@@ -277,11 +251,13 @@ class JobsitesActivity : AppCompatActivity() {
     }
 
     private fun chooseStatus(jobsite: JobsiteRecord) {
+        if (jobsite.status == JobsiteStore.STATUS_ARCHIVED) return reopenJobsite(jobsite)
         val values = JobsiteStore.STATUSES.toTypedArray()
         MaterialAlertDialogBuilder(this)
             .setTitle("Stato · ${jobsite.code}")
             .setItems(values) { _, which ->
-                store.setStatus(jobsite.id, values[which])
+                if (values[which] == JobsiteStore.STATUS_ARCHIVED) closeJobsite(jobsite)
+                else store.setStatus(jobsite.id, values[which])
                 loadJobsites()
             }
             .show()
@@ -350,9 +326,11 @@ class JobsitesActivity : AppCompatActivity() {
             val index = JobsiteStore.WORK_TYPES.indexOf(existing?.workType).takeIf { it >= 0 } ?: 0
             setSelection(index)
         }
+        val states = if (existing?.status == JobsiteStore.STATUS_ARCHIVED) listOf(JobsiteStore.STATUS_ARCHIVED)
+            else JobsiteStore.STATUSES - JobsiteStore.STATUS_ARCHIVED
         val statusSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(this@JobsitesActivity, android.R.layout.simple_spinner_dropdown_item, JobsiteStore.STATUSES)
-            val index = JobsiteStore.STATUSES.indexOf(existing?.status).takeIf { it >= 0 } ?: 0
+            adapter = ArrayAdapter(this@JobsitesActivity, android.R.layout.simple_spinner_dropdown_item, states)
+            val index = states.indexOf(existing?.status).takeIf { it >= 0 } ?: 0
             setSelection(index)
         }
         val start = field("Data inizio (gg/mm/aaaa)", existing?.startDate.orEmpty())

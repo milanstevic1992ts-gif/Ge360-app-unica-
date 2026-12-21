@@ -24,14 +24,14 @@ internal class ClosingData(context: Context, val id: String) {
         JobsiteMemoTypes.ALL.flatMap { store.memos(id, it) }.sortedByDescending { it.createdAt }
     }
     val notes = JobsiteWorkflowStore(context).use { it.notes(id) }
-    val tasks = JobsiteWorkflowStore(context).use { it.tasks(id) }
+    val tasks = JobsiteWorkflowStore(context).use { it.tasks(id) }.filter { it.status != WorkflowStatuses.NOT_NEEDED }
     val closure = if (!archived) null else JobsiteWorkflowStore(context).use { store ->
-        store.events(id, Int.MAX_VALUE).firstOrNull { it.eventType == "JOBSITE_ARCHIVED" }
+        store.eventsInRange(id, 0, Long.MAX_VALUE).lastOrNull { it.eventType == "JOBSITE_ARCHIVED" }
     }
     val sessions = DailyStore(context).use { it.sessionsForJobsite(id) }
     val report = JobsiteFinalReport(live.board, sessions.mapNotNull { LiveRules.date(it.workDate) }.minOrNull(),
         closure?.let { Instant.ofEpochMilli(it.createdAt).atZone(LiveJobsite.zone).toLocalDate() },
-        LiveRules.date(site.startDate), LiveRules.date(site.targetEndDate))
+        JobsiteFinalReport.date(site.startDate), JobsiteFinalReport.date(site.targetEndDate))
     val crew = sessions.filterNot { it.isRunning() }.groupBy { it.collaborator }.map { (name, shifts) ->
         val minutes = shifts.sumOf { it.durationMinutes() }
         "$name · ${minutes / 60} h ${minutes % 60} min"

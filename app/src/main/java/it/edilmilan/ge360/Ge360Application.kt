@@ -39,6 +39,7 @@ class Ge360Application : Application() {
         it.edilmilan.ge360.core.common.JobsiteFlow.overview = LiveJobsite::mount
         JobsiteClosingActivity.install()
         ClientFolderActivity.install()
+        ClientFolderActivity.export = ::exportSheet
         // Barre di sistema e tastiera: uno spazio unico per tutte le schermate (Android 15+).
         SystemBarInsets.install(this)
 

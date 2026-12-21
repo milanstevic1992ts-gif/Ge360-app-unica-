@@ -117,6 +117,6 @@ fun unresolvedSiteDocuments(rows: List<ScannerDocument>, expenses: Set<String>):
         row.ddtReconciliation.isNotBlank() && !DocumentReconciliation.validLinks(row, rows) -> true
         row.expenseGe360Id.isNotBlank() -> row.expenseGe360Id !in expenses
         else -> row.type in setOf("FATTURA", "SCONTRINO", "RICEVUTA") &&
-            row.status !in setOf(DocumentStore.STATUS_NO_EXPENSE, DocumentStore.STATUS_INVOICE_PAID)
+            row.status !in setOf(ScannerDocument.STATUS_NO_EXPENSE, ScannerDocument.STATUS_INVOICE_PAID)
     }
 }

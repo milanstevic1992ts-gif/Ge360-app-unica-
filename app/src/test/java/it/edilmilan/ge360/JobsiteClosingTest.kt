@@ -15,6 +15,10 @@ class JobsiteClosingTest {
         assertEquals(2, checks(null, null).count { !it.ok })
         assertNull(JobsiteFinalReport(JobsiteMoneyBoard(null,0,0,0),null,null,null,null).percent)
     }
+    @Test fun dates() {
+        assertEquals(LocalDate.of(2026,1,9),JobsiteFinalReport.date("09/01/2026"))
+        assertNull(JobsiteFinalReport.date("31/02/2026"))
+    }
     @Test fun report() {
         val date = LocalDate.of(2026,1,9)
         val r = JobsiteFinalReport(JobsiteMoneyBoard(845000,47000,507000,580000),date,date.plusDays(7),null,null)
