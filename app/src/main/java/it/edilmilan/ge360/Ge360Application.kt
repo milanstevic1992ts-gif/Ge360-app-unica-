@@ -40,6 +40,8 @@ class Ge360Application : Application() {
         JobsiteClosingActivity.install()
         ClientFolderActivity.install()
         ClientFolderActivity.export = ::exportSheet
+        // Passo 6: cambiano orario o ricorrenze degli auguri → si riprogramma la sveglia.
+        it.edilmilan.ge360.core.common.GreetingSettingsStore.onChanged = { runCatching { GreetingReminders.schedule(it) } }
         // Barre di sistema e tastiera: uno spazio unico per tutte le schermate (Android 15+).
         SystemBarInsets.install(this)
 
@@ -72,6 +74,7 @@ class Ge360Application : Application() {
                     runCatching { JarvisProactiveScheduler.schedule(app) }
                     runCatching { DataHubAutoSync.schedule(app) }
                     runCatching { it.edilmilan.ge360.agenda.AgendaReminderScheduler.reschedule(app) }
+                    runCatching { GreetingReminders.schedule(app) }
                 }
             }
         }, 2_500L)

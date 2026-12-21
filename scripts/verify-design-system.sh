@@ -47,6 +47,7 @@ core/common/src/main/java/it/edilmilan/ge360/core/common/GreetingSettingsStore.k
 app/src/main/java/it/edilmilan/ge360/GreetingsReader.kt
 app/src/main/java/it/edilmilan/ge360/GreetingsTodayActivity.kt
 app/src/test/java/it/edilmilan/ge360/TodayListTest.kt
+app/src/main/java/it/edilmilan/ge360/GreetingReminders.kt
 "
 
 failures=0

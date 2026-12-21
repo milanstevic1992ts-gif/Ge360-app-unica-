@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Passo 6: notifica degli auguri, riprogrammata al riavvio del telefono. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Foto e documenti partono da soli solo con una rete senza limiti di dati. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
@@ -26,6 +29,18 @@
         <activity android:name=".JobsiteClosingActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" />
         <activity android:name=".FollowUpStrategyActivity" android:exported="false" />
         <activity android:name=".GreetingsTodayActivity" android:exported="false" />
+        <!-- Non esportato: gli eventi di sistema arrivano comunque, le altre app no. -->
+        <receiver
+            android:name=".GreetingReminderReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <activity android:name=".DailyReportEngineActivity" android:exported="false" />
         <activity android:name=".JarvisOperationsActivity" android:exported="false" />
         <activity android:name=".AgentInboxActivity" android:exported="false" />
