@@ -200,3 +200,18 @@ mista si dividono in "Per il pavimento / Per le pareti / …" e ogni lavoro cont
 solo le superfici su cui si fa.
 
 Test: `BathroomTemplateTest`, `SurfaceWorkRulesTest`.
+
+## Terrazza (21/12/2026)
+
+`TerraceTemplate` (Strumenti → "Terrazza"): ogni lavorazione e' una voce separata
+`TERRAZZA-*`, a misura (m² terrazza, m battiscopa, m² pareti), con il suo prezzo.
+
+- Strada A, demolizione: rimozione piastrelle, demolizione massetto, nuovo massetto
+  con pendenze, guaina. Con la guaina il Nanoflex non serve.
+- Strada B, posa su posa: rimozione delle piastrelle che suonano a vuoto,
+  raschiatura, livellamento con Geolite, aggrappante, impermeabilizzazione tipo
+  Nanoflex con rete.
+- Sempre: posa piastrelle, fugatura, battiscopa.
+- Pareti: niente, rasatura oppure rasatura armata (una o l'altra), poi fissativo e pittura.
+- Ogni voce si puo' togliere; le scelte stanno nella nota della prima voce
+  (`[GE360_TERRAZZA]`) e riaprendo si ritrovano. Test: `TerraceTemplateTest`.

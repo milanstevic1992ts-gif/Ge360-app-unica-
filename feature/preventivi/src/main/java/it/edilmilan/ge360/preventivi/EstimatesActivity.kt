@@ -1202,7 +1202,7 @@ class EstimatesActivity : AppCompatActivity() {
         // Voice, packages and measurements remain one tap away in the tools menu.
         val extra = quickButton("Strumenti", secondary = true) {
             val options = mutableListOf("Detta a Jarvis", "Pacchetti di lavori", "Misure rapide ambienti",
-                "Lavorazione libera", "Bagno completo a corpo", "Configuratori guidati", "Capitolato multiplo", "Sconto, maggiorazione, arrotondamento")
+                "Lavorazione libera", "Bagno completo a corpo", "Terrazza", "Configuratori guidati", "Capitolato multiplo", "Sconto, maggiorazione, arrotondamento")
             val history = store.metricEvents(r.ge360Id)
             if (history.isNotEmpty()) options.add("Storico conferme metriche")
             if (r.id > 0) options.add("Chiedi a Jarvis · dati salvati")
@@ -1218,6 +1218,7 @@ class EstimatesActivity : AppCompatActivity() {
                         }
                     }
                     "Bagno completo a corpo" -> BathroomConfigurator.show(this, r) { roomFilter = null; changed() }
+                    "Terrazza" -> TerraceConfigurator.show(this, r) { roomFilter = null; changed() }
                     "Configuratori guidati" -> GuidedWorkConfigurator.openForEstimate(this, r) { roomFilter = null; changed() }
                     "Capitolato multiplo" -> pickStandardWorks(r) { roomFilter = null; changed() }
                     "Sconto, maggiorazione, arrotondamento" -> editQuickAdjustments(r, changed)

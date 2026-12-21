@@ -20,6 +20,8 @@ feature/preventivi/src/main/java/it/edilmilan/ge360/preventivi/MultiWorkCart.kt
 feature/preventivi/src/main/java/it/edilmilan/ge360/preventivi/BathroomTemplate.kt
 feature/preventivi/src/main/java/it/edilmilan/ge360/preventivi/BathroomConfigurator.kt
 feature/preventivi/src/main/java/it/edilmilan/ge360/preventivi/SurfaceWorkRules.kt
+feature/preventivi/src/main/java/it/edilmilan/ge360/preventivi/TerraceTemplate.kt
+feature/preventivi/src/main/java/it/edilmilan/ge360/preventivi/TerraceConfigurator.kt
 core/common/src/main/java/it/edilmilan/ge360/core/common/ui/GePageBlocks.kt
 core/common/src/main/java/it/edilmilan/ge360/core/common/ui/GeSignature.kt
 app/src/main/java/it/edilmilan/ge360/SiteDayPlanner.kt
