@@ -17,6 +17,7 @@ MIGRATED="
 core/common/src/main/java/it/edilmilan/ge360/core/common/ui/GeBlocks.kt
 app/src/main/java/it/edilmilan/ge360/TodayFragment.kt
 app/src/main/java/it/edilmilan/ge360/TodayList.kt
+feature/spese/src/main/java/it/edilmilan/ge360/spese/ExpensesActivity.kt
 "
 
 failures=0

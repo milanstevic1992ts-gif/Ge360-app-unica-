@@ -49,6 +49,16 @@ internal object ExpenseOverview {
 
     fun technicalNote(note: String): String = note.lines().filter { it.startsWith("[GE360-INVOICE:") }.joinToString("\n")
 
+    /**
+     * Where a movement came from, when it did not come from the keyboard.
+     * Blank for movements typed by hand: they are the normal case and need no label.
+     */
+    fun origin(record: FinanceRecord): String = when {
+        InvoicePaymentLink.hasMarker(record.note) -> "Automatico · fattura collegata"
+        collaboratorPayment(record.ge360Id) -> "Automatico · da Collaboratori"
+        else -> ""
+    }
+
     /** Payments whose note is read back by Collaboratori: here only amount, date and jobsite may change. */
     fun collaboratorPayment(id: String): Boolean =
         listOf("weekly-pay:", "monthly-pay:", "external-collab-pay:").any { id.startsWith(it) }

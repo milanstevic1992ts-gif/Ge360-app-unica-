@@ -21,6 +21,10 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.button.MaterialButton
+import it.edilmilan.ge360.core.common.ui.GeTone
+import it.edilmilan.ge360.core.common.ui.geBottomSheet
+import it.edilmilan.ge360.core.common.ui.geStatusRow
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.core.common.Ge360Contracts
@@ -134,9 +138,9 @@ class ExpensesActivity : BaseGeActivity() {
         addView(LinearLayout(this@ExpensesActivity).apply {
             gravity = Gravity.CENTER_VERTICAL
             listOf(previous, nextMonth).forEach { it.minWidth = 0; it.minimumWidth = 0 }
-            addView(previous, LinearLayout.LayoutParams(dp(56), -2))
+            addView(previous, LinearLayout.LayoutParams(dp(GeTouch.COMFORTABLE), -2))
             addView(monthButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(GeSpace.SM); marginEnd = dp(GeSpace.SM) })
-            addView(nextMonth, LinearLayout.LayoutParams(dp(56), -2))
+            addView(nextMonth, LinearLayout.LayoutParams(dp(GeTouch.COMFORTABLE), -2))
         })
         searchInput = geSearchInput("Cerca nota, categoria, importo o data…").apply { setText(query) }
         searchInput.addTextChangedListener(object : TextWatcher {
@@ -246,7 +250,7 @@ class ExpensesActivity : BaseGeActivity() {
             if (change != 0L) box.addView(geSignatureText(money(Math.abs(change)) + (if (change > 0) " in più " else " in meno ") + period, GeType.BODY_SM))
         }
         if (totals.expense > 0) {
-            box.addView(bar(totals.businessExpense, totals.privateExpense), LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(GeSpace.SM) })
+            box.addView(bar(totals.businessExpense, totals.privateExpense), LinearLayout.LayoutParams(-1, dp(GeSpace.SM)).apply { topMargin = dp(GeSpace.SM) })
             box.addView(LinearLayout(this).apply {
                 addView(legend("Aziendali", totals.businessExpense, Ge360Brand.Accent), LinearLayout.LayoutParams(0, -2, 1f))
                 addView(legend("Personali", totals.privateExpense, Ge360Brand.TechnicalBlue), LinearLayout.LayoutParams(0, -2, 1f))
@@ -287,15 +291,23 @@ class ExpensesActivity : BaseGeActivity() {
 
     /** Everything that waits for the operator, in one place and only when there is something. */
     private fun todoCard(data: Screen): View? {
-        val rows = mutableListOf<Pair<String, () -> Unit>>()
-        if (inbox.toSquare > 0) rows += plural(inbox.toSquare, "fattura da quadrare con i DDT", "fatture da quadrare con i DDT") to { openDocuments() }
-        if (inbox.toComplete > 0) rows += plural(inbox.toComplete, "documento da completare", "documenti da completare") to { openDocuments() }
-        if (inbox.toPay > 0) rows += (plural(inbox.toPay, "fattura da pagare", "fatture da pagare") + " · " + money(inbox.toPayCents) +
-            (if (inbox.nextDue.isBlank()) "" else " · prima scadenza " + dayLabel(inbox.nextDue))) to { openDocuments() }
-        if (data.uncertain > 0) rows += plural(data.uncertain, "movimento da verificare su Firefly", "movimenti da verificare su Firefly") to { explainUncertain(data.uncertain) }
+        data class Todo(val title: String, val detail: String, val value: String, val tone: GeTone, val action: () -> Unit)
+        val rows = mutableListOf<Todo>()
+        // Invoices are only a check on the DDT already in Spese: they never add a second expense.
+        if (inbox.toSquare > 0) rows += Todo(plural(inbox.toSquare, "fattura da quadrare", "fatture da quadrare"),
+            "Controllo con i DDT del mese · nessuna spesa doppia", "", GeTone.ACCENT) { openDocuments() }
+        if (inbox.toPay > 0) rows += Todo(plural(inbox.toPay, "fattura da pagare", "fatture da pagare"),
+            if (inbox.nextDue.isBlank()) "Fornitori" else "Prima scadenza " + dayLabel(inbox.nextDue),
+            money(inbox.toPayCents), GeTone.DANGER) { openDocuments() }
+        if (inbox.toComplete > 0) rows += Todo(plural(inbox.toComplete, "documento da completare", "documenti da completare"),
+            "Importo o dati mancanti", "", GeTone.ACCENT) { openDocuments() }
+        if (data.uncertain > 0) rows += Todo(plural(data.uncertain, "movimento da verificare", "movimenti da verificare"),
+            "Firefly non ha confermato la ricezione", "", GeTone.INFO) { explainUncertain(data.uncertain) }
         if (rows.isEmpty()) return null
-        return geSectionCard("Da fare", null, Ge360Brand.WarningSoft) { box ->
-            rows.forEach { (label, action) -> box.addView(tappable(geSignatureText("$label  ›", GeType.BODY, true), action)) }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(geSectionLabel("Da sistemare"))
+            rows.forEach { row -> addView(geStatusRow(row.title, row.detail, row.value, row.tone) { row.action() }) }
         }
     }
 
@@ -326,7 +338,7 @@ class ExpensesActivity : BaseGeActivity() {
                         addView(geSignatureText(money(item.cents), GeType.BODY, true), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(GeSpace.SM) })
                     })
                     addView(bar(item.cents.toDouble(), (largest - item.cents).toDouble(), Ge360Brand.Primary, Ge360Brand.Border),
-                        LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(GeSpace.XS) })
+                        LinearLayout.LayoutParams(-1, dp(GeSpace.XS + 2)).apply { topMargin = dp(GeSpace.XS) })
                 }
                 box.addView(tappable(line) {
                     if (breakdown == BREAKDOWN_CATEGORY) { category = item.category; reload() } else openJobsite(item.category)
@@ -463,7 +475,7 @@ class ExpensesActivity : BaseGeActivity() {
                 ExpenseOverview.readableNote(record.note),
                 listOf(if (record.scope == FinanceScope.BUSINESS) "Aziendale" else "Personale",
                     listOf(record.jobsiteCode, record.jobsiteTitle).filter { it.isNotBlank() }.joinToString(" "),
-                    if (InvoicePaymentLink.hasMarker(record.note)) "Fattura collegata" else "", firefly)
+                    ExpenseOverview.origin(record), firefly)
                     .filter { it.isNotBlank() }.joinToString(" · ")
             ).filter { it.isNotBlank() }.joinToString("\n")
             view.card.setOnClickListener { open(record) }
@@ -518,7 +530,8 @@ class ExpensesActivity : BaseGeActivity() {
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(GeSpace.XL), dp(GeSpace.SM), dp(GeSpace.XL), dp(GeSpace.SM))
+            // The sheet already has side margins.
+            setPadding(0, 0, 0, dp(GeSpace.SM))
         }
         val amount = geMoneyInput(source.amount.takeIf { it > 0 }?.let { EconomicEngine.cents(it) }).apply { textSize = GeType.TITLE }
         val preview = geSignatureText("", GeType.BODY_SM)
@@ -609,72 +622,76 @@ class ExpensesActivity : BaseGeActivity() {
             geSecondaryButton("Storico") { showAuditHistory(source) }))
 
         val title = if (existing) "Modifica movimento" else if (type == FinanceType.INCOME) "Nuova entrata" else "Nuova spesa"
-        val dialog = MaterialAlertDialogBuilder(this).setTitle(title).setView(ScrollView(this).apply { addView(content) })
-            .setPositiveButton("Salva", null).setNegativeButton("Annulla", null)
-            .setNeutralButton(if (existing) "Elimina" else "Salva e altra", null).create()
-        // A touch outside must not throw away what was typed.
-        dialog.setCanceledOnTouchOutside(false)
+        // Bottom sheet instead of a centred popup: Salva is under the thumb, the list stays visible above.
+        val save = gePrimaryButton("Salva") {}
+        val neutral = geSecondaryButton(if (existing) "Elimina" else "Salva e altra") {}
+        val sheet = geBottomSheet(title) { body, opened ->
+            body.addView(content)
+            body.addView(geActionBar(neutral, save))
+            body.addView(geSecondaryButton("Annulla") { opened.dismiss() }, spaced())
+        }
+        // A touch outside or a swipe must not throw away what was typed: only Annulla closes.
+        sheet.setCanceledOnTouchOutside(false)
+        sheet.behavior.isDraggable = false
         // Same supplier and category, new date: nothing is saved until Salva.
         repeat = {
-            dialog.dismiss()
+            sheet.dismiss()
             showEditor(FinanceRecord(type = source.type, scope = source.scope, amount = source.amount, category = source.category,
                 note = ExpenseOverview.readableNote(source.note), date = LocalDate.now().toString(), jobsiteId = source.jobsiteId,
                 jobsiteCode = source.jobsiteCode, jobsiteTitle = source.jobsiteTitle))
         }
-        dialog.setOnShowListener {
-            val save = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-            val neutral = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
-            fun submit(another: Boolean) {
-                val cents = MoneyInput.cents(amount.text.toString())
-                val value = cents?.takeIf { it > 0 }?.let { runCatching { EconomicEngine.euroDouble(it) }.getOrNull() }
-                if (value == null) { amount.error = "Importo non valido"; return }
-                val record = source.copy(type = type, scope = scope, amount = value, date = date.toString())
-                if (!collaborator) {
-                    record.category = chosenCategory.ifBlank { "Altro" }
-                    record.note = listOf(note.text.toString().trim(), ExpenseOverview.technicalNote(source.note)).filter { it.isNotBlank() }.joinToString("\n")
-                }
-                if (scope == FinanceScope.PRIVATE || jobId.isBlank()) {
-                    record.jobsiteId = ""; record.jobsiteCode = ""; record.jobsiteTitle = ""
-                } else if (jobId != source.jobsiteId) {
-                    val job = jobsites.first { it.ge360Id == jobId }
-                    record.jobsiteId = job.ge360Id; record.jobsiteCode = job.code; record.jobsiteTitle = job.displayTitle()
-                }
-                fun write(reason: String?) {
-                    if (!save.isEnabled) return
-                    save.isEnabled = false
-                    neutral.isEnabled = false
-                    geLoad({ store.save(record, reason) }) { outcome ->
-                        save.isEnabled = true
-                        neutral.isEnabled = true
-                        outcome.onSuccess {
-                            dialog.dismiss()
-                            toast((if (type == FinanceType.INCOME) "Entrata" else "Spesa") + " salvata · " + euro(record.amount))
-                            reload()
-                            sendToFirefly(record)
-                            if (another) newMovement(type, scope, date)
-                        }.onFailure { error ->
-                            if (error is PossibleDuplicateExpense) MaterialAlertDialogBuilder(this).setTitle("Già segnata?")
-                                .setMessage("C'è già un movimento uguale: stessa data, importo, categoria e cantiere.")
-                                .setNegativeButton("Controllo prima", null)
-                                .setPositiveButton("È un altro movimento") { _, _ -> write("Movimento distinto confermato in Spese") }.show()
-                            else toast("Non salvato: " + (error.message ?: "riprova"))
-                        }
+        fun submit(another: Boolean) {
+            val cents = MoneyInput.cents(amount.text.toString())
+            val value = cents?.takeIf { it > 0 }?.let { runCatching { EconomicEngine.euroDouble(it) }.getOrNull() }
+            if (value == null) { amount.error = "Importo non valido"; return }
+            val record = source.copy(type = type, scope = scope, amount = value, date = date.toString())
+            if (!collaborator) {
+                record.category = chosenCategory.ifBlank { "Altro" }
+                record.note = listOf(note.text.toString().trim(), ExpenseOverview.technicalNote(source.note)).filter { it.isNotBlank() }.joinToString("\n")
+            }
+            if (scope == FinanceScope.PRIVATE || jobId.isBlank()) {
+                record.jobsiteId = ""; record.jobsiteCode = ""; record.jobsiteTitle = ""
+            } else if (jobId != source.jobsiteId) {
+                val job = jobsites.first { it.ge360Id == jobId }
+                record.jobsiteId = job.ge360Id; record.jobsiteCode = job.code; record.jobsiteTitle = job.displayTitle()
+            }
+            fun write(reason: String?) {
+                if (!save.isEnabled) return
+                save.isEnabled = false
+                neutral.isEnabled = false
+                geLoad({ store.save(record, reason) }) { outcome ->
+                    save.isEnabled = true
+                    neutral.isEnabled = true
+                    outcome.onSuccess {
+                        sheet.dismiss()
+                        toast((if (type == FinanceType.INCOME) "Entrata" else "Spesa") + " salvata · " + euro(record.amount))
+                        reload()
+                        sendToFirefly(record)
+                        if (another) newMovement(type, scope, date)
+                    }.onFailure { error ->
+                        if (error is PossibleDuplicateExpense) MaterialAlertDialogBuilder(this).setTitle("Già segnata?")
+                            .setMessage("C'è già un movimento uguale: stessa data, importo, categoria e cantiere.")
+                            .setNegativeButton("Controllo prima", null)
+                            .setPositiveButton("È un altro movimento") { _, _ -> write("Movimento distinto confermato in Spese") }.show()
+                        else toast("Non salvato: " + (error.message ?: "riprova"))
                     }
                 }
-                if (date.isAfter(LocalDate.now())) MaterialAlertDialogBuilder(this).setTitle("Data futura")
-                    .setMessage("Il movimento porta la data " + date.format(DAY) + ". È giusta?")
-                    .setNegativeButton("Correggo", null).setPositiveButton("Sì, salva") { _, _ -> write(null) }.show()
-                else write(null)
             }
-            save.setOnClickListener { submit(false) }
-            neutral.setOnClickListener {
-                if (!existing) submit(true)
-                else if (invoiceLinked) toast("Scollega prima il pagamento dalla scheda fattura")
-                else confirmDelete(source) { dialog.dismiss() }
-            }
+            if (date.isAfter(LocalDate.now())) MaterialAlertDialogBuilder(this).setTitle("Data futura")
+                .setMessage("Il movimento porta la data " + date.format(DAY) + ". È giusta?")
+                .setNegativeButton("Correggo", null).setPositiveButton("Sì, salva") { _, _ -> write(null) }.show()
+            else write(null)
         }
-        if (!existing) dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
-        dialog.show()
+        save.setOnClickListener { submit(false) }
+        neutral.setOnClickListener {
+            if (!existing) submit(true)
+            else if (invoiceLinked) toast("Scollega prima il pagamento dalla scheda fattura")
+            else confirmDelete(source) { sheet.dismiss() }
+        }
+        sheet.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+            if (existing) android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
+            else android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        sheet.show()
         if (!existing) { amount.requestFocus(); amount.setSelection(amount.text.length) }
     }
 
