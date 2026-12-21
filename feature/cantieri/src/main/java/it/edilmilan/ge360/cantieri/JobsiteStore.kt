@@ -357,6 +357,17 @@ class JobsiteStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         } else writableDatabase.insertOrThrow(MILESTONE_TABLE, null, values).also { row.id = it }
     }
 
+    /** Blocca le modifiche concorrenti al SAL mentre si registra l'entrata. */
+    fun advanceMilestone(expected: JobsiteMilestone, status: String, beforeClose: () -> Unit = {}) =
+        writableDatabase.atomicWrite {
+            require(status == JobsiteMilestone.STATUS_REQUESTED || status == JobsiteMilestone.STATUS_CLOSED)
+            val row = milestoneByGe360Id(expected.ge360Id)
+            require(row == expected && expected.status !in listOf(JobsiteMilestone.STATUS_CLOSED,
+                JobsiteMilestone.STATUS_CANCELLED)) { "SAL aggiornato, riapri la scheda" }
+            if (status == JobsiteMilestone.STATUS_CLOSED) beforeClose()
+            setMilestoneStatus(expected.id, status)
+        }
+
     fun setMilestoneStatus(id: Long, status: String) {
         if (status !in JobsiteMilestone.STATUSES) return
         writableDatabase.update(

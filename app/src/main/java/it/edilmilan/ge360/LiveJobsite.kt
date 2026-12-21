@@ -16,7 +16,7 @@ import it.edilmilan.ge360.spese.*
 import java.time.*
 
 internal data class LiveChange(val id: String, val title: String, val amount: Long, val detail: String,
-                              val accepted: Boolean, val confirmable: Boolean = false)
+                              val accepted: Boolean, val pending: SiteExtra? = null)
 internal data class Movement(val at: Long, val title: String, val detail: String, val amount: Long? = null)
 internal data class LiveDataSet(
     val site: JobsiteRecord, val today: LocalDate, val progress: Int?, val phases: String,
@@ -93,7 +93,7 @@ internal class LiveJobsite(val screen: Activity, private val body: LinearLayout,
                             else -> row.method
                         }
                         LiveChange(row.id, row.work, row.amount, listOf(agreement, row.reason)
-                            .filter { it.isNotBlank() }.joinToString(" · "), row.confirmed > 0, row.confirmed == 0L)
+                            .filter { it.isNotBlank() }.joinToString(" · "), row.confirmed > 0, row.takeIf { it.confirmed == 0L })
                     }
                     base to changes
                 }
@@ -132,26 +132,26 @@ internal class LiveJobsite(val screen: Activity, private val body: LinearLayout,
             }
             val gallery = GalleryStore(context).use { it.list(id) }
             for (photo in gallery) moves += Movement(photo.createdAt, "Foto · ${photo.phase.lowercase()}", photo.note)
+            val archive = GalleryArchive(context)
             val photos = gallery.filter { Instant.ofEpochMilli(it.createdAt).atZone(zone).toLocalDate() == today &&
-                it.localUri.startsWith("content://") && it.phase != GalleryPhases.DOCUMENTS }
+                it.localUri.startsWith("content://") && it.phase != GalleryPhases.DOCUMENTS && archive.readable(it.localUri) }
             val lines = JobsiteWorkflowStore(context).use { store ->
                 for (note in store.notes(id)) moves += Movement(note.createdAt, "Nota", note.text)
-                store.taskSchedule(id, today, site.targetEndDate).lines
+                store.tasks(id)
             }
-            val active = lines.filter { it.isActive }
-            fun start(line: TaskScheduleLine) = LiveRules.date(line.task.operationsDate) ?: line.start
-            fun end(line: TaskScheduleLine) = LiveRules.date(line.task.operationsEndDate)
-                ?: LiveRules.date(line.task.operationsDate) ?: line.finish
+            val active = lines.filter { it.status == WorkflowStatuses.TODO || it.status == WorkflowStatuses.IN_PROGRESS }
+            fun start(line: WorkflowTask) = LiveRules.date(line.operationsDate)
+            fun end(line: WorkflowTask) = LiveRules.date(line.operationsEndDate) ?: start(line)
             fun phases(day: LocalDate) = active.filter { line ->
                 val from = start(line)
                 val to = end(line)
                 from != null && to != null && day in from..to
-            }.joinToString(", ") { it.task.title }.ifBlank { "nessuna fase datata" }
+            }.joinToString(", ") { it.title }.ifBlank { "nessuna fase datata" }
             val timeline = if (active.none { start(it) != null }) "Date fasi da completare"
                 else "Oggi · ${phases(today)}\nDomani · ${phases(today.plusDays(1))}"
             return LiveDataSet(site, today, progress, timeline,
-                lines.filter { it.task.status == WorkflowStatuses.DONE }.maxByOrNull { it.task.updatedAt }?.task?.title,
-                active.filter { start(it)?.isAfter(today) == true }.minByOrNull { start(it)!! }?.task?.title,
+                lines.filter { it.status == WorkflowStatuses.DONE }.maxByOrNull { it.updatedAt }?.title,
+                active.filter { start(it)?.isAfter(today) == true }.minByOrNull { start(it)!! }?.title,
                 quote, changes, board, milestones, client, delta, last,
                 moves.sortedByDescending { it.at }.take(5), photos, rows.associateBy { it.ge360Id })
         }

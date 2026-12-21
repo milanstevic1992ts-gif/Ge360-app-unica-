@@ -34,7 +34,7 @@ internal fun LiveJobsite.renderOverview(body: LinearLayout, data: LiveDataSet) =
             value.textSize = GeType.H2
             detail.visibility = View.GONE
         }
-    body.addView(geStatRow(tile("Preventivo", board.quote), tile("Extra accettati", board.extras, true)))
+    body.addView(geStatRow(tile("Preventivo", board.quote), tile("Extra accettati", board.extras.takeIf { board.quote != null }, true)))
     body.addView(geStatRow(tile("Incassato", board.paid), tile("Da incassare", board.remaining)))
     hint("Speso finora ${euro(board.spent)} · margine stimato ${euro(board.margin)}")
     if (data.quote == null) hint("Serve un solo preventivo base accettato collegato al cantiere.")
@@ -52,10 +52,18 @@ internal fun LiveJobsite.renderOverview(body: LinearLayout, data: LiveDataSet) =
             else -> GeTone.NEUTRAL
         }
         val due = LiveRules.date(sal.dueDate)?.format(liveDate) ?: "scadenza da completare"
-        val receipt = data.receipts[LiveRules.receipt(site.ge360Id, sal.ge360Id)]
+        val receipt = sal.ge360Id.takeIf { it.isNotBlank() }?.let { data.receipts[LiveRules.receipt(site.ge360Id, it)] }
         val info = if (receipt == null) "${sal.status} · $due"
             else "Incasso ${receipt.date} · ${receipt.note.substringAfterLast(" · ")}"
-        body.addView(geStatusRow(sal.title, info, euro(Money.cents(sal.amount)), tone))
+        val open = sal.ge360Id.isNotBlank() && sal.status !in listOf(Sal.STATUS_CLOSED, Sal.STATUS_CANCELLED) && sal.amount > 0
+        val asked = sal.status == Sal.STATUS_REQUESTED || receipt != null
+        body.addView(geStatusRow(sal.title, info, euro(Money.cents(sal.amount)), tone,
+            if (!open) null else ({ if (asked) payment(data, sal) else requestSal(data, sal) })))
+        if (open && (sal.ge360Id == priority || asked)) {
+            val paid = geSecondaryButton("Segna pagato") { payment(data, sal) }
+            if (asked) body.addView(paid)
+            else body.addView(geActionBar(gePrimaryButton("Richiedi su WhatsApp") { requestSal(data, sal) }, paid))
+        }
     }
 
     section("Lavori aggiunti e tolti")
@@ -65,7 +73,14 @@ internal fun LiveJobsite.renderOverview(body: LinearLayout, data: LiveDataSet) =
         body.addView(geStatusRow("$sign ${change.title}", change.detail,
             (if (change.amount > 0) "+" else "") + euro(change.amount),
             if (!change.accepted) GeTone.NEUTRAL else if (change.amount < 0) GeTone.DANGER else GeTone.SUCCESS))
-        if (change.confirmable) body.addView(geSecondaryButton("Confermato") { confirmChange(data, change) })
+        change.pending?.let { row ->
+            body.addView(geActionBar(geSecondaryButton("WhatsApp") {
+                val total = board.proposed(row.amount).total
+                if (total == null || total < 0) alert("Verifica il totale")
+                else whatsapp(data, LiveRules.extra(data.client?.firstName.orEmpty(), row.work,
+                    "${row.quantity} ${row.unit}", row.price, row.amount, total))
+            }, gePrimaryButton("Confermato") { confirmChange(data, change) }))
+        }
     }
 
     if (data.quote != null) body.addView(geActionBar(
