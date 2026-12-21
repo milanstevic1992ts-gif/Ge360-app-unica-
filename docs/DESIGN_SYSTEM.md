@@ -82,6 +82,20 @@ Se un valore non c'è, quasi sempre serve quello più vicino, non uno nuovo.
 | `GeListContainer` | lista + stato vuoto sovrapposti |
 | `geActionBar(...)` / `gePrimaryButton` / `geSecondaryButton` | azioni in fondo |
 
+### Blocchi — `GeBlocks.kt` (restyling 2026-12, Fase 0)
+
+| funzione | cosa dà |
+|---|---|
+| `geStatusRow(title, detail, value, tone) { }` | riga di lista con pallino di stato e importo a destra |
+| `GeTone` | `NEUTRAL`, `ACCENT`, `INFO`, `SUCCESS`, `DANGER`: il significato, non la decorazione |
+| `geHeroCard()` | card scura in cima alla schermata; si aggiorna con `show()` e `setAction()` |
+| `geProgressLine(done, total)` | barra "fatto su totale", il numero va sempre scritto accanto |
+| `geBottomSheet(title, subtitle) { body, sheet -> }` | pannello dal basso al posto dei popup con un form dentro |
+
+`scripts/verify-design-system.sh` protegge le schermate gia' migrate: niente
+`dp(numero)`, niente colori esadecimali, niente `setView` nei popup. L'elenco
+dei file protetti puo' solo allungarsi.
+
 ### Lavoro in background — `GeAsync.kt`
 
 ```kotlin

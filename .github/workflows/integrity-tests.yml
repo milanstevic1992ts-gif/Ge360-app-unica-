@@ -37,6 +37,8 @@ jobs:
         run: bash scripts/verify-external-collaborators.sh
       - name: Verify complete restyling contracts
         run: bash scripts/verify-restyling.sh
+      - name: Verify design system guard
+        run: bash scripts/verify-design-system.sh
       - name: Verify Materiali 2.0 contracts
         run: bash scripts/verify-materials-v2.sh
       - name: Verify jobsite labor day contracts

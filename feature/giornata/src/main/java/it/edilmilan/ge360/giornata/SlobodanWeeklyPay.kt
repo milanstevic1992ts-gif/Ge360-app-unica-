@@ -18,6 +18,7 @@ import it.edilmilan.ge360.spese.FinanceStore
 import it.edilmilan.ge360.spese.FinanceType
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -105,6 +106,61 @@ object SlobodanWeeklyPay {
     }
 }
 
+/**
+ * Collaborator payments still to register, for any pay type (weekly, monthly).
+ *
+ * One read shared by the evening notification and by the "Oggi" screen, so the
+ * two can never disagree. Read-only: nothing here writes.
+ */
+object PayReminders {
+    data class Due(
+        val personName: String,
+        /** "settimana 15 dic – 21 dic" or "dicembre 2026". */
+        val period: String,
+        /** Amount still to pay, in cents. */
+        val cents: Long,
+        /** True when the period is already over (last week, last month). */
+        val overdue: Boolean
+    )
+
+    /**
+     * @param includeLastWeek also list last week if still unpaid. The notification
+     * leaves it out (it fires on Saturday, for the current week); "Oggi" includes
+     * it so a forgotten Saturday payment stays visible on Monday.
+     */
+    fun due(context: Context, today: LocalDate = LocalDate.now(), includeLastWeek: Boolean = false): List<Due> {
+        val app = context.applicationContext
+        return DailyStore(app).use { daily ->
+            FinanceStore(app).use { finance ->
+                CompensationStore(app).use { ledger ->
+                    val people = daily.personnel(activeOnly = true)
+                    val agreements = ledger.agreements()
+                    val thisWeek = SlobodanWeeklyPay.weekStart(today)
+                    val lastWeek = thisWeek.minusWeeks(1)
+                    val weeks = buildList<WeeklyPayReader.Week> {
+                        if (includeLastWeek) addAll(WeeklyPayReader.unpaid(people, lastWeek, finance, ledger).filter { week ->
+                            // A person paid weekly only from this week on owes nothing for last week.
+                            val since = PersonnelPayRules.since(agreements, week.person.ge360Id, PersonnelPayType.WEEKLY)
+                            since == null || !since.isAfter(lastWeek.plusDays(6))
+                        })
+                        // The end of the month can fall midweek, when the week is not over yet.
+                        if (today.dayOfWeek >= DayOfWeek.SATURDAY)
+                            addAll(WeeklyPayReader.unpaid(people, thisWeek, finance, ledger))
+                    }.map { week ->
+                        Due(week.person.name, "settimana " + SlobodanWeeklyPay.periodLabel(week.monday),
+                            week.cents, week.monday.isBefore(thisWeek))
+                    }
+                    val months = WeeklyPayReader.unpaidMonths(people, agreements, finance.all(), today).map { (person, month) ->
+                        Due(person.name, MonthlyPay.label(month.month), month.remainingCents,
+                            month.month.isBefore(YearMonth.from(today)))
+                    }
+                    weeks + months
+                }
+            }
+        }
+    }
+}
+
 object CollaboratorPaymentReminderScheduler {
     const val ACTION_REMINDER = "it.edilmilan.ge360.giornata.action.SLOBODAN_WEEKLY_PAY_REMINDER"
     private const val REQUEST_CODE = 55019
@@ -151,24 +207,9 @@ class WeeklyPaymentReminderReceiver : BroadcastReceiver() {
 
         if (action != CollaboratorPaymentReminderScheduler.ACTION_REMINDER) return
 
-        val dailyStore = DailyStore(context.applicationContext)
-        val financeStore = FinanceStore(context.applicationContext)
-        try {
-            val today = LocalDate.now()
-            val people = dailyStore.personnel(activeOnly = true)
-            val unpaid = CompensationStore(context.applicationContext).use { ledger ->
-                // The end of the month can fall midweek, when the week is not over yet.
-                val weeks = if (today.dayOfWeek < DayOfWeek.SATURDAY) emptyList()
-                    else WeeklyPayReader.unpaid(people, SlobodanWeeklyPay.weekStart(today), financeStore, ledger)
-                        .map { it.person.name to "settimana " + SlobodanWeeklyPay.periodLabel(it.monday) }
-                weeks + WeeklyPayReader.unpaidMonths(people, ledger.agreements(), financeStore.all(), today)
-                    .map { (person, month) -> person.name to MonthlyPay.label(month.month) }
-            }
-            if (unpaid.isNotEmpty()) showNotification(context, unpaid)
-        } finally {
-            dailyStore.close()
-            financeStore.close()
-        }
+        // Same read as before, now shared with the "Oggi" screen.
+        val unpaid = PayReminders.due(context).map { it.personName to it.period }
+        if (unpaid.isNotEmpty()) showNotification(context, unpaid)
         CollaboratorPaymentReminderScheduler.schedule(context)
     }
 

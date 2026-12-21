@@ -15,6 +15,14 @@ import android.widget.CheckBox
 import android.widget.Toast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import it.edilmilan.ge360.core.common.ui.geActionBar
+import it.edilmilan.ge360.core.common.ui.GeHeroCard
+import it.edilmilan.ge360.core.common.ui.GeTone
+import it.edilmilan.ge360.core.common.ui.geBottomSheet
+import it.edilmilan.ge360.core.common.ui.geHeroCard
+import it.edilmilan.ge360.core.common.ui.geSectionLabel
+import it.edilmilan.ge360.core.common.ui.geStatusRow
+import it.edilmilan.ge360.core.common.economy.ExpenseInbox
+import it.edilmilan.ge360.giornata.PayReminders
 import it.edilmilan.ge360.core.common.ui.geAdvancedSection
 import it.edilmilan.ge360.core.common.ui.geSearchChoice
 import it.edilmilan.ge360.giornata.PersonnelAssignment
@@ -94,6 +102,12 @@ import java.util.Locale
  *
  * Il piano del giorno riusa [AgendaDayPlan], non lo riscrive: la vista completa
  * resta [OperationalDayActivity].
+ *
+ * **Ordine (restyling 2026-12).** Dall'alto: cosa sta succedendo adesso (timer),
+ * i quattro gesti di ogni giorno, una sola lista "Da fare oggi" (paghe da
+ * registrare, fatture da quadrare, impegni), poi le lavorazioni per cantiere e
+ * in fondo tutto il resto. Prima la stessa schermata apriva con quattro file di
+ * bottoni uguali e il timer stava a meta' pagina.
  */
 class TodayFragment : Fragment() {
 
@@ -111,9 +125,17 @@ class TodayFragment : Fragment() {
     private lateinit var dayTitle: TextView
     private lateinit var dayBody: LinearLayout
     private lateinit var dayWarning: TextView
-    private lateinit var workBody: LinearLayout
-    private lateinit var workTitle: TextView
-    private lateinit var workDetail: TextView
+    private lateinit var hero: GeHeroCard
+    /** Start of the timer shown in the hero card, null when none is running. */
+    private var heroStartedAt: Long? = null
+    private val heroTicker = object : Runnable {
+        override fun run() {
+            val started = heroStartedAt ?: return
+            if (!isAdded || view == null) return
+            hero.value.text = elapsed(started)
+            view?.postDelayed(this, TICK_MS)
+        }
+    }
     private val loader = GeReadLoader<HomeSnapshot>()
     private lateinit var preferences: DashboardPreferences
     private lateinit var dashboard: DashboardPolicy.Layout
@@ -133,7 +155,10 @@ class TodayFragment : Fragment() {
         val warnings: List<String>,
         val jobs: List<JobsiteRecord>?,
         val timers: List<WorkSession>?,
-        val assignments: List<PersonnelAssignment>?
+        val assignments: List<PersonnelAssignment>?,
+        /** Null when the pay archive could not be read: not the same as "nothing to pay". */
+        val pays: List<PayReminders.Due>?,
+        val inbox: ExpenseInbox.Summary?
     )
 
     override fun onCreateView(
@@ -145,35 +170,34 @@ class TodayFragment : Fragment() {
 
         val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            // The bottom padding clears the navigation bar and the + button.
             setPadding(
                 context.dp(GeSpace.LG),
                 context.dp(GeSpace.LG),
                 context.dp(GeSpace.LG),
-                context.dp(104)
+                context.dp(GeTouch.COMFORTABLE * 2)
             )
         }
 
         preferences = DashboardPreferences(context)
         dashboard = preferences.load()
+        // 1. Chi sono, che giorno e'.
         body.addView(buildHeader(context))
+        // 2. Adesso: il timer in corso, o il bottone per farlo partire.
+        hero = context.geHeroCard()
+        hero.show("Adesso", "Lettura timer…")
+        hero.setAction("Ore e timer") { startActivity(SmartNavigation.intent(context, SmartNavigation.Route.HOURS)) }
+        body.addView(hero.root)
+        // 3. I quattro gesti di ogni giorno, scelti in Personalizza.
+        shortcutsBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(shortcutsBody)
+        // 4. Una sola lista di cose da fare.
+        body.addView(buildDayCard(context))
+        // 5. Lavorazioni per cantiere.
         body.addView(buildOperationsCard(context))
         // Cantiere per cantiere: avanzamento, scadenze, da portare e da comprare.
         insights = AgentInsightsView(context).also { body.addView(it) }
         dailySites = DailySitesView(context).also { body.addView(it) }
-        body.addView(context.geActionBar(
-            context.geSecondaryButton("Domani: porto e compro") {
-                startActivity(android.content.Intent(context, TomorrowActivity::class.java))
-            },
-            context.geSecondaryButton("Conti e previsioni") { (activity as? MainActivity)?.openConti() }
-        ))
-        body.addView(context.geActionBar(
-            context.geSecondaryButton("Cerca in GE360") { (activity as? MainActivity)?.showUniversalSearch() },
-            context.geSecondaryButton("Personalizza") { customizeDashboard() }
-        ))
-        shortcutsBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(shortcutsBody)
-        body.addView(buildDayCard(context))
-        body.addView(buildWorkCard(context))
         teamCard = buildTeamCard(context)
         body.addView(teamCard)
         jarvisCard = buildJarvisCard(context)
@@ -183,9 +207,8 @@ class TodayFragment : Fragment() {
             addView(buildShortcuts(context))
         }
         body.addView(organizationCard)
-        body.addView(context.geSecondaryButton("Tutti gli strumenti") {
-            (activity as? MainActivity)?.showUniversalSearch()
-        })
+        // 6. Tutto il resto, una riga per voce invece di bottoni a coppie.
+        body.addView(buildMoreLinks(context))
         applyDashboard()
 
         return ScrollView(context).apply {
@@ -200,11 +223,17 @@ class TodayFragment : Fragment() {
         super.onResume()
         if (dashboardDate != LocalDate.now()) {
             dashboardDate = LocalDate.now()
-            dayHeader.text = formattedDate(dashboardDate)
+            dayHeader.text = formattedDate(dashboardDate).uppercase()
         }
         if(!operationsBusy && quickCaptureDialog?.isShowing!=true)loadDay()
         insights?.refresh()
         dailySites?.refresh()
+        startTicker()
+    }
+
+    override fun onPause() {
+        view?.removeCallbacks(heroTicker)
+        super.onPause()
     }
 
     override fun onStop() {
@@ -229,35 +258,45 @@ class TodayFragment : Fragment() {
         runCatching { today.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ITALIAN))
             .replaceFirstChar { it.uppercase() } }.getOrDefault(today.toString())
 
-    private fun buildHeader(context: Context): View = card(context) {
-        addView(context.ge360Eyebrow("GE360 ONE · Centro operativo"))
-        addView(context.geSignatureText("Oggi", GeType.TITLE, true))
-        dayHeader = context.geSignatureText(formattedDate(dashboardDate), GeType.BODY_SM)
-        addView(dayHeader)
-        addView(context.geSecondaryButton("Riepilogo completo") {
-            (activity as? MainActivity)?.openFullDashboard()
-        })
+    private fun greeting(): String = when (java.time.LocalTime.now().hour) {
+        in 5..12 -> "Buongiorno"
+        in 13..17 -> "Buon pomeriggio"
+        else -> "Buonasera"
+    }
+
+    /** Date and greeting, with search one tap away. No card: the page itself is the frame. */
+    private fun buildHeader(context: Context): View = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            dayHeader = context.ge360Eyebrow(formattedDate(dashboardDate))
+            addView(dayHeader)
+            addView(context.geSignatureText(greeting(), GeType.TITLE, true))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(context.geSecondaryButton("Cerca") {
+            (activity as? MainActivity)?.showUniversalSearch()
+        }.apply { contentDescription = "Cerca in GE360" })
     }
 
     private fun applyDashboard() {
         val context = requireContext()
         shortcutsBody.removeAllViews()
-        shortcutsBody.addView(context.ge360Eyebrow("Azioni rapide").apply {
-            setPadding(0, context.dp(GeSpace.MD), 0, context.dp(GeSpace.SM))
-        })
-        dashboard.shortcuts.chunked(2).forEach { group ->
-            shortcutsBody.addView(context.geActionBar(*group.map { shortcut ->
-                context.geSecondaryButton(shortcut.label) {
-                    startActivity(SmartNavigation.intent(context, shortcut.route))
-                }
-            }.toTypedArray()))
-        }
-        shortcutsBody.addView(context.geSecondaryButton("Altre azioni") {
-            val actions = DashboardPolicy.Shortcut.values().toList()
-            context.geSearchChoice("Azioni rapide", actions.map { it.label }) { index ->
-                startActivity(SmartNavigation.intent(context, actions[index].route))
+        shortcutsBody.addView(context.geSectionLabel("Registra"))
+        shortcutsBody.addView(context.geResponsiveTiles(dashboard.shortcuts.map { shortcut ->
+            context.geActionTile(shortcut.label, shortcut.hint) {
+                startActivity(SmartNavigation.intent(context, shortcut.route))
             }
-        })
+        }))
+        shortcutsBody.addView(context.geActionBar(
+            context.geSecondaryButton("Altre azioni") {
+                val actions = DashboardPolicy.Shortcut.values().toList()
+                context.geSearchChoice("Azioni rapide", actions.map { it.label }) { index ->
+                    startActivity(SmartNavigation.intent(context, actions[index].route))
+                }
+            },
+            context.geSecondaryButton("Personalizza") { customizeDashboard() }
+        ))
         teamCard.visibility = if (dashboard.showTeam) View.VISIBLE else View.GONE
         jarvisCard.visibility = if (dashboard.showJarvis) View.VISIBLE else View.GONE
         organizationCard.visibility = if (dashboard.showOrganization) View.VISIBLE else View.GONE
@@ -266,53 +305,53 @@ class TodayFragment : Fragment() {
     private fun customizeDashboard() {
         val context = requireContext()
         var selected = dashboard.shortcuts
-        val form = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(context.dp(16), context.dp(8), context.dp(16), context.dp(8))
-        }
-        form.addView(context.geSignatureText("Scegli da 1 a 4 azioni. L'ordine segue la selezione.", GeType.BODY_SM))
-        DashboardPolicy.Shortcut.values().forEach { shortcut ->
-            val choice = CheckBox(context).apply { text = shortcut.label; isChecked = shortcut in selected }
-            choice.setOnClickListener {
-                val next = DashboardPolicy.toggle(selected, shortcut, choice.isChecked)
-                if (choice.isChecked && shortcut !in next) {
-                    choice.isChecked = false
-                    Toast.makeText(context, "Massimo 4 azioni rapide", Toast.LENGTH_SHORT).show()
-                }
-                selected = next
-            }
-            form.addView(choice)
-        }
-        form.addView(context.geSignatureText("Pannelli facoltativi", GeType.H3, true))
         val team = CheckBox(context).apply { text = "Squadra di oggi"; isChecked = dashboard.showTeam }
         val jarvis = CheckBox(context).apply { text = "Jarvis"; isChecked = dashboard.showJarvis }
         val organization = CheckBox(context).apply { text = "Organizzazione"; isChecked = dashboard.showOrganization }
-        listOf(team, jarvis, organization).forEach { form.addView(it) }
-        form.addView(context.geSignatureText("Priorità e timer restano sempre visibili.", GeType.BODY_SM))
-        val dialog = MaterialAlertDialogBuilder(context).setTitle("Personalizza Oggi")
-            .setView(ScrollView(context).apply { addView(form) })
-            .setNegativeButton("Annulla", null)
-            .setNeutralButton("Ripristina") { _, _ ->
-                dashboard = DashboardPolicy.Layout()
-                preferences.save(dashboard)
-                applyDashboard()
-                loadDay()
+        context.geBottomSheet("Personalizza Oggi", "Scegli da 1 a 4 azioni. L'ordine segue la selezione.") { form, sheet ->
+            DashboardPolicy.Shortcut.values().forEach { shortcut ->
+                val choice = CheckBox(context).apply {
+                    text = shortcut.label + " · " + shortcut.hint
+                    isChecked = shortcut in selected
+                    minimumHeight = context.dp(GeTouch.MINIMUM)
+                }
+                choice.setOnClickListener {
+                    val next = DashboardPolicy.toggle(selected, shortcut, choice.isChecked)
+                    if (choice.isChecked && shortcut !in next) {
+                        choice.isChecked = false
+                        Toast.makeText(context, "Massimo 4 azioni rapide", Toast.LENGTH_SHORT).show()
+                    }
+                    selected = next
+                }
+                form.addView(choice)
             }
-            .setPositiveButton("Salva", null).create()
-        dialog.setOnShowListener {
-            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                if (selected.isEmpty()) {
-                    Toast.makeText(context, "Scegli almeno un'azione", Toast.LENGTH_SHORT).show()
-                } else {
-                    dashboard = DashboardPolicy.Layout(selected, team.isChecked, jarvis.isChecked, organization.isChecked)
+            form.addView(context.geSectionLabel("Pannelli facoltativi"))
+            listOf(team, jarvis, organization).forEach {
+                it.minimumHeight = context.dp(GeTouch.MINIMUM)
+                form.addView(it)
+            }
+            form.addView(context.geSignatureText("Timer e cose da fare restano sempre visibili.", GeType.BODY_SM))
+            form.addView(context.geActionBar(
+                context.geSecondaryButton("Ripristina") {
+                    dashboard = DashboardPolicy.Layout()
                     preferences.save(dashboard)
                     applyDashboard()
-                    dialog.dismiss()
+                    sheet.dismiss()
                     loadDay()
+                },
+                context.gePrimaryButton("Salva") {
+                    if (selected.isEmpty()) {
+                        Toast.makeText(context, "Scegli almeno un'azione", Toast.LENGTH_SHORT).show()
+                    } else {
+                        dashboard = DashboardPolicy.Layout(selected, team.isChecked, jarvis.isChecked, organization.isChecked)
+                        preferences.save(dashboard)
+                        applyDashboard()
+                        sheet.dismiss()
+                        loadDay()
+                    }
                 }
-            }
-        }
-        dialog.show()
+            ))
+        }.show()
     }
 
     // -----------------------------------------------------------------------
@@ -333,8 +372,8 @@ class TodayFragment : Fragment() {
         }
 
     private fun buildOperationsCard(context: Context): View = card(context) {
-        addView(context.ge360Eyebrow("La tua giornata"))
-        addView(context.geSignatureText("Cosa facciamo oggi?", GeType.H2, true))
+        addView(context.ge360Eyebrow("Lavorazioni"))
+        addView(context.geSignatureText("Cantieri di oggi", GeType.H2, true))
         operationsBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         operationsBody.addView(context.geSignatureText("Lettura lavorazioni…", GeType.BODY_SM))
         addView(operationsBody)
@@ -359,20 +398,21 @@ class TodayFragment : Fragment() {
             read.jobs.map { it.ge360Id to it.displayTitle() }+
             listOf(QuickCapturePolicy.GENERAL_SCOPE to "Attività aziendali")
         val people=listOf<Pair<String?,String>>(null to "Tutti i dipendenti")+read.personnelNames.toList().sortedBy { it.second }
-        val form=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL;setPadding(context.dp(16),context.dp(8),context.dp(16),context.dp(12)) }
         fun choice(options:List<Pair<String?,String>>,value:String?)=android.widget.Spinner(context).apply {
             adapter=android.widget.ArrayAdapter(context,android.R.layout.simple_spinner_dropdown_item,options.map { it.second })
             setSelection(options.indexOfFirst { it.first==value }.coerceAtLeast(0))
         }
         val site=choice(sites,boardSite);val person=choice(people,boardPerson)
-        form.geLabeledField("Cantiere", site)
-        form.geLabeledField("Dipendente", person)
-        MaterialAlertDialogBuilder(context).setTitle("Filtra lavorazioni")
-            .setView(ScrollView(context).apply { addView(form) })
-            .setNegativeButton("Annulla",null).setNeutralButton("Azzera"){_,_->boardSite=null;boardPerson=null;selectBoard(boardFilter)}
-            .setPositiveButton("Applica"){_,_->
-                boardSite=sites[site.selectedItemPosition].first;boardPerson=people[person.selectedItemPosition].first;selectBoard(boardFilter)
-            }.show()
+        context.geBottomSheet("Filtra lavorazioni") { form, sheet ->
+            form.geLabeledField("Cantiere", site)
+            form.geLabeledField("Dipendente", person)
+            form.addView(context.geActionBar(
+                context.geSecondaryButton("Azzera") { boardSite=null;boardPerson=null;sheet.dismiss();selectBoard(boardFilter) },
+                context.gePrimaryButton("Applica") {
+                    boardSite=sites[site.selectedItemPosition].first;boardPerson=people[person.selectedItemPosition].first
+                    sheet.dismiss();selectBoard(boardFilter)
+                }))
+        }.show()
     }
 
     private fun renderOperations() {
@@ -480,7 +520,7 @@ class TodayFragment : Fragment() {
                     else changeOperations(task, !done)
                 }
             }
-            addView(choice, LinearLayout.LayoutParams(context.dp(48), context.dp(48)))
+            addView(choice, LinearLayout.LayoutParams(context.dp(GeTouch.MINIMUM), context.dp(GeTouch.MINIMUM)))
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 val job = operationsRead?.jobs?.firstOrNull { it.ge360Id == row.site.id }
@@ -664,9 +704,12 @@ class TodayFragment : Fragment() {
         }
     }
 
-    private fun buildDayCard(context: Context): View = card(context) {
-        addView(context.ge360Eyebrow("Agenda e altre scadenze"))
-        dayTitle = context.geSignatureText("Piano del giorno", GeType.H2, true)
+    private fun buildDayCard(context: Context): View = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(context.geSectionLabel("Da fare oggi"))
+        dayTitle = context.geSignatureText("Piano del giorno", GeType.H3, true).apply {
+            setPadding(context.dp(GeSpace.XS), 0, context.dp(GeSpace.XS), 0)
+        }
         addView(dayTitle)
         dayWarning = context.geSignatureText("", GeType.BODY_SM).apply {
             setTextColor(Ge360Brand.Warning)
@@ -676,22 +719,8 @@ class TodayFragment : Fragment() {
         dayBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         dayBody.addView(context.geSignatureText("Lettura in corso…", GeType.BODY_SM))
         addView(dayBody)
-        addView(context.geSecondaryButton("Apri giornata") {
+        addView(context.geSecondaryButton("Apri giornata completa") {
             startActivity(Intent(context, OperationalDayActivity::class.java))
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(GeSpace.SM) })
-    }
-
-    private fun buildWorkCard(context: Context): View = card(context) {
-        addView(context.ge360Eyebrow("Lavoro in corso"))
-        workTitle = context.geSignatureText("Cantieri e squadra", GeType.H2, true)
-        addView(workTitle)
-        workDetail = context.geSignatureText("Lettura in corso…", GeType.BODY_SM)
-        addView(workDetail)
-        workBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        addView(workBody)
-        addView(context.gePrimaryButton("Ore e timer") {
-            startActivity(SmartNavigation.intent(context, SmartNavigation.Route.HOURS))
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(GeSpace.SM) })
     }
@@ -737,7 +766,7 @@ class TodayFragment : Fragment() {
     private fun loadDay() {
         val app = activity?.applicationContext ?: return
         val day = LocalDate.now()
-        if(dashboardDate!=day) { dashboardDate=day;dayHeader.text=formattedDate(day) }
+        if(dashboardDate!=day) { dashboardDate=day;dayHeader.text=formattedDate(day).uppercase() }
         val loadTeam = dashboard.showTeam
         operationsRead = null
         operationsBody.removeAllViews()
@@ -747,9 +776,8 @@ class TodayFragment : Fragment() {
         dayWarning.visibility = View.GONE
         dayBody.removeAllViews()
         dayBody.addView(requireContext().geSignatureText("Lettura in corso…", GeType.BODY_SM))
-        workTitle.text = "Cantieri e timer in verifica"
-        workDetail.text = "Lettura in corso…"
-        workBody.removeAllViews()
+        // Keep the last timer on screen while re-reading: it is still the best information.
+        if (heroStartedAt == null) hero.show("Adesso", "Lettura timer…")
         if (loadTeam) {
             teamBody.removeAllViews()
             teamBody.addView(requireContext().geSignatureText("Lettura in corso…", GeType.BODY_SM))
@@ -782,13 +810,16 @@ class TodayFragment : Fragment() {
             val assignments = if (!loadTeam) null else runCatching {
                 DailyStore(app).use { it.assignments(day, day) }
             }.getOrNull()
-            HomeSnapshot(plan, operations, warnings.distinct(), jobs, timers, assignments)
+            val pays = runCatching { PayReminders.due(app, day, includeLastWeek = true) }
+                .onFailure { warnings += "Paghe collaboratori non verificate" }.getOrNull()
+            val inbox = runCatching { ExpenseInbox.read(app) }.getOrNull()
+            HomeSnapshot(plan, operations, warnings.distinct(), jobs, timers, assignments, pays, inbox)
         }) { outcome ->
             if (!isAdded || view == null) return@submit
             outcome.onSuccess { snapshot ->
                 operationsRead = snapshot.operations
                 renderOperations()
-                renderDay(snapshot.plan, snapshot.warnings)
+                renderDay(snapshot.plan, snapshot.warnings, snapshot.pays, snapshot.inbox)
                 renderWork(snapshot.jobs, snapshot.timers)
                 if (dashboard.showTeam) renderTeam(snapshot.assignments)
             }.onFailure {
@@ -801,38 +832,58 @@ class TodayFragment : Fragment() {
         }
     }
 
-    private fun renderDay(snapshot: AgendaDaySnapshot, warnings: List<String>) {
+    private fun renderDay(snapshot: AgendaDaySnapshot, warnings: List<String>,
+                          pays: List<PayReminders.Due>?, inbox: ExpenseInbox.Summary?) {
         val context = requireContext()
         val priority = HomeIntelligence.priority(snapshot, warnings.isNotEmpty())
-        dayTitle.text = priority.title
-        dayTitle.setTextColor(if (snapshot.overdue.isNotEmpty()) Ge360Brand.Danger else Ge360Brand.Text)
+        val money = TodayList.moneyRows(pays.orEmpty(), inbox)
+        dayTitle.text = TodayList.title(priority.title, money.size)
+        dayTitle.setTextColor(if (snapshot.overdue.isNotEmpty() || money.any { it.urgent }) Ge360Brand.Danger else Ge360Brand.Text)
         dayWarning.text = if (warnings.isEmpty()) "" else "Dati parziali · " + warnings.joinToString(" · ")
         dayWarning.visibility = if (warnings.isEmpty()) View.GONE else View.VISIBLE
         dayBody.removeAllViews()
-        if (priority.items.isEmpty()) {
-            dayBody.addView(context.geSignatureText(priority.detail, GeType.BODY_SM))
-        } else {
-            priority.items.forEach { item ->
-                val label = when {
-                    item in snapshot.overdue -> "In arretrato"
-                    item in snapshot.today -> "Oggi"
-                    else -> "Promemoria senza data"
-                }
-                dayBody.addView(LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(0, context.dp(GeSpace.SM), 0, 0)
-                    addView(context.geSignatureText(HomeAuditPolicy.priorityTitle(item.title, item.entry?.scope), GeType.H3, true))
-                    addView(context.geSignatureText(label + if (item.description.isBlank()) "" else " · " + item.description,
-                        GeType.BODY_SM).apply {
-                        if (item in snapshot.overdue) setTextColor(Ge360Brand.Danger)
-                    })
-                })
+        // Money first: a forgotten payment costs more than a forgotten note.
+        money.forEach { row ->
+            dayBody.addView(context.geStatusRow(row.title, row.detail, row.value,
+                if (row.urgent) GeTone.DANGER else GeTone.ACCENT) { openMoneyRow(row.kind) })
+        }
+        priority.items.forEach { item ->
+            val overdue = item in snapshot.overdue
+            val label = when {
+                overdue -> "In arretrato"
+                item in snapshot.today -> "Oggi"
+                else -> "Promemoria senza data"
             }
-            if (priority.detail.isNotBlank()) dayBody.addView(context.geSignatureText(priority.detail, GeType.BODY_SM).apply {
-                setPadding(0, context.dp(GeSpace.SM), 0, 0)
+            dayBody.addView(context.geStatusRow(
+                HomeAuditPolicy.priorityTitle(item.title, item.entry?.scope),
+                label + if (item.description.isBlank()) "" else " · " + item.description,
+                tone = when {
+                    overdue -> GeTone.DANGER
+                    item in snapshot.today -> GeTone.INFO
+                    else -> GeTone.NEUTRAL
+                }
+            ) { startActivity(Intent(context, OperationalDayActivity::class.java)) })
+        }
+        if (money.isEmpty() && priority.items.isEmpty()) {
+            dayBody.addView(context.geSignatureText(priority.detail, GeType.BODY_SM).apply {
+                setPadding(context.dp(GeSpace.XS), context.dp(GeSpace.SM), context.dp(GeSpace.XS), 0)
+            })
+        } else if (priority.detail.isNotBlank() && priority.items.isNotEmpty()) {
+            dayBody.addView(context.geSignatureText(priority.detail, GeType.BODY_SM).apply {
+                setPadding(context.dp(GeSpace.XS), context.dp(GeSpace.SM), context.dp(GeSpace.XS), 0)
             })
         }
         if (warnings.isNotEmpty()) dayBody.addView(context.geSecondaryButton("Riprova lettura") { loadDay() })
+    }
+
+    private fun openMoneyRow(kind: TodayList.Kind) {
+        val context = requireContext()
+        when (kind) {
+            TodayList.Kind.PAY -> startActivity(SmartNavigation.intent(context, SmartNavigation.Route.COLLABORATORS))
+            TodayList.Kind.DOCUMENTS -> runCatching {
+                startActivity(Intent(Ge360Contracts.ACTION_DOCUMENT_EXPENSES).setPackage(context.packageName))
+            }.onFailure { startActivity(SmartNavigation.intent(context, SmartNavigation.Route.EXPENSES)) }
+        }
     }
 
     private fun renderDayUnavailable() {
@@ -845,23 +896,68 @@ class TodayFragment : Fragment() {
         dayBody.addView(context.geSecondaryButton("Riprova") { loadDay() })
     }
 
+    /** Fills the hero card: the running timer, or what to start. */
     private fun renderWork(jobs: List<JobsiteRecord>?, timers: List<WorkSession>?) {
         val context = requireContext()
         val summary = HomeIntelligence.work(jobs, timers)
-        workTitle.text = summary.title
-        workDetail.text = summary.detail
-        workBody.removeAllViews()
-        summary.jobs.forEach { job ->
-            workBody.addView(context.geSecondaryButton(job.displayTitle().ifBlank { "Apri cantiere" }) {
-                openJobsite(job)
-            }.apply { minimumHeight = context.dp(GeTouch.MINIMUM) })
+        val goToHours = { startActivity(SmartNavigation.intent(context, SmartNavigation.Route.HOURS)) }
+        hero.extra.removeAllViews()
+        view?.removeCallbacks(heroTicker)
+        val running = timers.orEmpty().sortedBy { it.startedAt }
+        when {
+            timers == null -> {
+                heroStartedAt = null
+                hero.show("Adesso", "Timer non verificati", detailText = "Nessun dato cancellato.")
+                hero.setAction("Riprova") { loadDay() }
+            }
+            running.isNotEmpty() -> {
+                val first = running.first()
+                heroStartedAt = first.startedAt
+                val site = first.jobsiteTitle.ifBlank { first.jobsiteCode.ifBlank { "Cantiere non indicato" } }
+                val people = running.filter { it.jobsiteId == first.jobsiteId }
+                    .map { it.collaborator.ifBlank { "Collaboratore" } }.distinct()
+                val others = running.count { it.jobsiteId != first.jobsiteId }
+                hero.show(
+                    "In corso" + if (first.jobsiteCode.isBlank()) "" else " · " + first.jobsiteCode,
+                    site,
+                    elapsed(first.startedAt),
+                    people.joinToString(" + ") + if (others > 0) " · altri $others timer su altri cantieri" else ""
+                )
+                hero.setAction("Vai al timer · fine lavoro", goToHours)
+                startTicker()
+            }
+            else -> {
+                heroStartedAt = null
+                hero.show("Adesso", "Nessun timer attivo", detailText = summary.detail.lineSequence().firstOrNull().orEmpty())
+                hero.setAction("Inizia lavoro", goToHours)
+                summary.jobs.forEach { job ->
+                    hero.extra.addView(context.geSecondaryButton(job.displayTitle().ifBlank { "Apri cantiere" }) {
+                        openJobsite(job)
+                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(GeSpace.SM) })
+                }
+                if ((jobs?.size ?: 0) > summary.jobs.size) {
+                    hero.extra.addView(context.geSecondaryButton("Tutti i cantieri attivi") {
+                        startActivity(Intent(context, JobsitesActivity::class.java))
+                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(GeSpace.SM) })
+                }
+            }
         }
-        if ((jobs?.size ?: 0) > summary.jobs.size) {
-            workBody.addView(context.geSecondaryButton("Tutti i cantieri attivi") {
-                startActivity(Intent(context, JobsitesActivity::class.java))
-            })
-        }
-        if (jobs == null || timers == null) workBody.addView(context.geSecondaryButton("Riprova lettura") { loadDay() })
+        if (jobs == null && timers != null) hero.extra.addView(context.geSignatureText("Cantieri non disponibili", GeType.BODY_SM).apply {
+            setTextColor(Ge360Brand.OnInverse)
+        })
+    }
+
+    private fun startTicker() {
+        view?.removeCallbacks(heroTicker)
+        if (heroStartedAt != null) view?.postDelayed(heroTicker, TICK_MS)
+    }
+
+    /** "2:14" — hours and minutes since [startedAt]; seconds would only add noise. */
+    private fun elapsed(startedAt: Long): String {
+        val minutes = ((System.currentTimeMillis() - startedAt).coerceAtLeast(0L) / 60_000L)
+        return "%d:%02d".format(minutes / 60, minutes % 60)
     }
 
     private fun openJobsite(job: JobsiteRecord) {
@@ -893,6 +989,27 @@ class TodayFragment : Fragment() {
     // -----------------------------------------------------------------------
     // Collegamenti secondari
     // -----------------------------------------------------------------------
+
+    /** Secondary destinations, one readable row each. */
+    private fun buildMoreLinks(context: Context): View = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(context.geSectionLabel("Altro"))
+        fun add(title: String, hint: String, onClick: () -> Unit) {
+            addView(shortcutRow(context, title, hint, onClick), LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { if (childCount > 1) topMargin = context.dp(GeSpace.SM) })
+        }
+        add("Domani: porto e compro", "Furgone, materiali da prendere") {
+            startActivity(Intent(context, TomorrowActivity::class.java))
+        }
+        add("Conti e previsioni", "Entrate, uscite, fine mese") { (activity as? MainActivity)?.openConti() }
+        add("Riepilogo completo", "Numeri, cantieri da controllare, economia") {
+            (activity as? MainActivity)?.openFullDashboard()
+        }
+        add("Tutti gli strumenti", "Cerca una funzione o un modulo") {
+            (activity as? MainActivity)?.showUniversalSearch()
+        }
+    }
 
     private fun buildShortcuts(context: Context): View =
         LinearLayout(context).apply {
@@ -953,5 +1070,10 @@ class TodayFragment : Fragment() {
                 setTextColor(Ge360Brand.TextSecondary)
             })
         })
+    }
+
+    private companion object {
+        /** The hero clock shows minutes: refreshing twice a minute is enough. */
+        const val TICK_MS = 30_000L
     }
 }

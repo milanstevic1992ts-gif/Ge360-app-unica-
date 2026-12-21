@@ -18,7 +18,14 @@ La prima destinazione si chiama **Oggi** ed è `TodayFragment`.
 
 Il principio era già scritto qui — *"la Home è una dashboard operativa, non un catalogo di moduli"* — ma la pratica lo contraddiceva: la Home era diventata un elenco di otto card numerate, di cui Cantieri, Preventivi e Rilievi duplicavano la barra in basso, e delle quattro cose che si fanno ogni giorno ne compariva una sola (Spese). Ore, foto e scansione stavano in `Altro`, a tre o quattro tocchi.
 
-"Oggi" contiene, in questo ordine:
+**Aggiornamento 2026-12.** L'ordine e' ora: intestazione con data e Cerca;
+card scura "Adesso" con il timer in corso (o "Inizia lavoro"); i quattro gesti
+Ore, Foto, Spesa, Scansiona (personalizzabili); una sola lista "Da fare oggi"
+con paghe collaboratori da registrare, fatture da pagare o quadrare e impegni
+dell'agenda; poi Lavorazioni per cantiere e in fondo "Altro". Le paghe arrivano
+da `PayReminders`, la stessa lettura della notifica serale.
+
+Versione precedente — "Oggi" conteneva, in questo ordine:
 
 1. **il piano del giorno** — in arretrato, oggi, e il conteggio della settimana. Riusa `AgendaDayPlan`, non lo riscrive;
 2. **le quattro azioni quotidiane**, un tocco ciascuna: Ore, Foto, Spesa, Scansiona;

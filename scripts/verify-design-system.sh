@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Guardia del design system GE360 (restyling Fase 0).
+#
+# Le schermate gia' migrate non devono tornare indietro: niente misure scritte
+# a mano (dp(16), dp(104)...), niente colori esadecimali e niente form dentro i
+# popup centrati. Le misure arrivano da GeSpace / GeTouch / GeRadius, i colori
+# da Ge360Brand, i form da geBottomSheet.
+#
+# L'elenco MIGRATED puo' solo allungarsi: quando una schermata e' sistemata, si
+# aggiunge qui e da quel momento resta protetta.
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+MIGRATED="
+core/common/src/main/java/it/edilmilan/ge360/core/common/ui/GeBlocks.kt
+app/src/main/java/it/edilmilan/ge360/TodayFragment.kt
+app/src/main/java/it/edilmilan/ge360/TodayList.kt
+"
+
+failures=0
+for file in $MIGRATED; do
+  path="$ROOT/$file"
+  test -f "$path" || { echo "FALLITO: file migrato mancante: $file"; failures=$((failures + 1)); continue; }
+
+  # dp(12), dp( 8 ) ... ma non dp(GeSpace.MD) ne' dp(GeSpace.SM + 2).
+  if grep -nE '\bdp\( *[0-9]' "$path"; then
+    echo "FALLITO: misure scritte a mano in $file (usa GeSpace, GeTouch o GeRadius)"
+    failures=$((failures + 1))
+  fi
+  if grep -nE '"#[0-9A-Fa-f]{6,8}"|Color\.parseColor|Color\.rgb\(|Color\.WHITE|Color\.BLACK' "$path"; then
+    echo "FALLITO: colori scritti a mano in $file (usa Ge360Brand)"
+    failures=$((failures + 1))
+  fi
+  # Un popup con una vista dentro e' un form: va in geBottomSheet.
+  if grep -nE '\.setView\(' "$path"; then
+    echo "FALLITO: form dentro un popup in $file (usa geBottomSheet)"
+    failures=$((failures + 1))
+  fi
+done
+
+if [ "$failures" -gt 0 ]; then
+  echo
+  echo "Design system GE360: $failures controlli falliti"
+  exit 1
+fi
+echo "GE360 design system guard: OK"

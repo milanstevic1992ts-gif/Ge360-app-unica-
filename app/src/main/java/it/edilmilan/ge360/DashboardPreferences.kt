@@ -4,21 +4,22 @@ import android.content.Context
 
 /** Presentation preferences only. No business records or identifiers are stored. */
 internal object DashboardPolicy {
-    enum class Shortcut(val label: String, val route: SmartNavigation.Route) {
-        HOURS("Ore e timer", SmartNavigation.Route.HOURS),
-        EXPENSE("Nuova spesa", SmartNavigation.Route.NEW_EXPENSE),
-        RECEIPT("Scontrino", SmartNavigation.Route.SCAN_RECEIPT),
-        NOTE("Nota veloce", SmartNavigation.Route.NOTE),
-        ESTIMATE("Preventivo", SmartNavigation.Route.NEW_ESTIMATE),
-        SURVEY("Rilievo", SmartNavigation.Route.NEW_FLOOR_PLAN),
-        PHOTO("Foto", SmartNavigation.Route.GALLERY),
-        SCAN("Documento", SmartNavigation.Route.SCAN),
-        PERSONNEL("Personale", SmartNavigation.Route.PERSONNEL),
-        AGENDA("Note e attività", SmartNavigation.Route.AGENDA),
-        CALENDAR("Calendario", SmartNavigation.Route.CALENDAR)
+    enum class Shortcut(val label: String, val route: SmartNavigation.Route, val hint: String) {
+        HOURS("Ore", SmartNavigation.Route.HOURS, "Timer e rapportino"),
+        EXPENSE("Spesa", SmartNavigation.Route.NEW_EXPENSE, "Personale o azienda"),
+        RECEIPT("Scontrino", SmartNavigation.Route.SCAN_RECEIPT, "Foto dello scontrino"),
+        NOTE("Nota veloce", SmartNavigation.Route.NOTE, "Appunto o promemoria"),
+        ESTIMATE("Preventivo", SmartNavigation.Route.NEW_ESTIMATE, "Nuovo preventivo"),
+        SURVEY("Rilievo", SmartNavigation.Route.NEW_FLOOR_PLAN, "Misure in cantiere"),
+        PHOTO("Foto", SmartNavigation.Route.GALLERY, "Prima, durante, dopo"),
+        SCAN("Scansiona", SmartNavigation.Route.SCAN, "DDT, fattura, FIR"),
+        PERSONNEL("Personale", SmartNavigation.Route.PERSONNEL, "Squadra e paghe"),
+        AGENDA("Note e attività", SmartNavigation.Route.AGENDA, "Taccuino"),
+        CALENDAR("Calendario", SmartNavigation.Route.CALENDAR, "Appuntamenti e lavori")
     }
     const val MAX_SHORTCUTS = 4
-    val defaults = listOf(Shortcut.EXPENSE, Shortcut.RECEIPT, Shortcut.NOTE, Shortcut.ESTIMATE)
+    /** The four everyday gestures on site: hours, photos, an expense, a document. */
+    val defaults = listOf(Shortcut.HOURS, Shortcut.PHOTO, Shortcut.EXPENSE, Shortcut.SCAN)
     data class Layout(val shortcuts: List<Shortcut> = defaults,
                       val showTeam: Boolean = true, val showJarvis: Boolean = false,
                       val showOrganization: Boolean = false)
