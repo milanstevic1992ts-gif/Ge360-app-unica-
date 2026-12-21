@@ -3,6 +3,7 @@ package it.edilmilan.ge360
 import android.content.Context
 import it.edilmilan.ge360.cantieri.JobsiteMilestone
 import it.edilmilan.ge360.cantieri.JobsiteRecord
+import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.centrocantiere.JobsiteTodoPolicy
 import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
 import it.edilmilan.ge360.centrocantiere.WorkflowStatuses
@@ -36,6 +37,10 @@ internal object JobsiteDayStore {
         val load: SiteDayPlanner.SiteLoad?, val buy: List<String>, val report: DailyReport?
     ) {
         val closed: Boolean get() = report?.closed == true
+        /** Motivo, se la giornata e' stata segnata come non lavorata. */
+        val idle: String? get() = report?.takeIf { it.closed }?.let { JobsiteToday.idleReason(it.issues) }
+        /** Con lavori spuntati o presenze la giornata e' stata lavorata: il tasto non serve. */
+        val canBeIdle: Boolean get() = !closed && doneToday.isEmpty() && people.none { it.timer || (it.hours ?: 0.0) > 0 }
         val spent: Long get() = costs.filter { it.paid }.sumOf { it.cents ?: 0L }
     }
 
@@ -101,6 +106,49 @@ internal object JobsiteDayStore {
             } else store.saveLaborDayEntry(job, person, day, hours,
                 entry?.dailyRateSnapshot()?.takeIf { it > 0 } ?: store.defaultDailyRateFor(person), entry?.laborDayUserNote().orEmpty())
         }
+    }
+
+    /**
+     * Giornata saltata: chiude il rapportino con il motivo e sposta i lavori rimasti di [days]
+     * giorni lavorativi, con la fine prevista e le date delle rate ancora da raggiungere.
+     * Restituisce false se i lavori sono spostati ma fine o rate no.
+     */
+    fun closeIdle(context: Context, read: Read, day: LocalDate, line: String, days: Int): Boolean {
+        val job = read.live.site
+        val id = job.ge360Id
+        val moves = JobsiteToday.shift(read.site, day, days)
+        // Prima il rapportino: e' quello che impedisce di spostare due volte. Se lo spostamento fallisce, torna com'era.
+        val old = DailyStore(context).use { store ->
+            val old = store.report(id, day.toString())
+            check(old?.closed != true) { "Giornata già chiusa" }
+            val base = old ?: DailyReport(jobsiteId = id, jobsiteCode = job.code, jobsiteTitle = job.displayTitle(), workDate = day.toString())
+            store.saveReviewedReport(base.copy(issues = JobsiteToday.merge(base.issues, listOf(line)), closed = true), old)
+            old
+        }
+        try {
+            if (moves.isNotEmpty()) JobsiteWorkflowStore(context).use { it.shiftTasks(id, moves.associate { m -> m.task.id to (m.start to m.end) }, line) }
+        } catch (error: Exception) {
+            DailyStore(context).use { store ->
+                val now = store.report(id, day.toString())
+                if (now != null) store.saveReviewedReport(now.copy(issues = old?.issues.orEmpty(), closed = false), now)
+            }
+            throw error
+        }
+        if (moves.isEmpty()) return true
+        return runCatching {
+            JobsiteStore(context).use { store ->
+                val fresh = requireNotNull(store.getByGe360Id(id))
+                LiveRules.date(fresh.targetEndDate)?.takeIf { !it.isBefore(day) }?.let {
+                    fresh.targetEndDate = JobsiteToday.addWorkdays(it, days).toString()
+                    store.save(fresh)
+                }
+                store.milestones(id).filter { it.status == JobsiteMilestone.STATUS_PLANNED && PaymentRates.threshold(it.note) != null }.forEach { rate ->
+                    LiveRules.date(rate.dueDate)?.takeIf { !it.isBefore(day) }?.let {
+                        store.saveMilestone(rate.copy(dueDate = JobsiteToday.addWorkdays(it, days).toString()))
+                    }
+                }
+            }
+        }.isSuccess
     }
 
     /** Chiude la giornata nel rapportino del cantiere. Rifarlo aggiunge solo le novita'. */

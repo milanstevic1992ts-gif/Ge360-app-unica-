@@ -81,7 +81,7 @@ internal fun LiveJobsite.renderToday(body: LinearLayout, data: JobsiteDayStore.R
 
     // 4. Fine giornata
     val close = { startActivity(CloseDayActivity.launch(this, id)) }
-    body.addView(if (data.closed) geSecondaryButton("Giornata chiusa · rivedi") { close() } else gePrimaryButton("Chiudi la giornata") { close() },
+    body.addView(if (data.closed) geSecondaryButton(data.idle?.let { "Non lavorato: $it" } ?: "Giornata chiusa · rivedi") { close() } else gePrimaryButton("Chiudi la giornata") { close() },
         geButtonParams(GeSpace.XL))
 }
 

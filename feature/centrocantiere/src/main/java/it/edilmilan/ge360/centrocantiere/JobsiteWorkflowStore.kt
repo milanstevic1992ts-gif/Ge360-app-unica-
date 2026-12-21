@@ -516,6 +516,14 @@ class JobsiteWorkflowStore(context: Context) : PreservingSQLiteOpenHelper(contex
                 move.after.plannedEndDate,move.after.details.startMinute) }
         }.also { signalReminderChange() }
 
+    /** Nuove date per piu' lavorazioni insieme: o si spostano tutte o nessuna. Il motivo resta nella cronologia. */
+    fun shiftTasks(jobsiteId: String, moves: Map<String, Pair<LocalDate, LocalDate?>>, reason: String) = writableDatabase.atomicWrite {
+        val items = operationsItems(jobsiteId).associateBy { it.taskUuid }
+        moves.forEach { (id, dates) ->
+            rescheduleOperations(items[id] ?: error("Lavorazione non più presente: aggiorna"), dates.first, reason, dates.second)
+        }
+    }.also { signalReminderChange() }
+
     fun previewDuplicate(expected:OperationsWorkflowItem,commandUuid:String,first:LocalDate,count:Int,intervalDays:Int):List<OperationsWorkflowItem> {
         val source=findTaskByGe360(expected.taskUuid) ?: error("Attività non più presente")
         return SmartSchedulingPolicy.copies(source,expected,commandUuid,first,count,intervalDays).map {

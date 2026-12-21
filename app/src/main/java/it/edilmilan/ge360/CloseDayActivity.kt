@@ -105,6 +105,70 @@ class CloseDayActivity : BaseGeActivity() {
         if (focus.current.isEmpty() && focus.undated.isEmpty() && focus.late.isEmpty()) hint("Oggi nessun lavoro in programma. Se hai anticipato qualcosa, spuntalo in Fasi.")
         val elsewhere = data.doneToday - focus.current.flatMap { it.tasks }.map { it.title }.toSet()
         if (elsewhere.isNotEmpty()) hint("Fatti oggi anche: " + elsewhere.joinToString(", "))
+        data.idle?.let { hint("Giornata non lavorata: $it. Per cambiare le date usa Piano lavorazioni, nella scheda Fasi.") }
+        if (data.canBeIdle) body.addView(geLinkButton("Oggi non si è lavorato") { idleSheet(data) }, geButtonParams(GeSpace.MD))
+    }
+
+    private fun idleSheet(data: JobsiteDayStore.Read) {
+        geBottomSheet("Oggi non si è lavorato", data.live.site.displayTitle() + " · " + day.format(pageDay)) { content, sheet ->
+            content.addView(geSectionLabel("Perché"))
+            var reason = JobsiteToday.IDLE_REASONS.first()
+            val note = geInput("Nota (facoltativa)")
+            content.addView(geFilterRow(JobsiteToday.IDLE_REASONS, reason) {
+                reason = it
+                note.hint = if (it == JobsiteToday.IDLE_REASONS.last()) "Scrivi il motivo" else "Nota (facoltativa)"
+            })
+            content.addView(note, geButtonParams(GeSpace.SM))
+            val preview = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val confirm = gePrimaryButton("") {}
+            val choices = linkedMapOf("1 giorno" to 1, "2 giorni" to 2, "3 giorni" to 3, "5 giorni" to 5, "Non spostare" to 0)
+            var days = if (JobsiteToday.shift(data.site, day, 1).isEmpty()) 0 else 1
+            fun span(start: LocalDate, end: LocalDate) = start.format(pageDay) + if (end == start) "" else " – " + end.format(pageDay)
+            fun fill() {
+                preview.removeAllViews()
+                val moves = JobsiteToday.shift(data.site, day, days)
+                moves.groupBy { it.task.phase }.forEach { (phase, rows) ->
+                    val before = span(rows.minOf { requireNotNull(it.task.start) }, rows.maxOf { it.task.end ?: requireNotNull(it.task.start) })
+                    preview.addView(geStatusRow(phase, before + ", ora " + span(rows.minOf { it.start }, rows.maxOf { it.end ?: it.start }), "", GeTone.ACCENT))
+                }
+                if (moves.isNotEmpty()) preview.addView(geSignatureText(
+                    "Si spostano anche gli acquisti non ancora in lista, le date previste delle rate e la fine del cantiere.", GeType.BODY_SM))
+                confirm.text = if (moves.isEmpty()) "Chiudi la giornata" else "Chiudi la giornata e sposta"
+            }
+            if (days > 0) {
+                content.addView(geSectionLabel("Sposta i lavori rimasti di"))
+                content.addView(geFilterRow(choices.keys.toList(), "1 giorno") { days = choices.getValue(it); fill() })
+            }
+            content.addView(preview)
+            fill()
+            confirm.setOnClickListener {
+                val text = note.text.toString().trim()
+                if (reason == JobsiteToday.IDLE_REASONS.last() && text.isBlank()) note.error = "Scrivi il motivo"
+                else if (!closing) {
+                    closing = true
+                    val line = JobsiteToday.idleLine(reason, text)
+                    val shift = days
+                    geLoad({ JobsiteDayStore.closeIdle(applicationContext, data, day, line, shift) }) { result ->
+                        closing = false
+                        result.onSuccess { complete ->
+                            sheet.dismiss()
+                            closed(data, when {
+                                !complete -> "Lavori spostati. Controlla a mano fine cantiere e rate"
+                                shift > 0 -> "Giornata chiusa, lavori spostati"
+                                else -> "Giornata chiusa"
+                            })
+                        }.onFailure { Toast.makeText(this, it.message ?: "Giornata non chiusa", Toast.LENGTH_LONG).show(); load() }
+                    }
+                }
+            }
+            content.addView(confirm, geButtonParams(GeSpace.MD))
+        }.show()
+    }
+
+    private fun closed(data: JobsiteDayStore.Read, message: String) {
+        runCatching { CloseDayReminders.dismiss(applicationContext, data.live.site.id) }
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        finish()
     }
 
     private fun costs(data: JobsiteDayStore.Read) {
@@ -153,11 +217,7 @@ class CloseDayActivity : BaseGeActivity() {
         closing = true
         geLoad({ JobsiteDayStore.close(applicationContext, data, day) }) { result ->
             closing = false
-            result.onSuccess {
-                runCatching { CloseDayReminders.dismiss(applicationContext, data.live.site.id) }
-                Toast.makeText(this, "Giornata chiusa", Toast.LENGTH_SHORT).show()
-                finish()
-            }.onFailure { Toast.makeText(this, it.message ?: "Giornata non chiusa", Toast.LENGTH_LONG).show() }
+            result.onSuccess { closed(data, "Giornata chiusa") }.onFailure { Toast.makeText(this, it.message ?: "Giornata non chiusa", Toast.LENGTH_LONG).show() }
         }
     }
 }

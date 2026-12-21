@@ -92,6 +92,32 @@ class JobsiteTodayTest {
         assertEquals(LocalDate.of(2027, 3, 28).atTime(18, 30), next(20, 0, LocalDate.of(2027, 3, 27)))
     }
 
+    @Test fun skippedDayMovesOnlyWhatIsLeft() {
+        val friday = monday.plusDays(4)
+        val rows = JobsiteToday.shift(site(
+            task("Fatto", "Impianti", monday, friday, status = "Fatto"),
+            task("Ritardo", "Impianti", monday),
+            task("Iniziata", "Ripristini", friday.minusDays(1), friday, order = 1),
+            task("Oggi", "Ripristini", friday, order = 2),
+            task("Senza fine", "Posa", friday.plusDays(3), null, order = 3),
+            task("Posa", "Posa", friday.plusDays(3), friday.plusDays(5), order = 4),
+            task("CILA", "Burocrazia e pratiche", friday), task("Libera", "Pulizia", null)), friday, 1)
+        assertEquals(listOf("Iniziata", "Oggi", "Senza fine", "Posa"), rows.map { it.task.id })
+        val next = friday.plusDays(3)
+        assertEquals(friday.minusDays(1) to next, rows[0].start to rows[0].end)
+        assertEquals(next to next, rows[1].start to rows[1].end)
+        assertEquals(next.plusDays(1) to null, rows[2].start to rows[2].end)
+        assertEquals(next.plusDays(1) to next.plusDays(3), rows[3].start to rows[3].end)
+        assertTrue(JobsiteToday.shift(site(task("A", "Posa", friday)), friday, 0).isEmpty())
+    }
+
+    @Test fun idleReasonSurvivesInTheReport() {
+        val line = JobsiteToday.idleLine("Pioggia", " tutto  il giorno ")
+        assertEquals("pioggia, tutto il giorno", JobsiteToday.idleReason(JobsiteToday.merge("Ponteggio bagnato", listOf(line))))
+        assertEquals("influenza", JobsiteToday.idleReason(JobsiteToday.idleLine("Altro", "influenza")))
+        assertNull(JobsiteToday.idleReason("Pioggia al mattino"))
+    }
+
     @Test fun presenceWords() =
         assertEquals(listOf("intera", "mezza", "6,5 h"), listOf(8.0, 4.0, 6.5).map(JobsiteToday::hours))
 

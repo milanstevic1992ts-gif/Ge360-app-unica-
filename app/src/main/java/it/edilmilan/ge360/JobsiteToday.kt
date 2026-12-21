@@ -5,6 +5,7 @@ import it.edilmilan.ge360.SiteDayPlanner.Site
 import it.edilmilan.ge360.SiteDayPlanner.Task
 import it.edilmilan.ge360.centrocantiere.JobsiteTodoPolicy
 import java.text.Normalizer
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -36,6 +37,44 @@ internal object JobsiteToday {
         val site = works(all)
         return (1L..7L).map { today.plusDays(it) }.firstOrNull { day -> SiteDayPlanner.phasesOn(site, day).any { !it.done } }
     }
+
+    /** Una voce che cambia date perche' un giorno e' saltato. */
+    data class Shift(val task: Task, val start: LocalDate, val end: LocalDate?)
+
+    fun addWorkdays(from: LocalDate, days: Int): LocalDate {
+        var day = from
+        var left = days
+        while (left > 0) {
+            day = day.plusDays(1)
+            if (day.dayOfWeek != DayOfWeek.SATURDAY && day.dayOfWeek != DayOfWeek.SUNDAY) left--
+        }
+        return day
+    }
+
+    /**
+     * [day] e' saltato: i lavori aperti da quel giorno in poi slittano di [days] giorni lavorativi.
+     * Una fase gia' iniziata tiene l'inizio e allunga la fine. Quelli fatti e quelli gia' in ritardo restano fermi.
+     */
+    fun shift(all: Site, day: LocalDate, days: Int): List<Shift> = if (days <= 0) emptyList() else
+        works(all).tasks.sortedBy { it.order }.mapNotNull { task ->
+            val start = task.start ?: return@mapNotNull null
+            val last = lastDay(task) ?: return@mapNotNull null
+            if (task.done || last.isBefore(day)) return@mapNotNull null
+            if (start.isBefore(day)) Shift(task, start, addWorkdays(last, days))
+            else Shift(task, addWorkdays(start, days), task.end?.let { addWorkdays(last, days) })
+        }
+
+    const val IDLE = "Non si è lavorato: "
+    val IDLE_REASONS = listOf("Pioggia", "Materiale in ritardo", "Cliente assente", "Altro")
+
+    /** Riga del rapportino, da cui l'app riconosce anche dopo la giornata saltata. */
+    fun idleLine(reason: String, note: String): String {
+        val clean = note.trim().replace(Regex("\\s+"), " ").take(300)
+        return IDLE + if (reason == IDLE_REASONS.last()) clean else listOf(reason.lowercase(Locale.ITALIAN), clean).filter { it.isNotBlank() }.joinToString(", ")
+    }
+
+    fun idleReason(issues: String): String? =
+        issues.lines().map { it.trim().removePrefix("•").trim() }.firstOrNull { it.startsWith(IDLE) }?.removePrefix(IDLE)
 
     /** Promemoria serale: si e' lavorato (o era in programma) e la giornata e' ancora aperta. */
     fun shouldClose(all: Site, today: LocalDate, present: Boolean, ticked: Boolean, closed: Boolean): Boolean =
