@@ -158,7 +158,9 @@ class TodayFragment : Fragment() {
         val assignments: List<PersonnelAssignment>?,
         /** Null when the pay archive could not be read: not the same as "nothing to pay". */
         val pays: List<PayReminders.Due>?,
-        val inbox: ExpenseInbox.Summary?
+        val inbox: ExpenseInbox.Summary?,
+        /** Passo 6: auguri da inviare oggi e anteprima del lunedi'. Null = non verificati. */
+        val greetings: GreetingsReader.Summary?
     )
 
     override fun onCreateView(
@@ -813,13 +815,15 @@ class TodayFragment : Fragment() {
             val pays = runCatching { PayReminders.due(app, day, includeLastWeek = true) }
                 .onFailure { warnings += "Paghe collaboratori non verificate" }.getOrNull()
             val inbox = runCatching { ExpenseInbox.read(app) }.getOrNull()
-            HomeSnapshot(plan, operations, warnings.distinct(), jobs, timers, assignments, pays, inbox)
+            val greetings = runCatching { GreetingsReader.summary(app) }
+                .onFailure { warnings += "Auguri non verificati" }.getOrNull()
+            HomeSnapshot(plan, operations, warnings.distinct(), jobs, timers, assignments, pays, inbox, greetings)
         }) { outcome ->
             if (!isAdded || view == null) return@submit
             outcome.onSuccess { snapshot ->
                 operationsRead = snapshot.operations
                 renderOperations()
-                renderDay(snapshot.plan, snapshot.warnings, snapshot.pays, snapshot.inbox)
+                renderDay(snapshot.plan, snapshot.warnings, snapshot.pays, snapshot.inbox, snapshot.greetings)
                 renderWork(snapshot.jobs, snapshot.timers)
                 if (dashboard.showTeam) renderTeam(snapshot.assignments)
             }.onFailure {
@@ -833,7 +837,8 @@ class TodayFragment : Fragment() {
     }
 
     private fun renderDay(snapshot: AgendaDaySnapshot, warnings: List<String>,
-                          pays: List<PayReminders.Due>?, inbox: ExpenseInbox.Summary?) {
+                          pays: List<PayReminders.Due>?, inbox: ExpenseInbox.Summary?,
+                          greetings: GreetingsReader.Summary?) {
         val context = requireContext()
         val priority = HomeIntelligence.priority(snapshot, warnings.isNotEmpty())
         val money = TodayList.moneyRows(pays.orEmpty(), inbox)
@@ -846,6 +851,12 @@ class TodayFragment : Fragment() {
         money.forEach { row ->
             dayBody.addView(context.geStatusRow(row.title, row.detail, row.value,
                 if (row.urgent) GeTone.DANGER else GeTone.ACCENT) { openMoneyRow(row.kind) })
+        }
+        // Passo 6: "Auguri: 9 da inviare" e, il lunedi', l'anteprima della settimana.
+        val greetingRows = TodayList.greetingRows(greetings?.pending ?: 0, greetings?.labels.orEmpty(), greetings?.weekPreview.orEmpty())
+        greetingRows.forEach { row ->
+            dayBody.addView(context.geStatusRow(row.title, row.detail, row.value,
+                if (row.title.startsWith("Auguri")) GeTone.ACCENT else GeTone.INFO) { openMoneyRow(row.kind) })
         }
         priority.items.forEach { item ->
             val overdue = item in snapshot.overdue
@@ -871,7 +882,7 @@ class TodayFragment : Fragment() {
                 else startActivity(Intent(context, OperationalDayActivity::class.java))
             })
         }
-        if (money.isEmpty() && priority.items.isEmpty()) {
+        if (money.isEmpty() && greetingRows.isEmpty() && priority.items.isEmpty()) {
             dayBody.addView(context.geSignatureText(priority.detail, GeType.BODY_SM).apply {
                 setPadding(context.dp(GeSpace.XS), context.dp(GeSpace.SM), context.dp(GeSpace.XS), 0)
             })
@@ -890,6 +901,7 @@ class TodayFragment : Fragment() {
             TodayList.Kind.DOCUMENTS -> runCatching {
                 startActivity(Intent(Ge360Contracts.ACTION_DOCUMENT_EXPENSES).setPackage(context.packageName))
             }.onFailure { startActivity(SmartNavigation.intent(context, SmartNavigation.Route.EXPENSES)) }
+            TodayList.Kind.GREETINGS -> startActivity(Intent(context, GreetingsTodayActivity::class.java))
         }
     }
 
@@ -1010,6 +1022,9 @@ class TodayFragment : Fragment() {
             startActivity(Intent(context, TomorrowActivity::class.java))
         }
         add("Conti e previsioni", "Entrate, uscite, fine mese") { (activity as? MainActivity)?.openConti() }
+        add("Auguri ai clienti", "Natale, Pasqua, compleanni: messaggi pronti") {
+            startActivity(Intent(context, GreetingsTodayActivity::class.java))
+        }
         add("Riepilogo completo", "Numeri, cantieri da controllare, economia") {
             (activity as? MainActivity)?.openFullDashboard()
         }

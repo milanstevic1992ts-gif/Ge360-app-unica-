@@ -25,6 +25,7 @@
         <activity android:name=".ClientFolderActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" />
         <activity android:name=".JobsiteClosingActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" />
         <activity android:name=".FollowUpStrategyActivity" android:exported="false" />
+        <activity android:name=".GreetingsTodayActivity" android:exported="false" />
         <activity android:name=".DailyReportEngineActivity" android:exported="false" />
         <activity android:name=".JarvisOperationsActivity" android:exported="false" />
         <activity android:name=".AgentInboxActivity" android:exported="false" />

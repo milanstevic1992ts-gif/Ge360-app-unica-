@@ -13,7 +13,7 @@ import java.util.Locale
  * forgotten payment costs more than a forgotten note.
  */
 internal object TodayList {
-    enum class Kind { PAY, DOCUMENTS }
+    enum class Kind { PAY, DOCUMENTS, GREETINGS }
 
     data class Row(val kind: Kind, val title: String, val detail: String, val value: String, val urgent: Boolean)
 
@@ -37,6 +37,17 @@ internal object TodayList {
                 plural(inbox.toComplete, "documento da completare", "documenti da completare"),
                 "Importo o dati mancanti", "", false))
         }
+    }
+
+    /**
+     * Passo 6: "Auguri: 9 da inviare" quando oggi c'e' qualcuno da salutare e, il
+     * lunedi', l'anteprima della settimana. Niente righe quando non c'e' niente.
+     */
+    fun greetingRows(pending: Int, labels: List<String>, weekPreview: String): List<Row> = buildList {
+        if (pending > 0) add(Row(Kind.GREETINGS, "Auguri: $pending da inviare",
+            labels.joinToString(", ").ifBlank { "Messaggi pronti" } + " · un tocco ciascuno su WhatsApp", "", false))
+        if (weekPreview.isNotBlank()) add(Row(Kind.GREETINGS, weekPreview,
+            "Anteprima del lunedì · nessun invio automatico", "", false))
     }
 
     /** Header of the list: says how much is waiting, not just "Piano del giorno". */

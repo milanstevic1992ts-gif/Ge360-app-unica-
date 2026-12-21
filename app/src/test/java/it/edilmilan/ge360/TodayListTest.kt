@@ -32,6 +32,15 @@ class TodayListTest {
         assertEquals("1.842,60 €", TodayList.euro(184_260))
     }
 
+    @Test fun greetingRowsOnlyWhenThereIsSomething() {
+        assertTrue(TodayList.greetingRows(0, emptyList(), "").isEmpty())
+        val rows = TodayList.greetingRows(9, listOf("Natale"), "Questa settimana: 2 compleanni, Natale (14)")
+        assertEquals(listOf("Auguri: 9 da inviare", "Questa settimana: 2 compleanni, Natale (14)"), rows.map { it.title })
+        assertTrue(rows.first().detail.startsWith("Natale"))
+        assertTrue(rows.all { it.kind == TodayList.Kind.GREETINGS && !it.urgent })
+        assertEquals(1, TodayList.greetingRows(0, emptyList(), "Questa settimana: 1 compleanno").size)
+    }
+
     @Test fun titleCountsWhatIsWaiting() {
         assertEquals("Tutto in ordine", TodayList.title("Tutto in ordine", 0))
         assertEquals("2 pagamenti o documenti · Oggi", TodayList.title("Oggi", 2))
