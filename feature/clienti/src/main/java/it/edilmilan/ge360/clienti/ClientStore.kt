@@ -62,18 +62,6 @@ data class ClientInteraction(
     val createdAt: Long
 )
 
-object RelationshipRules {
-    fun deltaFor(signal: String): Int = when (signal) {
-        "Positivo" -> 10
-        "Curioso" -> 5
-        "Neutro" -> 0
-        "Dubbioso" -> -5
-        "Negativo" -> -10
-        "Teso" -> -15
-        else -> 0
-    }
-}
-
 class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAME, DB_VERSION) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -249,8 +237,7 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
 
     fun addInteraction(clientId: Long, signal: String, reason: String, detail: String): Int {
         val client = get(clientId) ?: return 50
-        val wantedDelta = RelationshipRules.deltaFor(signal)
-        val newPulse = (client.pulse + wantedDelta).coerceIn(0, 100)
+        val newPulse = RelationshipRules.preview(client.pulse, client.temperature, signal).pulse
         val actualDelta = newPulse - client.pulse
         val now = System.currentTimeMillis()
         val db = writableDatabase

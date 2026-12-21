@@ -14,6 +14,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 MIGRATED="
+feature/clienti/src/main/java/it/edilmilan/ge360/clienti/RelationshipRules.kt
+app/src/test/java/it/edilmilan/ge360/JobsiteMoneyBoardTest.kt
+app/src/main/java/it/edilmilan/ge360/JobsiteMoneyBoard.kt
 core/common/src/main/java/it/edilmilan/ge360/core/common/ui/GeBlocks.kt
 app/src/main/java/it/edilmilan/ge360/TodayFragment.kt
 app/src/main/java/it/edilmilan/ge360/TodayList.kt
