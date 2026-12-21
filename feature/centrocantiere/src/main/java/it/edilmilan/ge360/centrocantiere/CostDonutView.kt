@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.centrocantiere
 
+import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -29,12 +30,12 @@ class CostDonutView @JvmOverloads constructor(
         strokeCap = Paint.Cap.BUTT
     }
     private val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(48, 59, 50)
+        color = Ge360Brand.ForestDark
         textAlign = Paint.Align.CENTER
         typeface = android.graphics.Typeface.DEFAULT_BOLD
     }
     private val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(111, 119, 112)
+        color = Ge360Brand.TextSecondary
         textAlign = Paint.Align.CENTER
         typeface = android.graphics.Typeface.DEFAULT
     }
@@ -70,7 +71,7 @@ class CostDonutView @JvmOverloads constructor(
 
         val total = slices.sumOf { it.value }
         if (total <= 0.0001) {
-            arcPaint.color = Color.rgb(224, 226, 221)
+            arcPaint.color = Ge360Brand.Border
             canvas.drawArc(oval, -90f, 360f, false, arcPaint)
         } else {
             var start = -90f

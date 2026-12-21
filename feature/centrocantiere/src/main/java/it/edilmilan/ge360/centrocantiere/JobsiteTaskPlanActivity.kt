@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.centrocantiere
 
+import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import androidx.appcompat.app.AlertDialog
 import android.os.Bundle
 import android.text.InputType
@@ -35,6 +36,7 @@ class JobsiteTaskPlanActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Ge360Brand.sync(this)
         workflows = JobsiteWorkflowStore(applicationContext)
         sites = JobsiteStore(applicationContext)
         val id = intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty()
@@ -63,16 +65,16 @@ class JobsiteTaskPlanActivity : AppCompatActivity() {
     private fun screen(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#F6F7F9"))
+            setBackgroundColor((Ge360Brand.Background))
             setPadding(dp(14), dp(11), dp(14), dp(10))
         }
         root.addView(button("‹  Torna al cantiere") { finish() })
-        root.addView(label("Piano lavorazioni", 25f, "#17191C", true))
-        root.addView(label(job.displayTitle(), 13f, "#626A71"))
+        root.addView(label("Piano lavorazioni", 25f, Ge360Brand.Text, true))
+        root.addView(label(job.displayTitle(), 13f, Ge360Brand.TextSecondary))
         root.addView(label(
             "Inserisci giorni di lavoro e attività da completare prima. " +
                 "GE360 usa la checklist originale, senza duplicare le lavorazioni.",
-            12f, "#626A71"
+            12f, Ge360Brand.TextSecondary
         ).apply { setPadding(0, dp(6), 0, dp(7)) })
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -98,7 +100,7 @@ class JobsiteTaskPlanActivity : AppCompatActivity() {
             body.addView(label(
                 "Piano non leggibile. Nessun dato è stato modificato. " +
                     "Apri la checklist originale e riprova.",
-                13f, "#A83D25"
+                13f, Ge360Brand.Danger
             ))
             return
         }
@@ -107,17 +109,17 @@ class JobsiteTaskPlanActivity : AppCompatActivity() {
             addView(label(
                 report.scheduled.toString() + "/" + report.active +
                     " attività con date teoriche",
-                18f, "#17191C", true
+                18f, Ge360Brand.Text, true
             ))
             addView(label(
                 "Durate inserite: " + report.totalPlannedWorkdays +
                     " giorni-lavorazione (non equivale ai giorni di cantiere)",
-                12f, "#626A71"
+                12f, Ge360Brand.TextSecondary
             ))
             if (report.possibleFinish != null) {
                 addView(label(
                     "Fine teorica del piano: " + report.possibleFinish,
-                    16f, "#237B47", true
+                    16f, Ge360Brand.Success, true
                 ))
                 if (report.targetEnd != null) {
                     val diff = ChronoUnit.DAYS.between(report.targetEnd, report.possibleFinish)
@@ -126,36 +128,36 @@ class JobsiteTaskPlanActivity : AppCompatActivity() {
                         diff < 0 -> (-diff).toString() + " giorni prima della fine prevista"
                         else -> "Coincide con la fine prevista"
                     }
-                    addView(label(explanation, 12f, "#626A71"))
+                    addView(label(explanation, 12f, Ge360Brand.TextSecondary))
                 }
             } else {
                 addView(label(
                     "Fine non calcolabile finché restano durate o dipendenze irrisolte.",
-                    12f, "#A85A00"
+                    12f, Ge360Brand.Accent
                 ))
             }
             addView(label(
                 "Simulazione lun–ven: attività indipendenti possono sovrapporsi; " +
                     "non sono assegnate squadre, attrezzi o festività.",
-                11f, "#626A71"
+                11f, Ge360Brand.TextSecondary
             ))
         })
         report.problems.forEach { issue ->
-            body.addView(label("• " + issue, 12f, "#8A5322").apply {
+            body.addView(label("• " + issue, 12f, Ge360Brand.Accent).apply {
                 setPadding(dp(5), dp(4), dp(5), dp(4))
             })
         }
         if (tasks.isEmpty()) {
             body.addView(card().apply {
-                addView(label("Nessuna lavorazione nella checklist.", 14f, "#626A71"))
+                addView(label("Nessuna lavorazione nella checklist.", 14f, Ge360Brand.TextSecondary))
                 addView(label(
                     "Apri Cronologia / lavori dal Centro Cantiere e aggiungi prima le attività.",
-                    12f, "#626A71"
+                    12f, Ge360Brand.TextSecondary
                 ))
             })
             return
         }
-        body.addView(label("DURATE E PRECEDENZE", 12f, "#626A71", true).apply {
+        body.addView(label("DURATE E PRECEDENZE", 12f, Ge360Brand.TextSecondary, true).apply {
             setPadding(dp(3), dp(18), 0, dp(7))
         })
         val byTask = tasks.associateBy { it.ge360Id }
@@ -163,36 +165,36 @@ class JobsiteTaskPlanActivity : AppCompatActivity() {
         report.lines.forEach { item ->
             val plan = byPlan[item.task.ge360Id]
             body.addView(card().apply {
-                addView(label(item.task.title, 16f, "#17191C", true))
+                addView(label(item.task.title, 16f, Ge360Brand.Text, true))
                 addView(label(
                     item.task.status + " · " +
                         (plan?.plannedWorkdays?.takeIf { it > 0 }?.let { it.toString() + " gg lavorativi" }
                             ?: "Durata non impostata"),
-                    12f, "#626A71"
+                    12f, Ge360Brand.TextSecondary
                 ))
                 if (!plan?.predecessorIds.isNullOrEmpty()) {
                     addView(label(
                         "Dopo: " + plan!!.predecessorIds.joinToString(", ") {
                             byTask[it]?.title ?: "Attività eliminata"
                         },
-                        12f, "#626A71"
+                        12f, Ge360Brand.TextSecondary
                     ))
                 }
                 if (item.task.status == WorkflowStatuses.IN_PROGRESS && item.start != null) {
-                    addView(label("In corso: giorni indicati come residui.", 11f, "#626A71"))
+                    addView(label("In corso: giorni indicati come residui.", 11f, Ge360Brand.TextSecondary))
                 }
                 if (item.start != null && item.finish != null) {
                     addView(label(
                         "Dal " + item.start + " al " + item.finish + " · ipotesi",
-                        13f, "#277A49", true
+                        13f, Ge360Brand.Success, true
                     ))
                 } else {
                     addView(label(item.reason, 12f,
                         if (item.state == TaskScheduleLine.State.DONE ||
-                            item.state == TaskScheduleLine.State.NOT_NEEDED) "#626A71" else "#A85A00"
+                            item.state == TaskScheduleLine.State.NOT_NEEDED) Ge360Brand.TextSecondary else Ge360Brand.Accent
                     ))
                 }
-                if (!plan?.note.isNullOrBlank()) addView(label(plan!!.note, 11f, "#626A71"))
+                if (!plan?.note.isNullOrBlank()) addView(label(plan!!.note, 11f, Ge360Brand.TextSecondary))
                 if (item.task.status != WorkflowStatuses.DONE &&
                     item.task.status != WorkflowStatuses.NOT_NEEDED) {
                     addView(button(if (plan == null) "＋ Pianifica lavorazione" else "Modifica piano") {
@@ -254,7 +256,7 @@ class JobsiteTaskPlanActivity : AppCompatActivity() {
                 if (task.status == WorkflowStatuses.IN_PROGRESS)
                     "Attività in corso: inserisci i GIORNI ANCORA NECESSARI, non quelli già lavorati."
                 else "Durata da prevedere per la lavorazione, non ore assegnate alla squadra.",
-                12f, "#626A71"
+                12f, Ge360Brand.TextSecondary
             ))
             addView(days)
             addView(dependencyButton)
@@ -262,7 +264,7 @@ class JobsiteTaskPlanActivity : AppCompatActivity() {
             addView(label(
                 "L'ordine fra attività nasce soltanto dalle dipendenze selezionate. " +
                     "L'assenza di predecessori consente sovrapposizioni teoriche.",
-                11f, "#626A71"
+                11f, Ge360Brand.TextSecondary
             ))
         }
         val dialog = AlertDialog.Builder(this)
@@ -302,20 +304,20 @@ class JobsiteTaskPlanActivity : AppCompatActivity() {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(14), dp(13), dp(14), dp(13))
         background = GradientDrawable().apply {
-            setColor(Color.WHITE)
+            setColor(Ge360Brand.Surface)
             cornerRadius = dp(16).toFloat()
-            setStroke(dp(1), Color.parseColor("#DDE1E5"))
+            setStroke(dp(1), (Ge360Brand.Border))
         }
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(9) }
     }
 
-    private fun label(value: String, size: Float, color: String, bold: Boolean = false) =
+    private fun label(value: String, size: Float, color: Int, bold: Boolean = false) =
         TextView(this).apply {
             text = value
             textSize = size
-            setTextColor(Color.parseColor(color))
+            setTextColor((color))
             if (bold) setTypeface(typeface, Typeface.BOLD)
             setPadding(0, dp(4), 0, dp(4))
         }
