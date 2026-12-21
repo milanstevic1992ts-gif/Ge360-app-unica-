@@ -172,3 +172,31 @@ In caso di duplicazione o importazione, se il database locale delle stanze non c
 - `FlexibleRoomPlanner.kt` — UI flessibile definitiva;
 - `GuidedWorkConfigurator.kt` — compatibilità e routing;
 - `EstimateStore.kt` — preventivi, voci, prezzario e backup principale.
+
+## Bagno unico a corpo e superfici compatibili (21/12/2026)
+
+**Bagno.** Le vecchie versioni (`BAG-PIC-001`, `BAG-GRA-001`, `BAG-STD-001`, pacchetto
+"Ristrutturazione bagno") non si propongono piu' nei preventivi nuovi
+(`BathroomTemplate.offerable`). I preventivi gia' fatti restano com'erano.
+Il bagno nuovo e' `BathroomTemplate` (Strumenti → "Bagno completo a corpo"):
+
+- una voce `BAGNO-COMPLETO`, a corpo, tutto compreso (allestimento, smaltimenti,
+  trasporti, pulizia), con 14 voci descritte per esteso nella descrizione;
+- scelta vasca / piatto doccia da togliere (cambia il testo dello smontaggio);
+- interruttori "Lavori idraulici" e "Lavori elettrici", spenti di default: accesi
+  diventano voci comprese nel prezzo ed escono dalla nota delle esclusioni;
+- opzionali `BAGNO-OPZ-*` (impermeabilizzazione, muretto cassetta a incasso,
+  muretti, controsoffitto, trasporto difficoltoso), ognuno con il suo prezzo,
+  `optional = true`, fuori dal totale;
+- le scelte sono salvate nella nota interna della voce (`[GE360_BAGNO]`), cosi'
+  riaprendo si ritrova tutto; le altre voci del preventivo non si toccano.
+
+**Superfici.** `SurfaceWorkRules` dice su quali superfici ha senso un lavoro:
+massetto e autolivellante solo pavimento, piastrelle pavimento e pareti (mai
+soffitto), rasatura e pittura pareti e soffitto, controsoffitto solo soffitto,
+battiscopa solo battiscopa; allestimento, smaltimenti e pulizia sono servizi a
+corpo. Nel rilievo i lavori si filtrano sulle superfici scelte; con una scelta
+mista si dividono in "Per il pavimento / Per le pareti / …" e ogni lavoro conta
+solo le superfici su cui si fa.
+
+Test: `BathroomTemplateTest`, `SurfaceWorkRulesTest`.

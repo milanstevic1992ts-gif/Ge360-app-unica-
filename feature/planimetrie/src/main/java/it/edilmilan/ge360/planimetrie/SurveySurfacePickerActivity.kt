@@ -44,6 +44,7 @@ import it.edilmilan.ge360.preventivi.SurveyEstimateContract
 import it.edilmilan.ge360.preventivi.SurveyEstimateLine
 import it.edilmilan.ge360.preventivi.SurveyLineBuilder
 import it.edilmilan.ge360.preventivi.SurveySurfaceRef
+import it.edilmilan.ge360.preventivi.SurfaceWorkRules
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -551,13 +552,19 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         refs.groupBy { it.unit }.entries.joinToString(" + ") { (unit, g) -> num(g.sumOf { it.quantity }) + " " + unit }
 
     /** Totale di un lavoro scelto, se il prezzo c'e'. */
-    private fun lineTotal(pick: Pick, refs: List<SurveySurfaceRef>): Double? {
+    private fun lineTotal(pick: Pick, all: List<SurveySurfaceRef>): Double? {
         val price = SimpleEstimatePricing.parseNumber(pick.priceText)?.takeIf { it > 0.0 } ?: return null
+        val refs = refsFor(pick, all)
         return if (pick.lump) price else SurveyEstimateContract.round2(refs.sumOf { it.quantity } * price)
     }
 
+    /** Solo le superfici su cui il lavoro si fa: le piastrelle non vanno sul soffitto. */
+    private fun refsFor(pick: Pick, all: List<SurveySurfaceRef>): List<SurveySurfaceRef> =
+        SurfaceWorkRules.refsFor(pick.entry.code, pick.entry.title, all) { it.surface }
+
     /** Riga di un lavoro scelto: spunta, quantita' × prezzo, a m²/a corpo, prezzo da scrivere. */
-    private fun chosenRow(pick: Pick, refs: List<SurveySurfaceRef>): View {
+    private fun chosenRow(pick: Pick, all: List<SurveySurfaceRef>): View {
+        val refs = refsFor(pick, all)
         val card = MaterialCardView(this)
         card.applyGe360Card(fill = Ge360Brand.PrimarySoft, stroke = Ge360Brand.Primary, radiusDp = GeRadius.ROW)
         card.strokeWidth = dp(1) + dp(1) / 2
@@ -568,8 +575,9 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         val totalLabel = label("", GeType.BODY, bold = true, color = Ge360Brand.Accent)
         val detail = label("", GeType.CAPTION, color = Ge360Brand.TextSecondary)
         fun refresh() {
-            val total = lineTotal(pick, refs)
-            detail.text = if (pick.lump) "A corpo · un prezzo per tutte le superfici"
+            val total = lineTotal(pick, all)
+            detail.text = if (pick.lump) (if (SurfaceWorkRules.isService(pick.entry.code, pick.entry.title))
+                    "Servizio a corpo · compreso o con il suo prezzo" else "A corpo · un prezzo per tutte le superfici")
                 else quantityText(refs) + " × " + (SimpleEstimatePricing.parseNumber(pick.priceText)?.takeIf { it > 0.0 }
                     ?.let { euro(it) } ?: "prezzo da mettere")
             totalLabel.text = total?.let { euro(it) } ?: "—"
@@ -613,16 +621,31 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
     private fun refreshWorkList() {
         val box = listBox ?: return
         box.removeAllViews()
-        val matches = StandardWorkCatalog.search(workQuery).filter { it.code !in chosenWorks }.take(MAX_WORK_ROWS)
+        val kinds = effectiveRefs().mapNotNull { SurfaceWorkRules.kindOf(it.surface) }.toSet()
+        val matches = StandardWorkCatalog.search(workQuery)
+            .filter { it.code !in chosenWorks && SurfaceWorkRules.fits(it.code, it.title, kinds) }
+            .take(MAX_WORK_ROWS)
         if (matches.isEmpty()) {
-            box.addView(label("Nessun lavoro trovato. Prova un'altra parola.", GeType.BODY_SM,
+            box.addView(label("Nessun lavoro trovato per queste superfici. Prova un'altra parola.", GeType.BODY_SM,
                 color = Ge360Brand.TextSecondary), lp(top = GeSpace.SM))
         }
-        matches.forEach { entry ->
+        // Con superfici diverse insieme, i lavori si dividono: per il pavimento, per le pareti...
+        val grouped = matches.groupBy { SurfaceWorkRules.groupFor(it.code, it.title, kinds) }.toSortedMap()
+        val showHeadings = grouped.size > 1
+        grouped.forEach { (kind, entries) ->
+            if (showHeadings) box.addView(label(kind.heading, GeType.BODY_SM, bold = true, color = Ge360Brand.ForestDark),
+                lp(top = GeSpace.MD))
+            entries.forEach { entry -> addWorkRow(box, entry) }
+        }
+    }
+
+    private fun addWorkRow(box: LinearLayout, entry: StandardWorkEntry) {
+        run {
             val listPrice = listPrices[entry.code]
             box.addView(pickRow(entry.title, "${entry.group} · ${entry.unit}" +
                 (listPrice?.let { " · listino ${euro(it)}" } ?: ""), indicator = "+") {
-                chosenWorks[entry.code] = Pick(entry, lump = entry.unit.lowercase().let { it == "corpo" || it == "a corpo" || it == "forfait" },
+                chosenWorks[entry.code] = Pick(entry, lump = SurfaceWorkRules.isService(entry.code, entry.title) ||
+                    entry.unit.lowercase().let { it == "corpo" || it == "a corpo" || it == "forfait" },
                     priceText = listPrice?.let { num(it) }.orEmpty())
                 render(scrollTop = false)
             }, lp(top = GeSpace.SM))
@@ -674,7 +697,9 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
                 price == null -> SimplePriceMode.MEASURED_TO_DEFINE
                 else -> SimplePriceMode.MEASURED
             }
-            val built = SurveyLineBuilder.build(refs, pick.entry.code, pick.entry.title, mode, price)
+            val workRefs = refsFor(pick, refs)
+            if (workRefs.isEmpty()) return showError("${pick.entry.title}: non si fa sulle superfici scelte")
+            val built = SurveyLineBuilder.build(workRefs, pick.entry.code, pick.entry.title, mode, price)
             if (built.isEmpty() || built.any { !it.valid() }) return showError("Controlla superfici e prezzo di ${pick.entry.title}")
             lines += built
         }

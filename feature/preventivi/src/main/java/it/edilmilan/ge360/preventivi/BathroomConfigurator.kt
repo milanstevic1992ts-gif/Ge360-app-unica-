@@ -1,21 +1,33 @@
 package it.edilmilan.ge360.preventivi
 
-import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
-import androidx.appcompat.app.AlertDialog
 import android.content.Context
-import android.graphics.Typeface
+import android.text.InputType
+import android.view.Gravity
 import android.view.ViewGroup
-import android.widget.ArrayAdapter
 import android.widget.CheckBox
 import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.widget.SwitchCompat
+import it.edilmilan.ge360.core.common.ui.Ge360Brand
+import it.edilmilan.ge360.core.common.ui.geBottomSheet
+import it.edilmilan.ge360.core.common.ui.geButtonParams
+import it.edilmilan.ge360.core.common.ui.gePrimaryButton
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.GeSpace
+import it.edilmilan.ge360.core.common.ui.GeTouch
+import it.edilmilan.ge360.core.common.ui.GeType
+import it.edilmilan.ge360.core.common.ui.dp
+import it.edilmilan.ge360.core.common.ui.geFilterRow
+import it.edilmilan.ge360.core.common.ui.geInput
+import it.edilmilan.ge360.core.common.ui.geLinkButton
+import it.edilmilan.ge360.core.common.ui.geSectionLabel
+import java.util.Locale
 import java.util.UUID
 
 /**
- * Configuratore unico per la ristrutturazione del bagno.
+ * Vecchie voci del bagno, tenute per leggere i preventivi gia' fatti.
+ * Il bagno nuovo e' [BathroomTemplate]. Configuratore storico per la ristrutturazione del bagno.
  *
  * Filosofia:
  * - lavorazioni normalmente presenti: già attive ma sempre disattivabili;
@@ -174,144 +186,131 @@ object BathroomWorkCatalog {
     fun referencesFor(items: List<EstimateItem>): List<String> {
         val codes = items.map { it.priceListCode }.toSet()
         val all = baseLines + extraLines + listOf(demolitionBath, demolitionShower, floorDemolition, floorOverlay, cap("CAP-12"))
-        return all.filter { it.code in codes }.flatMap { it.references }.distinct()
+        val template = buildList {
+            if (BathroomTemplate.MAIN_CODE in codes) {
+                add("D.Lgs. 152/2006 e s.m.i., Parte IV — gestione dei rifiuti")
+                add("UNI 11493-1:2025 — piastrellature ceramiche")
+            }
+            if (BathroomTemplate.OPTIONAL_PREFIX + "IMPERM" in codes) add("UNI EN 14891:2017 — impermeabilizzanti liquidi sotto piastrellatura")
+        }
+        return (all.filter { it.code in codes }.flatMap { it.references } + template).distinct()
     }
 }
 
 enum class BathroomExistingWetArea { BATH, SHOWER }
 enum class BathroomFloorChoice { DEMOLISH, OVERLAY }
 
+/**
+ * Il bagno a corpo, tutto compreso, dal modello unico [BathroomTemplate].
+ * Le vecchie voci del bagno ([BathroomWorkCatalog]) restano solo per i
+ * preventivi gia' fatti: qui non si propongono piu'.
+ */
 object BathroomConfigurator {
     fun show(context: Context, estimate: EstimateRecord, onApplied: () -> Unit) {
-        if (estimate.workType != "Ristrutturazione bagno") {
-            GuidedWorkConfigurator.openForEstimate(context, estimate, onApplied)
-            return
-        }
-
-        val density = context.resources.displayMetrics.density
-        fun dp(v: Int) = (v * density).toInt()
-        fun heading(text: String) = TextView(context).apply {
+        val previous = estimate.items.firstOrNull { it.priceListCode == BathroomTemplate.MAIN_CODE }
+        var options = previous?.let { BathroomTemplate.decode(it.internalNote) } ?: BathroomTemplate.Options()
+        val previousOptionals = estimate.items.filter { it.priceListCode.startsWith(BathroomTemplate.OPTIONAL_PREFIX) }
+            .associate { it.priceListCode.removePrefix(BathroomTemplate.OPTIONAL_PREFIX) to it.unitPrice }
+        val numberInput = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        fun money(v: Double) = if (v <= 0.0) "" else if (v % 1.0 == 0.0) v.toLong().toString()
+            else String.format(Locale.ITALY, "%.2f", v)
+        fun parse(text: String): Double? = SimpleEstimatePricing.parseNumber(text)?.takeIf { it.isFinite() && it >= 0.0 }
+        fun caption(text: String) = TextView(context).apply {
             this.text = text
-            textSize = 14f
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, dp(12), 0, dp(4))
+            textSize = GeType.CAPTION
+            setTextColor(Ge360Brand.TextSecondary)
         }
-        fun note(text: String) = TextView(context).apply {
-            this.text = text
-            textSize = 12f
-            setPadding(0, 0, 0, dp(6))
-        }
-
-        val existingByCode = estimate.items.associateBy { it.priceListCode }
-        val hasPreviousConfiguration = estimate.items.any { it.priceListCode in BathroomWorkCatalog.managedCodes }
+        fun params(top: Int = GeSpace.SM) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(top) }
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(8), dp(18), dp(12))
+        }
+        root.addView(caption("Lavori a corpo, comprensivi di tutte le voci. Allestimento, smaltimenti, trasporti e " +
+            "pulizia sono compresi nel prezzo."))
+
+        root.addView(context.geSectionLabel("Cosa si toglie"), params(GeSpace.LG))
+        root.addView(context.geFilterRow(listOf("Vasca da bagno", "Piatto doccia"),
+            if (options.wetArea == BathroomTemplate.WetArea.BATH) "Vasca da bagno" else "Piatto doccia") {
+            options = options.copy(wetArea = if (it == "Vasca da bagno") BathroomTemplate.WetArea.BATH else BathroomTemplate.WetArea.SHOWER)
+        }, params())
+
+        root.addView(context.geSectionLabel("Compresi nel prezzo, se servono"), params(GeSpace.LG))
+        fun trade(title: String, detail: String, on: Boolean, set: (Boolean) -> Unit) {
+            root.addView(SwitchCompat(context).apply {
+                text = title
+                textSize = GeType.BODY
+                isChecked = on
+                setOnCheckedChangeListener { _, checked -> set(checked) }
+            }, params())
+            root.addView(caption(detail))
+        }
+        trade("Lavori idraulici", "Spento: l'idraulico è escluso e la voce resta nella nota.", options.plumbing) {
+            options = options.copy(plumbing = it)
+        }
+        trade("Lavori elettrici", "Spento: l'elettricista è escluso e la voce resta nella nota.", options.electrical) {
+            options = options.copy(electrical = it)
         }
 
-        root.addView(heading("1. Cosa c'è adesso nella zona doccia/vasca?"))
-        root.addView(note("Scelta obbligatoria: nel preventivo entra una sola demolizione."))
-        val wetOptions = listOf("Seleziona…", "Vasca esistente", "Doccia esistente")
-        val wetSpinner = Spinner(context).apply {
-            adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, wetOptions)
-            setSelection(
-                when {
-                    existingByCode.containsKey(BathroomWorkCatalog.demolitionBath.code) -> 1
-                    existingByCode.containsKey(BathroomWorkCatalog.demolitionShower.code) -> 2
-                    else -> 0
-                }
-            )
-        }
-        root.addView(wetSpinner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
+        root.addView(context.geSectionLabel("Prezzo a corpo, tutto compreso"), params(GeSpace.LG))
+        val priceInput = context.geInput(hint = "€", inputType = numberInput, initial = money(previous?.unitPrice ?: 0.0))
+        root.addView(priceInput, params(GeSpace.XS))
+        root.addView(caption("Puoi lasciarlo vuoto e metterlo dopo nel carrello."))
 
-        root.addView(heading("2. Come viene eseguito il pavimento?"))
-        root.addView(note("Scelta obbligatoria: demolizione del pavimento oppure posa in sovrapposizione."))
-        val floorOptions = listOf("Seleziona…", "Demolire le piastrelle esistenti", "Posa su posa / sovrapposizione")
-        val floorSpinner = Spinner(context).apply {
-            adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, floorOptions)
-            setSelection(
-                when {
-                    existingByCode.containsKey(BathroomWorkCatalog.floorDemolition.code) -> 1
-                    existingByCode.containsKey(BathroomWorkCatalog.floorOverlay.code) -> 2
-                    else -> 0
-                }
-            )
-        }
-        root.addView(floorSpinner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
-
-        root.addView(heading("3. Lavorazioni standard"))
-        root.addView(note("Sono già attive nel bagno nuovo. Togli la spunta se una lavorazione non serve."))
-        val baseChecks = BathroomWorkCatalog.baseLines.map { line ->
-            line to CheckBox(context).apply {
-                text = line.title
-                isChecked = if (hasPreviousConfiguration) existingByCode.containsKey(line.code) else line.enabledByDefault
-                setPadding(0, dp(2), 0, dp(2))
-                root.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(context.geSectionLabel("Opzionali · ognuno con il suo prezzo"), params(GeSpace.LG))
+        root.addView(caption("Non entrano nel totale: il cliente li vede a parte e li sceglie lui."))
+        val optionalRows = BathroomTemplate.optionals.map { opt ->
+            val check = CheckBox(context).apply {
+                text = opt.title
+                textSize = GeType.BODY
+                isChecked = opt.key in previousOptionals
             }
+            val price = context.geInput(hint = "€", inputType = numberInput, initial = money(previousOptionals[opt.key] ?: 0.0))
+            root.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(check, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(price, LinearLayout.LayoutParams(context.dp(GeTouch.COMFORTABLE * 2), ViewGroup.LayoutParams.WRAP_CONTENT))
+            }, params(GeSpace.XS))
+            Triple(opt, check, price)
         }
 
-        root.addView(heading("4. Lavorazioni fuori standard / extra"))
-        root.addView(note("Sono spente di default. Attivale solo quando fanno realmente parte del lavoro."))
-        val extraChecks = BathroomWorkCatalog.extraLines.map { line ->
-            line to CheckBox(context).apply {
-                text = line.title
-                isChecked = existingByCode.containsKey(line.code)
-                setPadding(0, dp(2), 0, dp(2))
-                root.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(context.geLinkButton("Vedi tutta la scritta") {
+            context.geBottomSheet(BathroomTemplate.TITLE.uppercase(Locale.ITALY), "Come la legge il cliente") { body, _ ->
+                body.addView(TextView(context).apply {
+                    text = BathroomTemplate.description(options) + "\n\nPREZZO A CORPO, TUTTO COMPRESO: " +
+                        (parse(priceInput.text.toString())?.takeIf { it > 0.0 }?.let { money(it) + " €" } ?: "____ €")
+                    textSize = GeType.BODY_SM
+                    setTextColor(Ge360Brand.Text)
+                    setTextIsSelectable(true)
+                })
+            }.show()
+        }, params(GeSpace.MD))
+        root.addView(caption("Per altri lavori usa «Aggiungi lavorazione» dal listino."))
+
+        fun save(sheet: android.app.Dialog) {
+            val price = priceInput.text.toString().let { if (it.isBlank()) 0.0 else parse(it) }
+            if (price == null) { priceInput.error = "Prezzo non valido"; return }
+            val chosen = linkedMapOf<String, Double>()
+            for ((opt, check, input) in optionalRows) {
+                if (!check.isChecked) continue
+                val p = input.text.toString().let { if (it.isBlank()) 0.0 else parse(it) }
+                if (p == null) { input.error = "Prezzo non valido"; return }
+                chosen[opt.key] = p
             }
+            BathroomTemplate.apply(estimate, options, price, chosen)
+            sheet.dismiss()
+            onApplied()
+            Toast.makeText(context, if (chosen.isEmpty()) "Bagno a corpo nel preventivo"
+                else "Bagno a corpo e ${chosen.size} opzionali nel preventivo", Toast.LENGTH_LONG).show()
         }
 
-        val scroll = ScrollView(context).apply { addView(root) }
-        val dialog = GeSheetBuilder(context)
-            .setTitle("Configura bagno")
-            .setView(scroll)
-            .setPositiveButton("Applica", null)
-            .setNegativeButton("Annulla", null)
-            .create()
-
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val wetChoice = when (wetSpinner.selectedItemPosition) {
-                    1 -> BathroomExistingWetArea.BATH
-                    2 -> BathroomExistingWetArea.SHOWER
-                    else -> null
-                }
-                if (wetChoice == null) {
-                    Toast.makeText(context, "Scegli se nel bagno c'è una vasca o una doccia da rimuovere", Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
-
-                val floorChoice = when (floorSpinner.selectedItemPosition) {
-                    1 -> BathroomFloorChoice.DEMOLISH
-                    2 -> BathroomFloorChoice.OVERLAY
-                    else -> null
-                }
-                if (floorChoice == null) {
-                    Toast.makeText(context, "Scegli se demolire il pavimento o posare in sovrapposizione", Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
-
-                val selected = buildList {
-                    add(BathroomWorkCatalog.wetAreaLine(wetChoice))
-                    addAll(BathroomWorkCatalog.floorLines(floorChoice))
-                    addAll(baseChecks.filter { it.second.isChecked }.map { it.first })
-                    addAll(extraChecks.filter { it.second.isChecked }.map { it.first })
-                }.distinctBy { it.code }
-
-                val selectedCodes = selected.map { it.code }.toSet()
-                val preserved = estimate.items.filterNot { it.priceListCode in BathroomWorkCatalog.managedCodes }.toMutableList()
-                selected.forEach { line ->
-                    preserved += existingByCode[line.code] ?: line.toEstimateItem()
-                }
-                estimate.items.clear()
-                estimate.items.addAll(preserved)
-
-                dialog.dismiss()
-                onApplied()
-                Toast.makeText(context, "Bagno aggiornato: ${selectedCodes.size} lavorazioni attive", Toast.LENGTH_LONG).show()
-            }
-        }
-        dialog.show()
+        context.geBottomSheet(BathroomTemplate.TITLE, "Lavori a corpo, tutto compreso") { body, sheet ->
+            body.addView(root)
+            body.addView(context.gePrimaryButton(if (previous == null) "Metti nel preventivo" else "Aggiorna il bagno") {
+                save(sheet)
+            }, context.geButtonParams(GeSpace.LG))
+            body.addView(context.geSecondaryButton("Annulla") { sheet.dismiss() }, context.geButtonParams())
+        }.show()
     }
 }

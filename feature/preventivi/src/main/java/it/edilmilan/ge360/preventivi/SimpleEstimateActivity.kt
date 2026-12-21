@@ -101,7 +101,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
     private var itemPreview: TextView? = null
     private var itemError: TextView? = null
 
-    private val prices by lazy { runCatching { store.priceList() }.getOrElse { emptyList() } }
+    private val prices by lazy { runCatching { store.priceList().filter { BathroomTemplate.offerable(it.code) } }.getOrElse { emptyList() } }
     private val history by lazy {
         SmartPricing(runCatching { store.smartPricingHistory(record.id) }.getOrElse { emptyList() })
     }

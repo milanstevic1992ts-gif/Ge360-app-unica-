@@ -1202,7 +1202,7 @@ class EstimatesActivity : AppCompatActivity() {
         // Voice, packages and measurements remain one tap away in the tools menu.
         val extra = quickButton("Strumenti", secondary = true) {
             val options = mutableListOf("Detta a Jarvis", "Pacchetti di lavori", "Misure rapide ambienti",
-                "Lavorazione libera", "Configuratori guidati", "Capitolato multiplo", "Sconto, maggiorazione, arrotondamento")
+                "Lavorazione libera", "Bagno completo a corpo", "Configuratori guidati", "Capitolato multiplo", "Sconto, maggiorazione, arrotondamento")
             val history = store.metricEvents(r.ge360Id)
             if (history.isNotEmpty()) options.add("Storico conferme metriche")
             if (r.id > 0) options.add("Chiedi a Jarvis · dati salvati")
@@ -1217,6 +1217,7 @@ class EstimatesActivity : AppCompatActivity() {
                             r.items += item; roomFilter = null; changed()
                         }
                     }
+                    "Bagno completo a corpo" -> BathroomConfigurator.show(this, r) { roomFilter = null; changed() }
                     "Configuratori guidati" -> GuidedWorkConfigurator.openForEstimate(this, r) { roomFilter = null; changed() }
                     "Capitolato multiplo" -> pickStandardWorks(r) { roomFilter = null; changed() }
                     "Sconto, maggiorazione, arrotondamento" -> editQuickAdjustments(r, changed)
@@ -1449,7 +1450,7 @@ class EstimatesActivity : AppCompatActivity() {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 runCatching {
-                    val catalog = VoiceEstimateDraft.catalog(store.priceList(), StandardWorkCatalog.entries)
+                    val catalog = VoiceEstimateDraft.catalog(store.priceList().filter { BathroomTemplate.offerable(it.code) }, StandardWorkCatalog.entries)
                     catalog to VoiceEstimateDraft.parse(input.text.toString(), catalog)
                 }.onSuccess { (catalog, fragments) ->
                     dialog.dismiss()
@@ -2066,7 +2067,7 @@ class EstimatesActivity : AppCompatActivity() {
             store.metricProvenance(item.ge360Id) != null
 
     private fun pickQuickWork(r: EstimateRecord, confirmations: MutableMap<String, String>, roomSession: QuickRoomSession, done: () -> Unit) {
-        val prices = store.priceList()
+        val prices = store.priceList().filter { BathroomTemplate.offerable(it.code) }
         val history = SmartPricing(runCatching { store.smartPricingHistory(r.id) }.getOrElse {
             toast("Storico prezzi non disponibile: puoi usare il listino o inserire un prezzo")
             emptyList()
@@ -2867,7 +2868,7 @@ class EstimatesActivity : AppCompatActivity() {
     }
 
     private fun pickPrice(r: EstimateRecord, done: () -> Unit) {
-        val rows = store.priceList()
+        val rows = store.priceList().filter { BathroomTemplate.offerable(it.code) }
         if (rows.isEmpty()) { toast("Prezzario vuoto"); return }
         val categories = rows.map { it.category }.distinct()
         AlertDialog.Builder(this)
@@ -2880,7 +2881,7 @@ class EstimatesActivity : AppCompatActivity() {
     }
 
     private fun pickPriceCategory(category: String, r: EstimateRecord, done: () -> Unit) {
-        val rows = store.priceList().filter { it.category == category }
+        val rows = store.priceList().filter { it.category == category && BathroomTemplate.offerable(it.code) }
         val labels = rows.map { "${it.name} · ${it.suggestedPrice?.let(::euro) ?: "manuale"}/${it.unit}" }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle(category)

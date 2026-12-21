@@ -9,7 +9,7 @@ internal data class PackageSelection(val work: PackageWork, val quantity: String
 /** Templates contain only references, not amounts, identities or project data. */
 internal object SmartPackages {
     val builtIn = listOf(
-        WorkPackage("bath", "Ristrutturazione bagno", listOf("CAP-01","CAP-02","CAP-03","CAP-05","CAP-06","CAP-21","PAV-PIA-001","CAP-08","PIT-BIA-001","CAP-41","CAP-42")),
+        // Il bagno non e' piu' un pacchetto: si fa con il modello unico a corpo (BathroomTemplate).
         WorkPackage("kitchen", "Ristrutturazione cucina", listOf("CAP-01","CAP-02","CAP-03","CAP-05","CAP-04","PAV-PIA-001","BAT-001","CAP-08","PIT-BIA-001","CAP-42")),
         WorkPackage("home", "Ristrutturazione appartamento", listOf("CAP-01","CAP-02","CAP-03","CAP-04","CAP-05","CAP-06","CAP-08","PIT-BIA-001","CAP-42")),
         WorkPackage("paint", "Tinteggiatura e rasature", listOf("CAP-01","RAS-RETE-001","CAP-08","PIT-BIA-001","CAP-42")),
