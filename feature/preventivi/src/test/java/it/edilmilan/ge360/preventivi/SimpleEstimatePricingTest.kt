@@ -104,4 +104,29 @@ class SimpleEstimatePricingTest {
         assertTrue(pdf.heading.contains("PREZZI DA DEFINIRE"))
         assertFalse(pdf.body.contains(SimpleEstimatePricing.TO_DEFINE_MARKER))
     }
+
+    @Test fun incompleteDraftCanBeCompletedWithoutChangingIdentity() {
+        for ((q, price) in listOf("" to "", "3" to "", "" to "12,50")) {
+            val item = EstimateItem(name = "Posa", internalNote = "Nota")
+            SimpleEstimatePricing.applyDraft(item, SimplePriceMode.MEASURED, q, "m²", price)
+            assertTrue(SimpleEstimatePricing.isToDefine(item))
+            assertEquals(0.0, calculateItemTotal(item), 0.0)
+            assertEquals(q.toDoubleOrNull() ?: 0.0, item.quantity, 0.0)
+            assertEquals(if (price.isBlank()) 0.0 else 12.5, item.unitPrice, 0.0)
+            SimpleEstimatePricing.applyDraft(item, SimplePriceMode.MEASURED, "3", "m²", "12,50")
+            assertEquals(37.5, item.total, 0.0)
+            assertEquals("Nota", item.internalNote)
+            assertFalse(SimpleEstimatePricing.isToDefine(item))
+        }
+    }
+
+    @Test fun lumpDraftAcceptsBlankButNotInvalidPrices() {
+        val item = EstimateItem(name = "Pulizia")
+        SimpleEstimatePricing.applyDraft(item, SimplePriceMode.LUMP_SUM, "", "corpo", "")
+        assertTrue(SimpleEstimatePricing.isToDefine(item))
+        assertEquals(SimplePriceMode.LUMP_SUM, SimpleEstimatePricing.modeOf(item))
+        for (invalid in listOf("-2", "abc", "1,2,3")) {
+            assertTrue(runCatching { SimpleEstimatePricing.applyDraft(item, SimplePriceMode.LUMP_SUM, "", "corpo", invalid) }.isFailure)
+        }
+    }
 }

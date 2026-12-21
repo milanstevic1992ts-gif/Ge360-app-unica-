@@ -524,6 +524,7 @@ internal object EstimatePremiumPdf {
 
     private fun defaultLine(item: EstimateItem): String =
         if (item.unit in listOf("corpo", "forfait") || item.priceMode == "body") "Lavorazione eseguita a corpo, come descritta in sopralluogo."
+        else if (item.quantity <= 0.0) "Quantità da definire."
         else "Quantità prevista: ${num(item.quantity)} ${item.unit}."
 
     private fun technicalNote(d: Doc): Block? {

@@ -229,7 +229,7 @@ class MainSectionFragment : Fragment() {
 
         tileRow(
             estimateTile("Da finire", summary.toFinish.toString(),
-                if (summary.toFinishWithPrices > 0) "${summary.toFinishWithPrices} con prezzi da definire" else "bozze da completare",
+                if (summary.toFinishWithPrices > 0) "${summary.toFinishWithPrices} con voci incomplete" else "bozze da completare",
                 Ge360Brand.Surface, Ge360Brand.TextSecondary),
             estimateTile("In attesa", summary.waiting.toString(), "valgono ${SimpleEstimatePricing.money(summary.waitingValue)}",
                 Ge360Brand.Surface, Ge360Brand.TextSecondary)

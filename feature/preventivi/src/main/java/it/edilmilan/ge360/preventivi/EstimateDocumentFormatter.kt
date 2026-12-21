@@ -45,7 +45,7 @@ internal object EstimateDocumentFormatter {
 
     fun customerItem(item: EstimateItem): String {
         val pricing = if (SimpleEstimatePricing.isToDefine(item)) {
-            "${qty(item.quantity)} ${item.unit} — prezzo da definire"
+            SimpleEstimatePricing.pendingLabel(item).replace(" · ", " — ")
         } else if (item.priceMode == "body" || item.unit in listOf("corpo", "forfait")) {
             euro(item.unitPrice)
         } else {
