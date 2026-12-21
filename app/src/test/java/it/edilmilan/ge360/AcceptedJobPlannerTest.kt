@@ -45,4 +45,19 @@ class AcceptedJobPlannerTest {
         assertEquals(LocalDate.of(2026, 1, 12), AcceptedJobPlanner.nextMonday(LocalDate.of(2026, 1, 5))) // lun → lun dopo
         assertEquals(LocalDate.of(2026, 1, 12), AcceptedJobPlanner.nextMonday(LocalDate.of(2026, 1, 9)))
     }
+
+    @Test fun phaseWindowsFollowEachOtherAndSkipWeekends() {
+        val plan = AcceptedJobPlanner.plan(listOf(
+            item("Posa", "Rivestimento pareti in gres", 21.4, "m²"),
+            item("Demolizione", "Rimozione vasca e rivestimenti"),
+            item("Impianti", "Scarico a pavimento"),
+            item("Smaltimento", "Smaltimento macerie e FIR")
+        ), LocalDate.of(2026, 1, 15))
+        val w = AcceptedJobPlanner.windows(plan, LocalDate.of(2026, 1, 15)) // giovedi'
+        assertEquals(LocalDate.of(2026, 1, 15) to LocalDate.of(2026, 1, 15), w["Demolizione"])
+        assertEquals(LocalDate.of(2026, 1, 15) to LocalDate.of(2026, 1, 15), w["Smaltimento"]) // 0 giorni: stesso giorno
+        assertEquals(LocalDate.of(2026, 1, 16) to LocalDate.of(2026, 1, 19), w["Impianti"]) // ven → lun
+        assertEquals(LocalDate.of(2026, 1, 20) to LocalDate.of(2026, 1, 21), w["Posa"])
+        assertEquals(plan.end, w.values.maxOf { it.second })
+    }
 }

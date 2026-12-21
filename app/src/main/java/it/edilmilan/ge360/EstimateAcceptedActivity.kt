@@ -17,6 +17,7 @@ import it.edilmilan.ge360.attrezzi.ToolsStore
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
+import it.edilmilan.ge360.centrocantiere.OperationsWorkflowPolicy
 import it.edilmilan.ge360.centrocantiere.WorkflowTemplates
 import it.edilmilan.ge360.core.common.ui.BaseGeActivity
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
@@ -187,8 +188,12 @@ class EstimateAcceptedActivity : BaseGeActivity() {
             " · si corregge in Piano lavorazioni"
         phasesBox.removeAllViews()
         if (plan.phases.isEmpty()) phasesBox.addView(geSignatureText("Nessuna voce inclusa nel preventivo.", GeType.BODY_SM))
+        val windows = AcceptedJobPlanner.windows(plan, start)
         plan.phases.forEachIndexed { index, phase ->
-            phasesBox.addView(geStatusRow("${index + 1} · ${phase.name}", phase.detail,
+            val dates = windows[phase.name]?.let { (from, to) ->
+                if (from == to) from.format(dayLabel) else from.format(dayLabel) + " – " + to.format(dayLabel)
+            }
+            phasesBox.addView(geStatusRow("${index + 1} · ${phase.name}", listOfNotNull(phase.detail.ifBlank { null }, dates).joinToString(" · "),
                 if (phase.days == 0) "stesso giorno" else if (phase.days == 1) "1 g" else "${phase.days} g",
                 tone = when (index) { 0 -> GeTone.DANGER; plan.phases.lastIndex -> GeTone.SUCCESS; else -> GeTone.INFO }))
         }
@@ -269,6 +274,22 @@ class EstimateAcceptedActivity : BaseGeActivity() {
                 // 3. Checklist delle fasi, dalle voci del preventivo.
                 val tasks = JobsiteWorkflowStore(this).use { it.applyEstimate(job, accepted) }
                 done += "$tasks fasi in checklist"
+                // 3b. Passo 3: ogni voce prende le date della sua fase, cosi' il carico della
+                // sera prima e la card «Oggi in cantiere» sanno cosa succede e quando.
+                // Solo le voci di questo preventivo ancora senza data: quelle gia' pianificate non si toccano.
+                val windows = AcceptedJobPlanner.windows(plan, startDay)
+                val dated = JobsiteWorkflowStore(this).use { store ->
+                    store.tasks(job.ge360Id)
+                        .filter { it.templateId == "preventivo:" + accepted.ge360Id && it.operationsDate.isNullOrBlank() }
+                        .count { task ->
+                            val window = windows[task.phase] ?: return@count false
+                            runCatching {
+                                store.rescheduleOperations(OperationsWorkflowPolicy.project(task), window.first,
+                                    "Dal preventivo accettato", window.second)
+                            }.isSuccess
+                        }
+                }
+                if (dated > 0) done += "$dated voci con data"
                 // 4. Materiali da comprare.
                 ToolsStore(this).use { tools ->
                     plan.materials.forEach { m ->

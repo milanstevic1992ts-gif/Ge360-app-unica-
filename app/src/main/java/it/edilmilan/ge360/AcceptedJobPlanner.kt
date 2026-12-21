@@ -52,6 +52,29 @@ internal object AcceptedJobPlanner {
         return day
     }
 
+    /**
+     * Passo 3: le date di ogni fase, una dopo l'altra a partire da [start].
+     * Una fase da 0 giorni (lo smaltimento) cade nell'ultimo giorno della fase prima.
+     * Sono le date che finiscono sulla checklist: si correggono in Piano lavorazioni.
+     */
+    fun windows(plan: Plan, start: LocalDate): Map<String, Pair<LocalDate, LocalDate>> {
+        val out = linkedMapOf<String, Pair<LocalDate, LocalDate>>()
+        var cursor = endDate(start, 1)
+        var lastEnd: LocalDate? = null
+        for (phase in plan.phases) {
+            if (phase.days <= 0) {
+                val day = lastEnd ?: cursor
+                out[phase.name] = day to day
+                continue
+            }
+            val end = endDate(cursor, phase.days)
+            out[phase.name] = cursor to end
+            lastEnd = end
+            cursor = endDate(end.plusDays(1), 1)
+        }
+        return out
+    }
+
     /** Prossimo lunedi' (o oggi se e' lunedi'), dopo [from]. */
     fun nextMonday(from: LocalDate): LocalDate {
         var day = from.plusDays(1)
