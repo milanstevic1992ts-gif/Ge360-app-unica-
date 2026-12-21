@@ -30,6 +30,7 @@ import it.edilmilan.ge360.core.common.ui.GeSpace
 import it.edilmilan.ge360.core.common.ui.GeTouch
 import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.applyGe360Card
+import it.edilmilan.ge360.core.common.ui.geFilterRow
 import it.edilmilan.ge360.core.common.ui.dp
 import it.edilmilan.ge360.core.common.ui.geInput
 import it.edilmilan.ge360.core.common.ui.gePrimaryButton
@@ -128,7 +129,12 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
         footer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Ge360Brand.Surface)
+            // Rounded top like a bottom sheet: the selection lives here, under the thumb.
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Ge360Brand.Surface)
+                val r = dp(GeRadius.CARD).toFloat()
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            }
             setPadding(dp(GeSpace.LG), dp(GeSpace.MD), dp(GeSpace.LG), dp(GeSpace.MD))
         }
         root.addView(footer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -234,26 +240,16 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         renderSurfacesFooter()
     }
 
-    private fun modeChips(): View = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        PLAN_MODES.forEach { (surface, title) ->
-            val isOn = surface == planMode
-            addView(TextView(context).apply {
-                text = title
-                textSize = GeType.BODY_SM
-                gravity = Gravity.CENTER
-                setTextColor(if (isOn) Ge360Brand.OnPrimary else Ge360Brand.PrimaryDark)
-                setBackgroundColor(if (isOn) Ge360Brand.PrimaryDark else Ge360Brand.Surface)
-                setPadding(dp(4), dp(GeTouch.MINIMUM / 4), dp(4), dp(GeTouch.MINIMUM / 4))
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    planMode = surface
-                    render(scrollTop = false)
-                }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(GeSpace.XS)
-            })
+    /** Pavimenti / Soffitti / Muri / ...: the same pills used in the rest of the app. */
+    private fun modeChips(): View {
+        val titles = PLAN_MODES.map { it.second }
+        val current = PLAN_MODES.firstOrNull { it.first == planMode }?.second ?: titles.first()
+        return geFilterRow(titles, current) { title ->
+            val surface = PLAN_MODES.firstOrNull { it.second == title }?.first ?: return@geFilterRow
+            if (surface != planMode) {
+                planMode = surface
+                render(scrollTop = false)
+            }
         }
     }
 
@@ -393,9 +389,21 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
 
     private fun renderSurfacesFooter() {
         val refs = selectedRefs()
-        val summary = if (refs.isEmpty()) "Nessuna superficie scelta"
-        else "${refs.size} superfici · ${totalText(refs)}"
-        footer.addView(label(summary, GeType.BODY_SM, color = Ge360Brand.TextSecondary))
+        val summary = when (refs.size) {
+            0 -> "Nessuna superficie scelta"
+            1 -> "1 superficie · ${totalText(refs)}"
+            else -> "${refs.size} superfici · ${totalText(refs)}"
+        }
+        footer.addView(label(summary, GeType.H3, bold = refs.isNotEmpty(),
+            color = if (refs.isEmpty()) Ge360Brand.TextSecondary else Ge360Brand.Text))
+        if (refs.isNotEmpty()) {
+            // Which surfaces, in words: the plan above may have scrolled away.
+            val names = refs.map { ref ->
+                listOf(ref.roomLabel, surfaceTitle(ref.surface), ref.wallLabel).filter { it.isNotBlank() }.distinct().joinToString(" ")
+            }
+            val shown = names.take(3).joinToString(" · ") + if (names.size > 3) " · +${names.size - 3}" else ""
+            footer.addView(label(shown, GeType.BODY_SM, color = Ge360Brand.TextSecondary).apply { maxLines = 2 })
+        }
         footer.addView(gePrimaryButton("Scegli il lavoro") {
             chosenWork = null
             workQuery = ""
@@ -822,7 +830,7 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(GeTouch.COMFORTABLE)
-            setPadding(dp(14), dp(10), dp(12), dp(10))
+            setPadding(dp(GeSpace.MD + 2), dp(GeSpace.SM + 2), dp(GeSpace.MD), dp(GeSpace.SM + 2))
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(label(title, GeType.H3, bold = true,
@@ -836,11 +844,18 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
                 }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if (enabled) {
-                addView(label(indicator, 18f, bold = true,
+                addView(label(indicator, GeType.H2, bold = true,
                     color = if (selected) Ge360Brand.OnPrimary else Ge360Brand.PrimaryDark).apply {
                     gravity = Gravity.CENTER
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(10) })
+                    // White tick on a filled circle: before it was white on the white card, invisible.
+                    if (selected) background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(Ge360Brand.PrimaryDark)
+                    }
+                }, LinearLayout.LayoutParams(dp(GeSpace.XXL + GeSpace.XS), dp(GeSpace.XXL + GeSpace.XS)).apply {
+                    marginStart = dp(GeSpace.SM + 2)
+                })
             }
         })
         return card

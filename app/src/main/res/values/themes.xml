@@ -41,6 +41,7 @@
         <item name="materialCardViewStyle">@style/Widget.GE360.Card</item>
         <item name="materialAlertDialogTheme">@style/ThemeOverlay.GE360.Dialog</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.GE360.LegacyDialog</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.GE360.BottomSheet</item>
     </style>
 
     <style name="Theme.GE360" parent="Theme.GE360.Base">
@@ -75,6 +76,40 @@
         <item name="android:textColorPrimary">@color/ge360_text</item>
         <item name="android:textColorSecondary">@color/ge360_text_secondary</item>
         <item name="colorPrimary">@color/ge360_accent</item>
+        <!-- Restyling 2026-12: tutti i popup dell'app, in un colpo solo. Angoli
+             come le card, bottoni leggibili (non MAIUSCOLO) e alti 48dp, il
+             bottone di conferma nel colore del marchio. -->
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.GE360.Dialog</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.GE360.DialogButton.Positive</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.GE360.DialogButton</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Widget.GE360.DialogButton</item>
+    </style>
+
+    <style name="ShapeAppearance.GE360.Dialog" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">22dp</item>
+    </style>
+
+    <style name="Widget.GE360.DialogButton" parent="Widget.MaterialComponents.Button.TextButton.Dialog">
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textColor">@color/ge360_forest</item>
+    </style>
+    <style name="Widget.GE360.DialogButton.Positive">
+        <item name="android:textColor">@color/ge360_accent</item>
+    </style>
+
+    <!-- Pannelli dal basso (geBottomSheet): fondo trasparente per gli angoli
+         arrotondati disegnati dal pannello, tastiera che ridimensiona invece di
+         coprire il bottone Salva. -->
+    <style name="ThemeOverlay.GE360.BottomSheet" parent="ThemeOverlay.MaterialComponents.BottomSheetDialog">
+        <item name="android:windowSoftInputMode">adjustResize</item>
+        <item name="colorSurface">@color/ge360_surface</item>
+        <item name="colorOnSurface">@color/ge360_text</item>
+        <item name="android:textColorPrimary">@color/ge360_text</item>
+        <item name="android:textColorSecondary">@color/ge360_text_secondary</item>
     </style>
     <style name="ThemeOverlay.GE360.LegacyDialog" parent="ThemeOverlay.AppCompat.Dialog.Alert">
         <item name="android:windowBackground">@color/ge360_surface</item>
