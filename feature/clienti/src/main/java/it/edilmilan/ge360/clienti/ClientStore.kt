@@ -266,6 +266,11 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
         return newPulse
     }
 
+    fun pulseChange(clientId: Long, since: Long): Int = readableDatabase.rawQuery(
+        "SELECT COALESCE(SUM(delta),0) FROM relationship_interactions WHERE client_id=? AND created_at>=?",
+        arrayOf(clientId.toString(), since.toString())
+    ).use { it.moveToFirst(); it.getInt(0) }
+
     fun interactions(clientId: Long, limit: Int = 30): List<ClientInteraction> {
         val rows = mutableListOf<ClientInteraction>()
         readableDatabase.query(

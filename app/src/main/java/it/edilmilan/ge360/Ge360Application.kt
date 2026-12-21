@@ -36,6 +36,7 @@ class Ge360Application : Application() {
         ExpenseInbox.reader = DocumentExpenses::summary
         // Cliente → sopralluogo → preventivo → cantiere: Clienti e Preventivi scrivono in Agenda.
         ClientFlowWiring.install()
+        it.edilmilan.ge360.core.common.JobsiteFlow.overview = LiveJobsite::mount
         // Barre di sistema e tastiera: uno spazio unico per tutte le schermate (Android 15+).
         SystemBarInsets.install(this)
 
