@@ -16,6 +16,8 @@ Regole senza Android e con test: `JobsiteToday`. Per aprire una pagina precisa: 
 
 L'azione `it.edilmilan.ge360.action.OPEN_JOBSITE` apre `JobsiteHubActivity`; `JobsiteCenterActivity` resta la schermata checklist e cronologia.
 
+Disegno: Figma «GE360 App Unica · Scheda cantiere», https://www.figma.com/design/NA2jLZHTB3IuSTXLGJFrqN
+
 ## Cartella cantiere
 
 `JobsiteArchiveActivity` gestisce due famiglie di PDF:

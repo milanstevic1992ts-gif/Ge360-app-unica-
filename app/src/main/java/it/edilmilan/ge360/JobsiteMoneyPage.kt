@@ -61,7 +61,7 @@ internal fun LiveJobsite.renderMoney(body: LinearLayout, data: LiveDataSet) = wi
         }
         val due = LiveRules.date(sal.dueDate)?.format(liveDate) ?: "scadenza da completare"
         val receipt = sal.ge360Id.takeIf { it.isNotBlank() }?.let { data.receipts[LiveRules.receipt(site.ge360Id, it)] }
-        val share = PaymentRates.threshold(sal.note)?.takeIf { sal.status == Sal.STATUS_PLANNED }?.let { " · al $it% dei lavori" }.orEmpty()
+        val share = PaymentRates.threshold(sal.note)?.takeIf { sal.status == Sal.STATUS_PLANNED }?.let { " · ${JobsiteToday.at(it)} dei lavori" }.orEmpty()
         val info = if (receipt == null) "${sal.status}$share · $due"
             else "Incasso ${receipt.date} · ${receipt.note.substringAfterLast(" · ")}"
         val open = sal.ge360Id.isNotBlank() && sal.status !in listOf(Sal.STATUS_CLOSED, Sal.STATUS_CANCELLED) && sal.amount > 0

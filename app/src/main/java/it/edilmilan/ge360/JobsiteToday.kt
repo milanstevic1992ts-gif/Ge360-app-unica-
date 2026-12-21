@@ -47,7 +47,7 @@ internal object JobsiteToday {
             "Spuntali se sono fatti, oppure sposta la data", urgent = true))
         facts.rates.filter { it.toRequest }.forEach { add(Alert(Kind.RATE, it.title, "Puoi chiederla adesso", it.amount, true)) }
         if (facts.progress != null) facts.rates.firstOrNull { !it.toRequest && it.threshold != null && it.threshold - facts.progress in 1..NEAR }
-            ?.let { add(Alert(Kind.RATE, it.title, "Quasi raggiunta: sei al ${facts.progress}%, si chiede al ${it.threshold}%", it.amount)) }
+            ?.let { add(Alert(Kind.RATE, it.title, "Quasi raggiunta: sei ${at(facts.progress)}, si chiede ${at(it.threshold ?: 0)}", it.amount)) }
         if (facts.firOpen > 0) add(Alert(Kind.FIR, if (facts.firOpen == 1) "1 FIR da chiudere" else "${facts.firOpen} FIR da chiudere",
             "Manca la copia completa", urgent = true))
         if (facts.buy.isNotEmpty()) add(Alert(Kind.BUY, "Da comprare", shortList(facts.buy), facts.buy.size.toString()))
@@ -58,6 +58,9 @@ internal object JobsiteToday {
     }
 
     private const val NEAR = 5
+
+    /** «al 40%», ma «all'80%». */
+    fun at(percent: Int): String = (if (percent in setOf(1, 8, 11) || percent in 80..89) "all'" else "al ") + "$percent%"
 
     fun shortList(names: List<String>, max: Int = 3): String =
         names.take(max).joinToString(", ") + when (val left = names.size - max) {

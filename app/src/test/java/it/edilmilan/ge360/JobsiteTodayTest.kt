@@ -67,6 +67,9 @@ class JobsiteTodayTest {
         assertEquals("", JobsiteToday.merge("", emptyList()))
     }
 
+    @Test fun percentArticle() =
+        assertEquals(listOf("al 40%", "all'80%", "al 100%"), listOf(40, 80, 100).map(JobsiteToday::at))
+
     @Test fun presenceWords() =
         assertEquals(listOf("intera", "mezza", "6,5 h"), listOf(8.0, 4.0, 6.5).map(JobsiteToday::hours))
 
