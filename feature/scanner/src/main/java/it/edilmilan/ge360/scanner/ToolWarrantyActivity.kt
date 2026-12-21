@@ -1,6 +1,7 @@
 package it.edilmilan.ge360.scanner
 
 import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
+import it.edilmilan.ge360.core.common.ui.GeSheetDialog
 import android.app.Activity
 import androidx.appcompat.app.AlertDialog
 import android.content.Intent
@@ -8,7 +9,9 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.text.Editable
-import android.text.InputType
+import android.app.DatePickerDialog
+import android.widget.RadioGroup
+import android.widget.RadioButton
 import android.text.TextWatcher
 import android.view.View
 import android.view.ViewGroup
@@ -51,6 +54,8 @@ class ToolWarrantyActivity : AppCompatActivity() {
     private lateinit var searchInput: EditText
     private lateinit var statusLabel: TextView
     private lateinit var processing: ProgressBar
+    private var receipts = emptyList<ScannerDocument>()
+    private var filterIndex = 0
     private var pendingPdf: File? = null
 
     private val recognizerDelegate = lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
@@ -85,7 +90,6 @@ class ToolWarrantyActivity : AppCompatActivity() {
         store = DocumentStore(this)
         ToolWarrantyArchive.root(this)
         setContentView(buildScreen())
-        refresh()
 
         val editId = intent.getLongExtra(EXTRA_DOCUMENT_ID, 0L)
         if (editId > 0L) {
@@ -112,8 +116,8 @@ class ToolWarrantyActivity : AppCompatActivity() {
         }
         root.addView(buildScreenHeaderWithSubtitle(
             context = this,
-            title = "Scontrini garanzia",
-            subtitle = "Attrezzo · tipo · data d'acquisto · PDF",
+            title = "Garanzie attrezzatura",
+            subtitle = "Scontrini garanzia · Cerca e apri il PDF",
             onBack = { finish() }
         ))
 
@@ -127,16 +131,20 @@ class ToolWarrantyActivity : AppCompatActivity() {
         root.addView(statusLabel)
 
         searchInput = EditText(this).apply {
-            hint = "Cerca attrezzo, tipo, negozio o data…"
+            hint = "Cerca per nome del prodotto…"
             isSingleLine = true
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = refresh()
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = applyFilters()
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
         root.addView(searchInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
 
+        root.addView(choices(listOf("Tutte", "Attive", "Scadute"), 0) {
+            filterIndex = it
+            applyFilters()
+        })
         adapter = ReceiptAdapter()
         root.addView(ListView(this).apply {
             dividerHeight = 0
@@ -154,6 +162,21 @@ class ToolWarrantyActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)))
         return root
     }
+
+    private fun choices(labels: List<String>, initial: Int, change: (Int) -> Unit): RadioGroup =
+        RadioGroup(this).apply {
+            orientation = RadioGroup.HORIZONTAL
+            labels.forEachIndexed { index, label ->
+                addView(RadioButton(this@ToolWarrantyActivity).apply {
+                    id = View.generateViewId()
+                    text = label
+                    textSize = 14f
+                    setPadding(0, 0, 0, 0)
+                    isChecked = index == initial
+                }, RadioGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            setOnCheckedChangeListener { group, id -> change(group.indexOfChild(group.findViewById(id))) }
+        }
 
     private fun startScan() {
         scanner.getStartScanIntent(this)
@@ -207,7 +230,7 @@ class ToolWarrantyActivity : AppCompatActivity() {
             ScannerDocument(
                 ge360Id = UUID.randomUUID().toString(),
                 type = ToolWarrantyArchive.DOCUMENT_TYPE,
-                documentDate = parsed.documentDate.orEmpty().ifBlank { LocalDate.now().toString() },
+                documentDate = parsed.documentDate.orEmpty(),
                 supplier = parsed.supplier.orEmpty(),
                 totalAmount = parsed.totalAmount,
                 confidence = parsed.confidence,
@@ -237,26 +260,69 @@ class ToolWarrantyActivity : AppCompatActivity() {
             isSingleLine = true
         }.also { content.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52))) }
 
-        label("Nome attrezzo *")
-        val toolName = field(record.toolName, "Es. Tassellatore Makita HR2470")
-        label("Tipo attrezzo *")
-        val toolType = field(record.toolType, "Es. Elettroutensile, misura, manuale")
-        label("Data acquisto * (AAAA-MM-GG)")
-        val purchaseDate = field(record.documentDate, LocalDate.now().toString())
-        label("Negozio / fornitore")
-        val supplier = field(record.supplier, "Es. Tecnomat")
-        label("Totale €")
-        val total = field(record.totalAmount?.toString()?.replace('.', ',').orEmpty()).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        label("Nome prodotto")
+        val toolName = field(record.toolName, "Es. Tassellatore Makita")
+        val today = LocalDate.now()
+        val detected = runCatching { LocalDate.parse(record.documentDate) }.getOrNull()
+            ?.takeUnless { it > today }
+        var purchase = detected ?: today
+        var years = record.warrantyYears
+        val preview = TextView(this).apply { setPadding(0, dp(10), 0, dp(6)) }
+        fun updatePreview() {
+            preview.text = record.copy(documentDate = purchase.toString(), warrantyYears = years).warrantyLabel()
         }
-        content.addView(TextView(this).apply {
-            text = "Il PDF viene archiviato in “GE360/Scontrini garanzia”, incluso nel backup e indicizzato con nome, tipo e data."
-            textSize = 12f
-            setPadding(0, dp(12), 0, 0)
+        label(when {
+            detected == null -> "Data non rilevata · verifica la data di oggi"
+            isNew -> "Data letta sullo scontrino · verifica"
+            else -> "Data di acquisto"
         })
+        content.addView(MaterialButton(this).apply {
+            text = purchase.format(receiptDateFormat)
+            setOnClickListener {
+                DatePickerDialog(this@ToolWarrantyActivity, { _, y, m, d ->
+                    purchase = LocalDate.of(y, m + 1, d)
+                    text = purchase.format(receiptDateFormat)
+                    updatePreview()
+                }, purchase.year, purchase.monthValue - 1, purchase.dayOfMonth).apply {
+                    datePicker.maxDate = System.currentTimeMillis()
+                }.show()
+            }
+        })
+        label("Durata della garanzia in anni")
+        content.addView(choices(warrantyTerms.map { it.toString() }, warrantyTerms.indexOf(years)) {
+            years = warrantyTerms[it]
+            updatePreview()
+        })
+        content.addView(preview)
+        updatePreview()
+
+        val more = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        content.addView(MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+            text = "Altri dati (facoltativi)"
+            setOnClickListener {
+                more.visibility = if (more.visibility == View.GONE) View.VISIBLE else View.GONE
+            }
+        })
+        content.addView(more)
+        fun optional(hintText: String, value: String) = EditText(this).apply {
+            hint = hintText
+            contentDescription = hintText
+            isSingleLine = true
+            setText(value)
+            more.addView(this)
+        }
+        val toolType = optional("Tipo di attrezzo", record.toolType)
+        val supplier = optional("Negozio", record.supplier)
+        val originalAmount = record.totalAmount?.toString()?.replace('.', ',').orEmpty()
+        val total = optional("Totale €", originalAmount).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
 
         val dialog = GeSheetBuilder(this)
-            .setTitle(if (isNew) "Nuovo scontrino garanzia" else "Modifica scontrino")
+            .setTitle(if (isNew) "Nuova garanzia" else "Modifica scontrino")
             .setView(ScrollView(this).apply { addView(content) })
             .setPositiveButton("Salva", null)
             .setNegativeButton("Annulla") { _, _ -> cleanupPending(record) }
@@ -265,40 +331,27 @@ class ToolWarrantyActivity : AppCompatActivity() {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val nameValue = toolName.text.toString().trim()
-                val typeValue = toolType.text.toString().trim()
-                val dateValue = purchaseDate.text.toString().trim()
                 if (nameValue.isBlank()) {
                     toolName.error = "Indica il nome dell'attrezzo"
                     return@setOnClickListener
                 }
-                if (typeValue.isBlank()) {
-                    toolType.error = "Indica il tipo di attrezzo"
+                if (years !in warrantyTerms) {
+                    toast("Scegli la durata della garanzia")
                     return@setOnClickListener
                 }
-                if (dateValue.isBlank() || runCatching { LocalDate.parse(dateValue) }.isFailure) {
-                    purchaseDate.error = "Usa una data valida: AAAA-MM-GG"
-                    return@setOnClickListener
-                }
-                val amountText = total.text.toString().trim().replace(',', '.')
-                val amount = if(source.id>0 && source.totalAmount?.isFinite()==true &&
-                    amountText == source.totalAmount.toString()) source.totalAmount
-                    else DocumentAuditPolicy.amount(amountText)
-                if (amountText.isNotBlank() && (amount == null || amount < 0.0)) {
+                val raw = total.text.toString().trim()
+                val amount = if (raw == originalAmount) source.totalAmount else DocumentAuditPolicy.amount(raw.replace(',', '.'))
+                if (raw.isNotEmpty() && (amount == null || amount < 0.0)) {
+                    more.visibility = View.VISIBLE
                     total.error = "Importo non valido"
                     return@setOnClickListener
                 }
-
-                record.type = ToolWarrantyArchive.DOCUMENT_TYPE
-                record.toolName = nameValue
-                record.toolType = typeValue
-                record.documentDate = dateValue
-                record.supplier = supplier.text.toString().trim()
                 record.totalAmount = amount
-                record.documentNumber = ""
-                record.category = ""
-                record.jobsiteId = ""
-                record.jobsiteCode = ""
-                record.jobsiteTitle = ""
+                record.toolType = toolType.text.toString().trim()
+                record.supplier = supplier.text.toString().trim()
+                record.toolName = nameValue
+                record.warrantyYears = years
+                record.documentDate = purchase.toString()
 
                 runCatching {
                     val archived = ToolWarrantyArchive.commitPdf(
@@ -319,7 +372,7 @@ class ToolWarrantyActivity : AppCompatActivity() {
                         }
                     }
                     pendingPdf = null
-                    ToolWarrantyArchive.writeIndex(this, warrantyRows())
+                    updateIndex()
                 }.onSuccess {
                     dialog.dismiss()
                     refresh()
@@ -354,8 +407,10 @@ class ToolWarrantyActivity : AppCompatActivity() {
                 setPadding(0, dp(6), 0, 0)
             })
         }
-        info("Tipo", record.toolType)
-        info("Data acquisto", record.documentDate)
+        info("Garanzia", record.warrantyLabel())
+        if (record.warrantyYears in warrantyTerms) info("Durata", if (record.warrantyYears == 1) "1 anno" else "${record.warrantyYears} anni")
+        info("Acquisto", record.purchaseLabel())
+        if (record.toolType.isNotBlank()) info("Tipo", record.toolType)
         info("Negozio", record.supplier)
         info("Totale", record.totalAmount?.let(::euro).orEmpty())
         info("Cartella", ToolWarrantyArchive.ROOT_FOLDER)
@@ -364,16 +419,17 @@ class ToolWarrantyActivity : AppCompatActivity() {
             text = "Apri PDF"
             setOnClickListener { openPdf(record) }
         })
+        lateinit var details: GeSheetDialog
         body.addView(MaterialButton(this).apply {
             text = "Modifica dati"
-            setOnClickListener { showEditor(store.get(record.id) ?: record) }
+            setOnClickListener { details.dismiss(); showEditor(store.get(record.id) ?: record) }
         })
         body.addView(MaterialButton(this).apply {
             text = "Elimina scontrino"
-            setOnClickListener { confirmDelete(record) }
+            setOnClickListener { details.dismiss(); confirmDelete(record) }
         })
 
-        GeSheetBuilder(this)
+        details = GeSheetBuilder(this)
             .setView(ScrollView(this).apply { addView(body) })
             .setPositiveButton("Chiudi", null)
             .show()
@@ -400,7 +456,7 @@ class ToolWarrantyActivity : AppCompatActivity() {
                 if(deleted.isFailure) { toast(deleted.exceptionOrNull()?.message ?: "Eliminazione non riuscita"); return@setPositiveButton }
                 if(!runCatching { store.removeUnreferencedPdf(record.pdfPath) }.getOrDefault(false))
                     toast("Scheda eliminata; PDF conservato")
-                ToolWarrantyArchive.writeIndex(this, warrantyRows())
+                updateIndex()
                 refresh()
             }
             .setNegativeButton("Annulla", null)
@@ -408,20 +464,43 @@ class ToolWarrantyActivity : AppCompatActivity() {
     }
 
     private fun refresh() {
-        if (!::adapter.isInitialized) return
-        val rows = warrantyRows(if (::searchInput.isInitialized) searchInput.text.toString() else "")
-        adapter.items = rows
-        adapter.notifyDataSetChanged()
-        statusLabel.text = when (rows.size) {
-            0 -> "Nessuno scontrino · tocca SCANSIONA SCONTRINO"
-            1 -> "1 scontrino · cartella Scontrini garanzia"
-            else -> "${rows.size} scontrini · cartella Scontrini garanzia"
-        }
-        runCatching { ToolWarrantyArchive.writeIndex(this, warrantyRows()) }
+        receipts = store.warranties()
+        applyFilters()
     }
 
-    private fun warrantyRows(query: String = ""): List<ScannerDocument> =
-        store.list(query).filter(ToolWarrantyArchive::isWarrantyReceipt)
+    private fun applyFilters() {
+        if (!::adapter.isInitialized) return
+        val today = LocalDate.now()
+        val query = searchInput.text.toString().trim()
+        val rows = receipts.filter { item ->
+            val end = item.warrantyEnd()
+            val matches = item.toolName.contains(query, ignoreCase = true) ||
+                item.supplier.contains(query, ignoreCase = true) || item.toolType.contains(query, ignoreCase = true) ||
+                item.purchaseLabel().contains(query) || item.documentDate.contains(query)
+            matches && when (filterIndex) {
+                1 -> end != null && today <= end
+                2 -> end != null && today > end
+                else -> true
+            }
+        }
+        adapter.items = rows
+        adapter.notifyDataSetChanged()
+        statusLabel.text = when {
+            rows.isEmpty() && query.isNotEmpty() -> "Nessun prodotto trovato con questi filtri"
+            rows.isEmpty() && filterIndex != 0 -> "Nessuna garanzia in questa sezione"
+            rows.isEmpty() -> "Scansiona il primo scontrino per iniziare"
+            rows.size == 1 -> "1 scontrino"
+            else -> "${rows.size} scontrini"
+        }
+    }
+
+    private fun ScannerDocument.purchaseLabel() =
+        runCatching { LocalDate.parse(documentDate).format(receiptDateFormat) }.getOrDefault(documentDate)
+
+    private fun updateIndex() {
+        runCatching { ToolWarrantyArchive.writeIndex(this, store.warranties()) }
+            .onFailure { toast("Indice dei PDF non aggiornato") }
+    }
 
     private fun setProcessing(active: Boolean, message: String) {
         processing.visibility = if (active) View.VISIBLE else View.GONE
@@ -440,6 +519,7 @@ class ToolWarrantyActivity : AppCompatActivity() {
                 radius = dp(14).toFloat()
                 cardElevation = dp(1).toFloat()
             }
+            card.setOnClickListener { showDetails(receipt) }
             card.addView(LinearLayout(this@ToolWarrantyActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(14), dp(11), dp(14), dp(11))
@@ -449,11 +529,19 @@ class ToolWarrantyActivity : AppCompatActivity() {
                     setTypeface(typeface, Typeface.BOLD)
                 })
                 addView(TextView(this@ToolWarrantyActivity).apply {
-                    val shop = receipt.supplier.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
-                    val amount = receipt.totalAmount?.let { " · ${euro(it)}" }.orEmpty()
-                    text = "${receipt.toolType.ifBlank { "Tipo non indicato" }} · ${receipt.documentDate.ifBlank { "Data non indicata" }}$shop$amount"
+                    text = receipt.warrantyLabel()
+                    setTypeface(typeface, Typeface.BOLD)
+                    textSize = 14f
+                })
+                addView(TextView(this@ToolWarrantyActivity).apply {
+                    text = "Acquisto · ${receipt.purchaseLabel()}"
                     textSize = 12f
                     setPadding(0, dp(4), 0, 0)
+                })
+                addView(MaterialButton(this@ToolWarrantyActivity).apply {
+                    text = "Apri PDF"
+                    contentDescription = "Apri PDF di ${receipt.toolName}"
+                    setOnClickListener { openPdf(receipt) }
                 })
             })
             return LinearLayout(this@ToolWarrantyActivity).apply {

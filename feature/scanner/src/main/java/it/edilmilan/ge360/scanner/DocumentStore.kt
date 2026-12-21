@@ -36,7 +36,8 @@ data class ScannerDocument(
     var toolName: String = "",
     var toolType: String = "",
     var supplierVat: String = "",
-    var ddtReconciliation: String = ""
+    var ddtReconciliation: String = "",
+    var warrantyYears: Int = 0
 ) {
     companion object {
         const val STATUS_REVIEWED = "REVIEWED"
@@ -77,7 +78,8 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
                 tool_name TEXT NOT NULL DEFAULT '',
                 tool_type TEXT NOT NULL DEFAULT '',
                 supplier_vat TEXT NOT NULL DEFAULT '',
-                ddt_reconciliation TEXT NOT NULL DEFAULT ''
+                ddt_reconciliation TEXT NOT NULL DEFAULT '',
+                warranty_years INTEGER NOT NULL DEFAULT 0
             )""".trimIndent()
         )
         db.execSQL("CREATE INDEX idx_scanner_date ON $TABLE(document_date DESC, created_at DESC)")
@@ -92,6 +94,7 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         }
         if (oldVersion < 3) db.execSQL("ALTER TABLE $TABLE ADD COLUMN supplier_vat TEXT NOT NULL DEFAULT ''")
         if (oldVersion < 4) db.execSQL("ALTER TABLE $TABLE ADD COLUMN ddt_reconciliation TEXT NOT NULL DEFAULT ''")
+        if (oldVersion < 5) db.execSQL("ALTER TABLE $TABLE ADD COLUMN warranty_years INTEGER NOT NULL DEFAULT 0")
     }
 
     /** Archivio generale: ogni documento esiste una sola volta e può anche essere associato a un cantiere. */
@@ -284,15 +287,22 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
                 put("updated_at", d.updatedAt)
                 put("tool_name", d.toolName)
                 put("tool_type", d.toolType)
+                put("warranty_years", d.warrantyYears)
             })
         }
         root.put("documents", arr)
         return root.toString(2)
     }
 
-    private fun queryRows(jobsiteId: String = "", query: String = ""): List<ScannerDocument> {
+    internal fun warranties() = queryRows(warrantiesOnly = true)
+
+    private fun queryRows(jobsiteId: String = "", query: String = "", warrantiesOnly: Boolean = false): List<ScannerDocument> {
         val clauses = mutableListOf<String>()
         val args = mutableListOf<String>()
+        if (warrantiesOnly) {
+            clauses += "type = ? COLLATE NOCASE"
+            args += ToolWarrantyArchive.DOCUMENT_TYPE
+        }
         if (jobsiteId.isNotBlank()) {
             clauses += "jobsite_id=?"
             args += jobsiteId
@@ -341,6 +351,7 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         put("updated_at", d.updatedAt)
         put("tool_name", d.toolName)
         put("tool_type", d.toolType)
+        put("warranty_years", d.warrantyYears)
     }
 
     private fun fromCursor(c: Cursor) = ScannerDocument(
@@ -365,6 +376,7 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         createdAt = c.getLong(c.getColumnIndexOrThrow("created_at")),
         updatedAt = c.getLong(c.getColumnIndexOrThrow("updated_at")),
         toolName = c.getString(c.getColumnIndexOrThrow("tool_name")),
+        warrantyYears = c.getInt(c.getColumnIndexOrThrow("warranty_years")),
         toolType = c.getString(c.getColumnIndexOrThrow("tool_type")),
         supplierVat = c.getString(c.getColumnIndexOrThrow("supplier_vat")),
         ddtReconciliation = c.getString(c.getColumnIndexOrThrow("ddt_reconciliation"))
@@ -378,6 +390,6 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
     companion object {
         private const val TABLE = "scanner_documents"
         private const val DB_NAME = "ge360_scanner.db"
-        private const val DB_VERSION = 4
+        private const val DB_VERSION = 5
     }
 }

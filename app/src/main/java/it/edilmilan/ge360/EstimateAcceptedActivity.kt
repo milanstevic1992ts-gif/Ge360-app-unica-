@@ -287,7 +287,7 @@ class EstimateAcceptedActivity : BaseGeActivity() {
 
     private fun accept(fresh: EstimateRecord, job: JobsiteRecord?, signer: String, note: String): EstimateRecord {
         require(SimpleEstimatePricing.mayUseStatus(fresh, EstimateStatuses.ACCEPTED)) {
-            "Ci sono prezzi da definire: completali prima di accettare"
+            "Ci sono lavori da completare: completali prima di accettare"
         }
         var current = fresh
         // Prezzo concordato: la differenza va nell'arrotondamento, salvata prima di congelare.
@@ -329,7 +329,7 @@ class EstimateAcceptedActivity : BaseGeActivity() {
                 val fresh = EstimateStore(this).use { it.getByGe360Id(estimate.ge360Id) } ?: error("Preventivo non trovato")
                 // Fail before writing anything if the estimate cannot be accepted yet.
                 require(SimpleEstimatePricing.mayUseStatus(fresh, EstimateStatuses.ACCEPTED)) {
-                    "Ci sono prezzi da definire: completali prima di accettare"
+                    "Ci sono lavori da completare: completali prima di accettare"
                 }
                 // 1. Cantiere: nuovo, o quello gia' collegato al preventivo.
                 val job = JobsiteStore(this).use { jobs ->
