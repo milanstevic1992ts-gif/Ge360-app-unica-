@@ -112,3 +112,25 @@ Ogni nuova funzione deve rispondere a una domanda:
 - è un'azione frequente di creazione? -> valutare `+` rapido.
 
 Obiettivo: massimo cinque destinazioni principali e pochi tocchi anche con una mano in cantiere.
+
+## Passo 5 · Fine cantiere
+
+1. Apri **Cantieri → cantiere → Fine cantiere**. Anche il menu della lista apre
+   lo stesso controllo. Verifica fasi, foto dopo, FIR, saldo, extra e documenti.
+2. Tocca **Sistema** per aprire il modulo collegato. Se resta un saldo positivo,
+   puoi richiederlo via WhatsApp. Il messaggio non registra un pagamento.
+3. **Chiudi lo stesso** richiede una motivazione se ci sono avvisi. La nota resta
+   interna. Il cantiere passa al filtro **Archiviato**. Da qui puoi riaprirlo.
+4. Nel riepilogo trovi i soldi, le date, le ore registrate e le ultime impressioni.
+   Puoi aggiungere un controllo a 12 mesi. In **Impostazioni azienda · Recensioni**
+   salva il link Google per mostrare il pulsante di richiesta della recensione.
+5. In **Clienti → scheda → Cartella** tocca il nome del cantiere per cambiarlo.
+   Le anteprime aprono la galleria. Puoi riaprire il riepilogo dei lavori archiviati.
+6. In **Esporta dossier** scegli il destinatario e il formato, inserisci eventuali
+   garanzie e verifica le immagini prima di includerle. Controlla l'anteprima.
+   **Interno** contiene informazioni riservate. Per il cliente usa la scelta
+   predefinita. Con Drive configurato, **Copia su Drive** salva il PDF o lo ZIP
+   nella cartella cliente/cantiere. La struttura completa è dentro lo ZIP.
+
+In **Clienti → Modifica → Email, note e relazione** la preferenza Auguri è
+inizialmente attiva. Non genera messaggi o notifiche.

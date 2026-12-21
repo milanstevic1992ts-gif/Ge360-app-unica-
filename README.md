@@ -234,3 +234,35 @@ Da verificare realmente:
 ## GitHub Actions
 
 Il workflow `Build GE360 APK` compila la release solo quando cambia il marcatore di build dedicato o su avvio manuale. Pull request e push ordinari eseguono invece compilazione debug e test, senza generare APK. L'artefatto release resta non firmato: la firma finale deve usare esclusivamente la chiave canonica GE360 conservata fuori da Git.
+
+## Passo 5 · Chiusura e cartella cliente
+
+Il comando Fine cantiere usa JobsiteFlow e i dati del Passo 4. Il saldo resta
+aperto anche dopo l'archiviazione finché non viene registrato l'incasso. I
+controlli leggono le fasi necessarie, le foto locali, i FIR aperti, gli extra
+e i collegamenti di spese e DDT. Le fasi di smaltimento sono riconosciute
+dal testo. Gli avvisi non impediscono di chiudere con una motivazione.
+
+Il riepilogo ricalcola il margine sul totale confermato, al netto delle uscite
+registrate. Lo snapshot di accettazione attuale non conserva il margine
+stimato. Le date effettive vanno dalla prima presenza registrata alla chiusura
+inclusa. Le ore sommano i turni terminati. I dati mancanti restano segnalati.
+Gli eventi storici conservano la fase precedente e il giudizio alla chiusura.
+Il ripristino della fase è prudente in presenza di altri cantieri archiviati.
+I solleciti senza riferimenti univoci restano aperti.
+
+La Cartella legge i dati locali per UUID. Il PDF dei preventivi viene rigenerato
+dai dati salvati. Il dossier usa PdfDocument e miniature ridimensionate.
+La copia cliente esclude allegati amministrativi, note, costi e margine.
+Le garanzie si inseriscono per la singola esportazione. La conferma delle
+foto include nello ZIP gli originali prima/durante/dopo, anche con eventuali
+metadati. Verificare sempre le foto prima della condivisione.
+L'esportazione usa la cache, geLoad e la gestione locale della rotazione.
+Non riprende dopo la terminazione del processo. La destinazione Drive è
+quella configurata in Clienti, con sottocartelle per cliente e cantiere.
+
+ClientStore v4 aggiunge greetings_enabled con valore iniziale 1. Il backup
+JSON include greetingsEnabled. Durante l'unione con un backup precedente
+si mantiene la preferenza già presente. Nessun invio di auguri è attivo.
+
+[Percorso operativo](docs/NAVIGAZIONE_GE360_2026_09.md)
