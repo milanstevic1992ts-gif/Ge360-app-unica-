@@ -43,6 +43,31 @@ Sono presenti `gradlew`, `gradlew.bat` e `gradle/wrapper/gradle-wrapper.properti
 
 Tutti i dati operativi ruotano attorno al `jobsiteId` UUID stabile del Cantiere.
 
+## Passo 3 · Il giorno di cantiere
+
+Alle **18:00** arriva la notifica «Carico di domani» se il giorno dopo c'è almeno
+una fase con una data. Toccandola si apre la lista divisa per cantiere e per fase:
+attrezzi e materiali dei pacchetti della fase, più quello che è già segnato sul
+cantiere e le richieste di materiale aperte. Ogni riga ha lo stato del furgone
+(Caricato, Manca, Da comprare, Già in cantiere, Da caricare), salvato sugli
+attrezzi del cantiere: è lo stesso archivio della modalità furgone, nessun
+database nuovo. In fondo c'è «Da comprare» per tutti i cantieri e «Condividi lista»
+per mandarla su WhatsApp. Si apre anche da **Oggi → Altro → Carico di domani** e da
+**Attrezzi → Cosa porto, cosa compro → Carico fase per fase**.
+
+La mattina, in **Oggi**, compare la card «Oggi a …» per ogni fase in programma.
+«Apri fase» mostra le voci da fare (un tocco le segna fatte), materiali e attrezzi
+della fase, «Manca qualcosa?» (diventa da comprare sul cantiere e richiesta urgente)
+e «Fase finita»: se la fase chiede una foto e oggi non ce n'è, prima la foto; poi
+chiude le voci rimaste e apre la fase successiva.
+
+Le date vengono dalla checklist (Piano lavorazioni, Calendario). Quando si accetta
+un preventivo, le voci create ricevono subito le date della loro fase, in fila e
+senza sabato e domenica (`AcceptedJobPlanner.windows`). Una fase senza pacchetto lo
+dice («aggiungi a mano»), un cantiere senza date compare in «Senza date». Le regole
+sono in `SiteDayPlanner`, con i test in `SiteDayPlannerTest`. Le righe tolte dalla
+lista («Togli dalla lista») sono una preferenza di vista e non entrano nel backup.
+
 ## Passo 4 · Scheda cantiere viva
 
 Apri **Cantieri → cantiere → Panoramica** per vedere avanzamento, saldo, SAL,

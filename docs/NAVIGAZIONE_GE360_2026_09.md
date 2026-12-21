@@ -113,6 +113,23 @@ Ogni nuova funzione deve rispondere a una domanda:
 
 Obiettivo: massimo cinque destinazioni principali e pochi tocchi anche con una mano in cantiere.
 
+## Passo 3 · Il giorno di cantiere
+
+1. **Sera prima, ore 18:** notifica «Domani: Bagno Rossetti (posa) e Cucina Verdi
+   (demolizione) · N cose da caricare · N da comprare». Apre **Carico di domani**.
+2. **Carico di domani:** filtro Oggi/Domani; avanzamento «N su M caricati»; per ogni
+   cantiere e fase le righe con lo stato del furgone; tocco su una riga → pannello
+   dal basso con gli stati e «Togli dalla lista»; «Da comprare domattina»;
+   «+ Aggiungi voce»; «Condividi lista»; cantieri «Senza date» → Calendario.
+3. **Oggi:** sotto il timer, una card «Oggi a …» per fase con «Apri fase», e la
+   riga «Carico di domani».
+4. **Fase di oggi:** Cosa fare, foto di fine fase, Materiali e attrezzi,
+   «Manca qualcosa?», «Fase finita» → «Prima di chiudere» (foto mancante) oppure
+   conferma con la fase successiva.
+
+Altri ingressi: Oggi → Altro → Carico di domani; Attrezzi → Cosa porto, cosa compro
+→ Carico fase per fase. Disegno: Figma, pagina "Passo 3 · Giorno di cantiere".
+
 ## Passo 5 · Fine cantiere
 
 1. Apri **Cantieri → cantiere → Fine cantiere**. Anche il menu della lista apre
