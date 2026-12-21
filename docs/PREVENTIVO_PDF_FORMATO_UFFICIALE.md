@@ -11,7 +11,9 @@ Il PDF condiviso da Preventivi segue il modello approvato (riferimento grafico i
 2. **Rilievo e planimetria** — solo se il preventivo è collegato a un rilievo con ambienti
    disegnati (`EstimatePlanBridge`, fornito da `FloorPlanEstimateSnapshot`). Pianta 2D con
    quote, porte, finestre e tabella pavimento / soffitto / pareti / perimetro / altezza.
-3. **Capitolato lavori** — una sezione per ogni `section` delle voci incluse; ogni voce è
+3. **Capitolato lavori** — un capitolo per ogni ambiente (`EstimateChapters`), con il riepilogo iniziale da tre
+   capitoli in su. Le voci senza ambiente vanno nei lavori generali; una lavorazione uguale in più
+   stanze si descrive una volta e le altre rimandano alla prima. Ogni voce è
    una fase numerata con le righe della descrizione come elenco puntato e, sotto, il
    riferimento normativo scelto da `EstimateNorms` in base alla lavorazione. Se la voce ha già
    i suoi riferimenti nel testo si usano quelli, una volta sola. Nel bagno a corpo i titoli delle

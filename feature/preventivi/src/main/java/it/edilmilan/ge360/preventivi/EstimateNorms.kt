@@ -25,6 +25,11 @@ internal object EstimateNorms {
         EstimateNorm("demolizione", "Riferimenti applicabili", "D.Lgs. 81/2008, artt. 150-153, per le attività di demolizione cui risultino applicabili."),
         EstimateNorm("allestimento", "Riferimenti applicabili", "D.Lgs. 81/2008, artt. 95 e 96 (nelle condizioni di applicabilità del Titolo IV)."),
         EstimateNorm("pitturazione", "Norma tecnica / materiali", "UNI EN 13300:2023 per la classificazione delle pitture per interni; schede tecniche dei prodotti."),
+        EstimateNorm("pitturazione_esterna", "Norma tecnica / materiali", "UNI EN 1062-1 per la classificazione delle pitture per esterni; schede tecniche dei prodotti."),
+        EstimateNorm("decorative", "Criteri di esecuzione", "Schede tecniche e ciclo applicativo del produttore della finitura decorativa; campione di colore ed effetto approvato prima dell'esecuzione."),
+        EstimateNorm("serramenti", "Criteri di esecuzione", "Istruzioni di posa del produttore di porte e serramenti; UNI 11673-1 per la posa dei serramenti esterni, ove applicabile."),
+        EstimateNorm("coperture", "Riferimenti applicabili", "D.Lgs. 81/2008, Titolo IV, Capo II, per i lavori in quota; istruzioni dei produttori dei materiali di copertura."),
+        EstimateNorm("isolamento", "Criteri di esecuzione", "Schede tecniche e istruzioni di posa del sistema isolante previsto."),
         EstimateNorm("rasatura", "Criteri di esecuzione", "Schede tecniche dei rasanti e delle reti di armatura impiegate; UNI EN 13300:2023 per le pitture di finitura."),
         EstimateNorm("opere_murarie", "Criteri tecnici / impianti", "Schede tecniche dei materiali impiegati. Per eventuali modifiche impiantistiche, escluse salvo accordo, si applica il D.M. 37/2008."),
         EstimateNorm("preparazione", "Criteri di esecuzione", "Indicazioni tecniche dei produttori di malte, rasanti, primer e prodotti di finitura; D.Lgs. 81/2008 per la sicurezza delle lavorazioni."),
@@ -32,7 +37,7 @@ internal object EstimateNorms {
     ).associateBy { it.key }
 
     val UNI_KEYS = setOf("controsoffitto", "cartongesso", "autolivellante", "massetto",
-        "pavimento_spc", "piastrelle", "pitturazione", "rasatura", "bagno")
+        "pavimento_spc", "piastrelle", "pitturazione", "pitturazione_esterna", "rasatura", "bagno")
 
     /** Parole chiave → norma. L'ordine conta: le voci più specifiche vengono prima. */
     private val RULES: List<Pair<List<String>, String>> = listOf(
@@ -51,8 +56,8 @@ internal object EstimateNorms {
         listOf("allestiment", "protezion") to "allestimento",
         listOf("pittur", "tinteggi", "imbiancat", "antimuffa") to "pitturazione",
         listOf("rasatur", "stuccatur", "carteggiat") to "rasatura",
-        listOf("tracce", "muratur", "murari", "intonac", "muretto", "malte") to "opere_murarie",
-        listOf("preparazione", "primer", "fondi") to "preparazione",
+        listOf("tracce", "muratur", "murari", "intonac", "murett", "malte", "tramezz", "parete divisoria", "nicchia", "ripristin") to "opere_murarie",
+        listOf("preparazione", "primer", "fondi", "aggrappant", "fissativ", "pendenz", "livellament", "resina") to "preparazione",
         listOf("pulizia", "finitur", "siliconatur") to "finiture"
     )
 
@@ -79,8 +84,13 @@ internal object EstimateNorms {
             "Demolizioni e rimozioni" -> "demolizione"
             "Gestione dei materiali di risulta" -> "smaltimento"
             "Impermeabilizzazione" -> "impermeabilizzazione"
-            "Pitturazione" -> if (point.reference.startsWith("UNI")) "pitturazione" else "preparazione"
-            "Preparazione delle superfici" -> "rasatura"
+            "Pitturazione" -> if (point.reference.startsWith("UNI")) "pitturazione" else "pitturazione_esterna"
+            "Finiture decorative" -> "decorative"
+            "Porte e serramenti" -> "serramenti"
+            "Tetti e coperture" -> "coperture"
+            "Isolamento" -> "isolamento"
+            "Trattamento del parquet" -> "preparazione"
+            "Preparazione delle superfici" -> if (EstimateChapters.isOutdoor(item)) "preparazione" else "rasatura"
             "Protezioni di cantiere" -> "allestimento"
             "Posa e rivestimenti" -> if (point.reference.isNotEmpty()) "piastrelle" else
                 if (match(name) == "pavimento_spc") "pavimento_spc" else "preparazione"

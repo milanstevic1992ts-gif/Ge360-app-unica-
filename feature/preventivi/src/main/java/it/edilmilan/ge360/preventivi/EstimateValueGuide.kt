@@ -12,7 +12,7 @@ internal object EstimateValueGuide {
         Rule(Regex("\\b(?:$pattern)"), Point(title, risk, care, proof, reference))
 
     private val rules = listOf(
-        rule("impermeabilizz|guaina impermeabil", "Impermeabilizzazione",
+        rule("impermeabilizz|guaina impermeabil|(?:rifacimento|posa|stesura) (?:della |di |di una )?(?:nuova )?guaina", "Impermeabilizzazione",
             "Un raccordo discontinuo può lasciar passare acqua. Per ripararlo potrebbe servire rimuovere il rivestimento.",
             "Curiamo la continuità della protezione nei punti previsti, dagli angoli ai raccordi.",
             "Raccordi prima della posa", "Scheda tecnica del sistema impermeabilizzante"),
@@ -24,7 +24,7 @@ internal object EstimateValueGuide {
             "Una volta chiuse le lastre, correggere la struttura può richiedere di riaprire la superficie finita.",
             "Scegliamo le lastre in base all’ambiente e curiamo i giunti tra i pannelli.",
             "Struttura prima della chiusura", "UNI 11424:2015 per lastre di gesso rivestito su orditura metallica non portante"),
-        rule("rasatur|stuccatur|carteggiatur|levigatura pareti", "Preparazione delle superfici",
+        rule("rasatur|stuccatur|carteggiatur|levigatura pareti|fissativ", "Preparazione delle superfici",
             "Una parete può sembrare liscia e mostrare ondulazioni appena la luce arriva di lato.",
             "Una ripresa locale corregge un punto. Una rasatura estesa lavora sull’intera superficie indicata.",
             "Parete in luce laterale prima della pittura", "Scheda del rasante o dello stucco"),
@@ -36,18 +36,34 @@ internal object EstimateValueGuide {
             "Se l’umidità persiste, le macchie possono ricomparire anche dopo la pittura.",
             "Il trattamento superficiale va distinto dalla risoluzione di eventuali infiltrazioni o condensa.",
             "Zone interessate prima e dopo il trattamento"),
-        rule("preparazione (?:dei |del )?paviment|massett|sottofond|autolivellant|livellamento|posa su posa", "Preparazione del fondo",
+        rule("preparazione (?:dei |del )?paviment|massett|sottofond|autolivellant|livellamento|posa su posa|preparazione per posa|aggrappant|formazione (?:delle )?pendenz", "Preparazione del fondo",
             "Un dislivello può creare un gradino alla porta o impedire una posa regolare.",
             "Valutiamo lo spessore del nuovo pavimento insieme alle soglie e alle quote esistenti.",
             "Fondo e soglie prima della posa"),
-        rule("posa (?:di |del |dei |delle )?(?:piastrell|rivestiment|mosaico|gres|paviment|laminat|parquet|spc)|piastrellatur|pavimentazion|rivestimento|laminat|parquet|spc\\b", "Posa e rivestimenti",
+        rule("posa (?:di |del |dei |delle )?(?:piastrell|rivestiment|mosaico|gres|paviment|laminat|parquet|spc)|piastrellatur|pavimentazion|paviment[oi] (?:in )?(?:piastrell|gres|spc|laminat|resina)|posa (?:di |della )?resina|rivestimento|laminat|parquet|spc\\b", "Posa e rivestimenti",
             "Una partenza fuori squadra può lasciare tagli stretti in vista e raccordi irregolari.",
             "Valutiamo il formato e gli allineamenti rispetto a porte, spigoli e aperture prima della posa.",
             "Partenza della posa e raccordi finiti"),
-        rule("tagli a 45|battiscop|profili di finitura|sigillatur|siliconatur", "Finiture e raccordi",
+        rule("tagli a 45|battiscop|fugatur|stuccatura (?:delle )?fughe|profili di finitura|sigillatur|siliconatur", "Finiture e raccordi",
             "Un bordo impreciso rimane visibile anche con un rivestimento di pregio.",
             "La precisione dei tagli e la continuità dei raccordi fanno la differenza negli angoli.",
             "Dettagli di spigoli e raccordi"),
+        rule("marmorin|tadelakt|spatolat|stucco venezian|foglia (?:d.)?oro|microcement|finitur[ae] (?:metallic|decorativ)|effett[oi] (?:metall|decorativ|cement)|decorazion", "Finiture decorative",
+            "Una ripresa fatta a superficie asciutta resta visibile come una macchia nella finitura.",
+            "Lavoriamo ogni parete senza interruzioni, su un fondo preparato e con il campione approvato.",
+            "Campione approvato e fondo prima della finitura", "Scheda del ciclo decorativo"),
+        rule("port[ae] (?:intern|blindat)|posa (?:delle |di )?porte|serrament|infiss|finestr", "Porte e serramenti",
+            "Un telaio fuori piombo può far strisciare l’anta o lasciare passare aria.",
+            "Controlliamo piombo, quote del pavimento finito e raccordi con la parete.",
+            "Telaio e raccordi prima delle finiture"),
+        rule("tetto|tegol|grondai|lattoner", "Tetti e coperture",
+            "Un raccordo trascurato può portare acqua lontano dal punto in cui entra.",
+            "I punti delicati sono raccordi, sovrapposizioni e scarichi dell’acqua.",
+            "Raccordi e scarichi prima della chiusura"),
+        rule("lamatur|(?:levigatura|lucidatura) (?:del )?parquet", "Trattamento del parquet",
+            "Una levigatura irregolare può lasciare segni che la vernice mette in evidenza.",
+            "La grana e il ciclo di finitura si scelgono in base al legno e all’uso.",
+            "Superficie prima della finitura"),
         rule("isolament|coibentazion|cappotto|insonorizzazion|lana di roccia", "Isolamento",
             "Un’interruzione dello strato isolante può ridurre il beneficio atteso.",
             "La continuità in corrispondenza dei bordi e dei passaggi è importante quanto il materiale.",
@@ -56,7 +72,7 @@ internal object EstimateValueGuide {
             "L’acqua può raggiungere il supporto attraverso fessure e raccordi deteriorati.",
             "L’esposizione alle intemperie orienta la preparazione e la scelta dei prodotti per esterni.",
             "Punti esposti e raccordi"),
-        rule("ripristin|muratur|murett|intonac|tracce|opere murarie|vano porta|controtelai|nicchia|porta scorrevole", "Murature e ripristini",
+        rule("ripristin|muratur|murett|intonac|tracce|opere murarie|sistemazione delle malte|parete divisoria|tramezz|vano porta|controtelai|nicchia|porta scorrevole", "Murature e ripristini",
             "Nel punto in cui si incontrano il vecchio e il nuovo supporto possono comparire fessure.",
             "La preparazione dei bordi e la compatibilità dei materiali incidono sulla tenuta della ripresa.",
             "Supporto e raccordi prima della finitura"),
@@ -68,7 +84,7 @@ internal object EstimateValueGuide {
             "Il solo smontaggio può lasciare macerie da allontanare a parte.",
             "Nel capitolato si distinguono le operazioni comprese, dalla raccolta al conferimento.",
             "Area liberata e documenti di conferimento applicabili"),
-        rule("protezion|allestiment|appartamento abitato|trasporto manuale|accesso difficoltoso", "Protezioni di cantiere",
+        rule("protezion|allestiment|appartamento abitato|trasporto manuale|trasporto difficoltoso|accesso difficoltoso", "Protezioni di cantiere",
             "Il passaggio di materiali può segnare pavimenti, scale e porte che restano in uso.",
             "Percorsi e superfici da preservare vanno individuati prima di iniziare.",
             "Aree di passaggio a inizio lavori"),
@@ -99,7 +115,7 @@ internal object EstimateValueGuide {
         return when {
             point.title == "Posa e rivestimenti" && ceramic.containsMatchIn(name) ->
                 point.copy(reference = "UNI 11493-1:2025 per piastrellature ceramiche posate con adesivo o malta cementizia")
-            point.title == "Pitturazione" && Regex("estern|facciat").containsMatchIn(name) ->
+            point.title == "Pitturazione" && EstimateChapters.isOutdoor(item) ->
                 point.copy(reference = "Scheda della pittura per esterni")
             else -> point
         }
@@ -119,8 +135,12 @@ internal object EstimateValueGuide {
             // "Ristrutturazione completa del bagno · Bagno" sarebbe una ripetizione.
             val room = item.room.trim().takeUnless { name.contains(it, ignoreCase = true) }.orEmpty()
             val label = listOf(name, room).filter { it.isNotBlank() }.joinToString(" · ")
-            point.copy(offered = label.takeIf { it.length <= 78 && !it.contains('\n') } ?: point.title)
-        }.distinctBy { it.title }.toMutableList()
+            point.copy(offered = label.takeIf { it.length <= 78 && !it.contains('\n') } ?: point.title) to item.room.trim()
+        }.groupBy { it.first.title }.values.map { same ->
+            // La stessa lavorazione in più stanze: si nomina la lavorazione, non la prima stanza.
+            val first = same.first().first
+            if (same.map { it.second.lowercase() }.filter { it.isNotEmpty() }.distinct().size > 1) first.copy(offered = first.title) else first
+        }.toMutableList()
         if (selected.isEmpty()) return emptyList()
         if (record.materialsIncluded.isNotBlank() || record.materialsClient.isNotBlank()) {
             selected += Point("Forniture", "Il prezzo della posa da solo non descrive il costo dei materiali.",
@@ -160,6 +180,10 @@ internal object EstimateValueGuide {
                 "Demolizioni e rimozioni" -> "Quali parti vengono rimosse e quali vanno conservate?"
                 "Gestione dei materiali di risulta" -> "Il prezzo include trasporto e smaltimento delle macerie?"
                 "Protezioni di cantiere" -> "Come vengono protetti i passaggi e le superfici esistenti?"
+                "Finiture decorative" -> "È previsto un campione di colore ed effetto da approvare?"
+                "Porte e serramenti" -> "Sono comprese regolazioni, coprifili e raccordi con la parete?"
+                "Tetti e coperture" -> "Quali raccordi e scarichi dell’acqua sono compresi?"
+                "Trattamento del parquet" -> "Quante passate e quale finitura sono comprese?"
                 "Pulizia alla consegna" -> "Quali pulizie sono incluse prima della consegna?"
                 "Predisposizioni elettriche" -> "Sono indicati numero e posizione dei punti elettrici?"
                 "Predisposizioni idrauliche" -> "Dove vengono predisposti gli attacchi e gli scarichi?"
@@ -180,13 +204,14 @@ internal object EstimateValueGuide {
         val kinds = work.map { it.title }
         val title = record.title.lowercase(Locale.ITALY)
         return when {
-            kinds.size >= 3 && ("appartamento" in title ||
-                "bagno" !in title && Regex("ristrutturazione (completa|totale|integrale)").containsMatchIn(title)) ->
+            kinds.size >= 3 && EstimateChapters.isWholeHome(record) ->
                 "Una casa da vivere oggi, realizzata per durare nel tempo."
             "Impermeabilizzazione" in kinds && work.any { it.title == "Impermeabilizzazione" &&
                 Regex("bagno|doccia|vasca", RegexOption.IGNORE_CASE).containsMatchIn(it.offered + " " + title) } ->
                 "La bellezza si vede. La protezione comincia sotto il rivestimento."
+            "Finiture decorative" in kinds -> "Una finitura decorativa si riconosce dal fondo, dalla luce e dalla mano."
             "Impermeabilizzazione" in kinds -> "La tenuta si gioca nei dettagli, dagli angoli ai raccordi."
+            isAllOutdoor(record) -> "All’esterno contano il fondo, i raccordi e materiali adatti al sole e alla pioggia."
             "Zona doccia e bagno" in kinds -> "Un bagno comodo ogni giorno, curato fino all’ultimo raccordo."
             "Isolamento" in kinds && ("isolamento" in title && "controsoffitto" !in title || "Cartongesso e controsoffitti" !in kinds) ->
                 "Il comfort della tua casa nasce dalla continuità dell’isolamento."
@@ -196,16 +221,26 @@ internal object EstimateValueGuide {
             "Posa e rivestimenti" in kinds || "Preparazione del fondo" in kinds ->
                 "Una posa precisa comincia dal fondo e si riconosce dai bordi."
             "Demolizioni e rimozioni" in kinds -> "Rimuovere con precisione significa proteggere ciò che resta."
+            "Porte e serramenti" in kinds -> "Una porta posata bene si apre senza sforzo, anche dopo anni."
+            "Tetti e coperture" in kinds -> "Un tetto si giudica dai raccordi, il primo giorno di pioggia."
             else -> "Ogni fase del lavoro, dal primo intervento alla verifica finale."
         }
     }
 
+    private fun isAllOutdoor(record: EstimateRecord): Boolean =
+        record.items.filter { it.included && !it.optional }.let { it.isNotEmpty() && it.all(EstimateChapters::isOutdoor) }
+
+    fun closingTitle(record: EstimateRecord): String =
+        if (EstimateChapters.isNotHome(record)) "Il tuo progetto merita una scelta consapevole." else "La tua casa merita una scelta consapevole."
+
     fun intro(record: EstimateRecord, first: Point): String {
+        if (EstimateChapters.isWholeHome(record))
+            return "In una casa intera le lavorazioni dipendono una dall’altra. Ecco i punti in cui un errore costringe a rifare anche il resto."
         val names = record.items.filter { it.included && !it.optional }.joinToString(" ") { it.name + " " + it.room }.lowercase(Locale.ITALY)
         if (first.title == "Impermeabilizzazione" && !Regex("bagno|doccia|vasca").containsMatchIn(names))
             return "Quando il rivestimento è finito, la protezione sottostante non si vede più. Raccordi e bordi meritano attenzione prima della copertura."
-        if (first.title == "Pitturazione" && Regex("estern|facciat").containsMatchIn(names))
-            return "Pioggia e sole mettono alla prova la finitura. La scelta del ciclo parte dalle condizioni della facciata."
+        if (isAllOutdoor(record) && first.title in setOf("Pitturazione", "Preparazione delle superfici"))
+            return "Pioggia e sole mettono alla prova la finitura. La scelta del ciclo parte dalle condizioni del fondo."
         return when (first.title) {
             "Impermeabilizzazione", "Zona doccia e bagno" -> "Due bagni possono sembrare identici. La differenza si vede quando l’acqua incontra un angolo, un raccordo o uno scarico."
             "Preparazione delle superfici", "Pitturazione" -> "Il colore si sceglie in pochi minuti. La differenza tra due pareti si vede quando la luce della finestra le colpisce di lato."

@@ -12,17 +12,17 @@ internal object EstimatePaymentPlan {
 
     // Le azioni prevalgono sui materiali, es. demolizione di piastrelle.
     private val phases = listOf(
-        "allestimento" to "allestiment|protezione degli ambienti",
-        "rimozioni" to "demoli|rimozion|smontagg|scrostatur",
+        "allestimento" to "allestiment|protezione degli ambienti|trasporto manuale|trasporto difficoltoso|appartamento abitato",
+        "rimozioni" to "demoli|rimozion|smontagg|scrostatur|raschiatur",
         "smaltimento" to "smaltiment|macerie",
-        "impianti" to "impiant|idraulic|elettric",
-        "opere murarie" to "muratur|intonac|massett|sottofond",
-        "cartongesso" to "cartongess|controsoffitt",
+        "impianti" to "^(?!.*tracce).*(?:impiant|idraulic|elettric)",
+        "opere murarie" to "muratur|intonac|massett|sottofond|tracce|murett|tramezz|parete divisoria|vano porta|controtelai|nicchia|ripristin|pendenz|sistemazione delle malte",
+        "cartongesso" to "cartongess|controsoffitt|controparet|isolament|coibentazion",
         "impermeabilizzazione" to "impermeabil|guaina",
-        "preparazione delle superfici" to "rasatur|stuccatur|carteggiatur|fissativo|primer",
-        "posa e rivestimenti" to "piastrell|rivestiment|paviment|parquet|laminat|gres",
+        "preparazione delle superfici" to "rasatur|stuccatur|carteggiatur|fissativo|primer|livella|autolivell|aggrappant|\\bmuffa|posa su posa|posa in sovrapposizione",
+        "posa e rivestimenti" to "piastrell|rivestiment|paviment|parquet|laminat|gres|mosaic|\\bspc\\b|resina",
         "pitturazione" to "pittur|tinteggi|imbiancatur|verniciatur",
-        "finiture" to "finitur|siliconatur|pulizia finale"
+        "finiture" to "finitur|siliconatur|sigillatur|pulizia finale|battiscop|tagli a 45|marmorin|tadelakt|spatolat|foglia|serrament|infiss|porte intern"
     ).map { (label, pattern) -> label to Regex("\\b(?:$pattern)") }
 
     fun rates(record: EstimateRecord): List<Rate> {

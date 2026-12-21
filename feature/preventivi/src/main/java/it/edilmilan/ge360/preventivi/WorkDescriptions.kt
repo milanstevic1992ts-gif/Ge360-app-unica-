@@ -155,10 +155,15 @@ object WorkDescriptions {
             "Rimozione delle finiture rovinate, trattamento della muffa con prodotto risanante e ripristino del fondo. Si " +
                 "applicano fissativo e pittura antimuffa traspirante, adatta agli ambienti umidi.",
             listOf("UNI EN ISO 13788:2013 — rischio di condensa e muffa", "UNI EN 13300:2023 — pitture per pareti e soffitti interni")),
-        listOf("rasatura armata", "con rete", "rete") to listTexts.getValue("RAS-RETE-001"),
+        listOf("rasatura armata", " rete") to listTexts.getValue("RAS-RETE-001"),
         listOf("rasatur", "stuccatur") to Text("Rasatura per pareti lisce e pronte",
             "Preparazione delle pareti con chiusura di buchi e crepe, poi rasatura in più mani e carteggiatura finale. La " +
                 "superficie resta liscia, uniforme e pronta per la pittura.", plasterRefs),
+        listOf("pittura estern", "pittura per estern", "pitturazione estern", "tinteggiatura estern", "pittura facciat",
+            "pitturazione facciat", "tinteggiatura facciat", "pittura della facciat", "pitturazione della facciat",
+            "tinteggiatura della facciat") to Text("Pittura per esterni nel colore scelto",
+            "Pulizia della superficie e applicazione del fissativo adatto al fondo, poi pittura per esterni nel colore concordato.",
+            listOf("UNI EN 1062-1 — pitture per murature esterne")),
         listOf("pittur", "tinteggi", "imbianc") to listTexts.getValue("PIT-BIA-001"),
         listOf("battiscop", "zoccolin") to listTexts.getValue("BAT-001"),
         listOf("controsoff") to listTexts.getValue("CAR-CON-001"),
@@ -175,8 +180,12 @@ object WorkDescriptions {
 
     private fun capNumber(code: String): Int? = Regex("^CAP-(\\d{2})$").find(code)?.groupValues?.get(1)?.toInt()
 
+    // Queste voci nominano un materiale ma non sono la sua posa: meglio nessun testo che uno sbagliato.
+    private val notInstallation = Regex("^(?:sola |solo )?fornitura\\b(?! e posa)|\\b(?:lamatur|levigatur|smontagg|riparazion|sostituzion|lucidatur)")
+
     private fun byName(name: String): Text? {
         val n = name.lowercase()
+        if (notInstallation.containsMatchIn(n)) return null
         return byWords.firstOrNull { (words, _) -> words.any { it in n } }?.second
     }
 
