@@ -1,6 +1,8 @@
 package it.edilmilan.ge360.fisco
 
 import android.app.AlertDialog
+import android.content.Intent
+import it.edilmilan.ge360.scanner.ScannerActivity
 import android.content.Context
 import android.net.Uri
 import android.text.InputType
@@ -46,7 +48,10 @@ internal class RegistroFisco(
         setOnClickListener { run() }
     }
     private fun testo(t: String) = TextView(a).apply { text = t; textSize = 15f }
+    private var fir = emptyList<CostiFir.Voce>()
+    private var proprietari = emptyMap<String,String>()
     private fun db() = a.openOrCreateDatabase("registro_fatture_2026.db", Context.MODE_PRIVATE, null).also {
+        it.execSQL("CREATE TABLE IF NOT EXISTS fir_fatture (documento TEXT PRIMARY KEY, fattura TEXT NOT NULL, revisione INTEGER NOT NULL, importo INTEGER NOT NULL)")
         it.execSQL("CREATE TABLE IF NOT EXISTS fatture (chiave TEXT PRIMARY KEY, titolare TEXT NOT NULL, xml BLOB NOT NULL, costo INTEGER, iva INTEGER)")
     }
     private fun esegui(task: () -> Unit) {
@@ -73,7 +78,8 @@ internal class RegistroFisco(
             }
         })
         box.addView(stato)
-        box.addView(bottone("Verifica fatture e DDT") { aggiornaRegistro(true) })
+        box.addView(bottone("Verifica fatture, DDT e FIR") { aggiornaRegistro(true) })
+        box.addView(bottone("Costi FIR · smaltimenti") { costiFir(null) })
         box.addView(elenco)
         box.addView(bottone("Cassa contanti · entrata / uscita") { cassa() })
         return box
@@ -125,8 +131,22 @@ internal class RegistroFisco(
         stato.text = "Controllo archivio…"
         esegui {
             val archivio = DocumentStore(a).use { it.list() }
+            val voci = FinanceStore(a).use { CostiFir.elenco(archivio,it.all()) }
+            val legami = mutableMapOf<String,String>()
+            val cambiati = mutableSetOf<String>()
+            val perId = voci.associateBy { it.id }
             val righe = mutableListOf<Riga>()
             db().use { db ->
+                db.rawQuery("SELECT documento,fattura,revisione,importo FROM fir_fatture",null).use { c ->
+                    while(c.moveToNext()) {
+                        val id = c.getString(0)
+                        val key = c.getString(1)
+                        legami[id] = key
+                        val voce = perId[id]
+                        if (voce == null || voce.doc.updatedAt != c.getLong(2) || voce.cents != c.getLong(3))
+                            cambiati.add(key)
+                    }
+                }
                 db.rawQuery("SELECT titolare,xml,costo,iva FROM fatture ORDER BY rowid DESC",null).use { c ->
                     while(c.moveToNext()) {
                         val f = FatturaXml.leggi(c.getBlob(1).decodeToString(), c.getString(0))
@@ -138,10 +158,19 @@ internal class RegistroFisco(
             val usi = righe.filterNot { it.f.vendita }.flatMap { r -> r.f.bolle.map { r.f.partita to it } }
                 .groupingBy { it }.eachCount()
             val lista = righe.map { r ->
-                if (!r.f.vendita && r.f.bolle.any { usi[r.f.partita to it]!! > 1 })
+                val ids = legami.filterValues { it == r.f.chiave }.keys
+                if (r.f.chiave in cambiati)
+                    r.copy(esito=FatturaXml.Esito(false,"FIR cambiato o assente · ricontrolla i collegamenti"))
+                else if (ids.isNotEmpty())
+                    r.copy(esito=CostiFir.verifica(r.f.totale,ids,voci))
+                else if (!r.f.vendita && r.f.bolle.any { usi[r.f.partita to it]!! > 1 })
                     r.copy(esito=FatturaXml.Esito(false,"DDT citato anche in un’altra fattura")) else r
             }
-            ui { if (seq == generazione) mostra(lista,apri) }
+            ui { if (seq == generazione) {
+                fir = voci
+                proprietari = legami
+                mostra(lista,apri)
+            } }
         }
     }
     private fun mostra(lista: List<Riga>, apri: Boolean) {
@@ -166,14 +195,101 @@ internal class RegistroFisco(
         lista.forEach { r ->
             val f = r.f
             elenco.addView(testo("\n${if(f.vendita) "Emessa" else "Ricevuta"} · ${f.nome}\n${f.numero} · ${f.data} · ${FatturaXml.euro(f.totale)}\n${r.esito.testo}"))
+            if (!f.vendita && f.bolle.isEmpty())
+                elenco.addView(bottone(if (f.chiave in proprietari.values) "Controlla FIR collegati" else "Collega costi FIR") { costiFir(f) })
             if (r.esito.ok) elenco.addView(bottone(if (r.costo==null) "Verifica per Fisco" else "Confermata · modifica") { verifica(r) })
         }
+    }
+
+    private fun costiFir(f: FatturaXml?) {
+        val voci = fir
+        val collegati = proprietari
+        val scelte = if (f == null) mutableSetOf() else collegati.filterValues { it == f.chiave }.keys.toMutableSet()
+        val panel = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        val esito = testo("")
+        fun mostraSomma() {
+            if (f != null) esito.text = if (scelte.isEmpty()) "Nessun FIR selezionato"
+                else CostiFir.verifica(f.totale,scelte,voci).testo
+        }
+        if (f == null) {
+            panel.addView(testo("Indica il costo IVA inclusa nello Scanner. Per la verifica apri la fattura di acquisto e scegli Collega costi FIR."))
+            val validi = voci.filter { it.doc.documentDate.startsWith("2026-") && it.cents != null }
+            panel.addView(testo("Totale FIR 2026 con costo valido · " + FatturaXml.euro(validi.sumOf { it.cents!! })))
+            validi.groupBy { it.doc.jobsiteId }.values.forEach { gruppo ->
+                val d = gruppo.first().doc
+                val nome = (d.jobsiteCode+" "+d.jobsiteTitle).trim().ifBlank { d.jobsiteId.ifBlank { "Senza cantiere" } }
+                panel.addView(testo(nome+" · "+FatturaXml.euro(gruppo.sumOf { it.cents!! })))
+            }
+            panel.addView(bottone("Scansiona FIR") {
+                a.startActivity(Intent(a,ScannerActivity::class.java)
+                    .putExtra(ScannerActivity.EXTRA_PREFILL_TYPE,"FIR")
+                    .putExtra(ScannerActivity.EXTRA_SCAN_NOW,true))
+            })
+        } else {
+            panel.addView(testo("${f.nome} · ${f.numero} · ${FatturaXml.euro(f.totale)}\nVerifica il fornitore e seleziona i FIR fatturati, IVA inclusa. Salva anche per lasciare una differenza in verifica. Nessuna nuova uscita."))
+            panel.addView(esito)
+            mostraSomma()
+        }
+        if (voci.isEmpty()) panel.addView(testo("Nessun FIR nello Scanner"))
+        val titolo = if (f == null) "Smaltimenti · tutti i cantieri" else "FIR della fattura"
+        val dialog = AlertDialog.Builder(a).setTitle(titolo).setView(ScrollView(a).apply { addView(panel) })
+            .setNegativeButton("Chiudi",null)
+        val controlli = mutableListOf<CheckBox>()
+        for (v in voci) {
+            val owner = collegati[v.id]
+            if (f == null) {
+                panel.addView(bottone(v.etichetta + if (owner != null) " · Collegato" else "") {
+                    a.startActivity(Intent(a,ScannerActivity::class.java)
+                        .putExtra(ScannerActivity.EXTRA_OPEN_DOCUMENT_ID,v.id))
+                })
+            } else {
+                val occupato = owner != null && owner != f.chiave
+                val futuro = v.doc.documentDate > f.data
+                val check = CheckBox(a).apply {
+                    text = v.etichetta + if (occupato) " · Altra fattura" else if (futuro) " · Data successiva" else ""
+                    isChecked = v.id in scelte
+                    isEnabled = !occupato && ((!futuro && v.cents != null) || isChecked)
+                    setOnCheckedChangeListener { _, on ->
+                        if (on) scelte.add(v.id) else scelte.remove(v.id)
+                        mostraSomma()
+                    }
+                }
+                controlli.add(check)
+                panel.addView(check)
+            }
+        }
+        if (f != null) {
+            panel.addView(bottone("Deseleziona tutti") {
+                scelte.clear()
+                controlli.forEach { it.isChecked = false }
+                mostraSomma()
+            })
+            dialog.setPositiveButton("Salva e ricontrolla") { _,_ ->
+                val selezione = voci.filter { it.id in scelte }
+                if (selezione.size != scelte.size || selezione.any { it.cents == null || it.doc.documentDate > f.data }) {
+                    avviso("Rimuovi i FIR mancanti o da correggere prima di salvare")
+                } else esegui {
+                    db().use { db ->
+                        db.beginTransaction()
+                        try {
+                            db.delete("fir_fatture","fattura=?",arrayOf(f.chiave))
+                            for (v in selezione) db.execSQL("INSERT INTO fir_fatture VALUES(?,?,?,?)",
+                                arrayOf(v.id,f.chiave,v.doc.updatedAt,v.cents!!))
+                            db.execSQL("UPDATE fatture SET costo=NULL,iva=NULL WHERE chiave=?",arrayOf(f.chiave))
+                            db.setTransactionSuccessful()
+                        } finally { db.endTransaction() }
+                    }
+                    ui { aggiornaRegistro(true) }
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun verifica(r: Riga) {
         val f = r.f
         val panel = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        if (!f.vendita && f.bolle.isEmpty()) panel.addView(testo("Conferma solo se non ci sono DDT da associare."))
+        if (!f.vendita && f.bolle.isEmpty() && f.chiave !in proprietari.values) panel.addView(testo("Conferma solo se non ci sono DDT da associare."))
         panel.addView(testo("Imponibile ${FatturaXml.euro(f.netto)} · IVA ${FatturaXml.euro(f.iva)}\n${r.esito.testo}\nVerifica competenza 2026 e trattamento IVA. Per casi speciali lascia in sospeso."))
         val costo = input("Costo",r.costo?.let { BigDecimal.valueOf(it,2).toPlainString() }.orEmpty())
         val iva = input("IVA",r.iva?.let { BigDecimal.valueOf(it,2).toPlainString() }.orEmpty())
