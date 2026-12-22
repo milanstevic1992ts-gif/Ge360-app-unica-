@@ -71,6 +71,9 @@ object ClientFlow {
     @Volatile var dealSheet: ((Activity, DealBoard.Deal, () -> Unit) -> Unit)? = null
     @Volatile var dealOpener: ((Activity, DealBoard.Deal) -> Unit)? = null
 
+    /** Preventivi per esito e registro completo del cliente. */
+    @Volatile var storyOpener: ((Activity, String) -> Unit)? = null
+
     /** Null = non leggibile, diverso da "nessuna trattativa". */
     fun deals(context: Context, clientGe360Id: String = ""): List<DealBoard.Deal>? =
         runCatching { dealsReader?.invoke(context.applicationContext, clientGe360Id) }.getOrNull()

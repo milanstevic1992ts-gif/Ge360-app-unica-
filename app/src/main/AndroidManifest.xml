@@ -29,6 +29,7 @@
         <activity android:name=".JobsiteClosingActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" />
         <activity android:name=".FollowUpStrategyActivity" android:exported="false" />
         <activity android:name=".LostEstimatesActivity" android:exported="false" />
+        <activity android:name=".ClientStoryActivity" android:exported="false" />
         <activity android:name=".GreetingsTodayActivity" android:exported="false" />
         <activity android:name=".GreetingSettingsActivity" android:exported="false">
             <!-- La scheda cliente (modulo Clienti) apre le impostazioni con questa azione. -->

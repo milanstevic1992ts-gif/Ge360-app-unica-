@@ -321,3 +321,14 @@ e "Pannello · Temperatura", https://www.figma.com/design/NA2jLZHTB3IuSTXLGJFrqN
   Il giorno della mossa lo decide il ricontatto aperto in agenda; se sono tutti fatti si legge "Aspetta la risposta".
 - Preventivo senza cliente collegato: "Da capire · Collega il cliente", mai una temperatura inventata.
 - Quando si crea il cantiere, i dubbi segnati diventano "Attenzioni: …" nelle note del cantiere (`DealBoard.jobsiteCare`).
+
+## Storia del cliente (dicembre 2026)
+
+Disegno: Figma, "Clienti · Storia del cliente", https://www.figma.com/design/NA2jLZHTB3IuSTXLGJFrqN?node-id=19-1183
+
+- Elenco clienti: pallino con la trattativa più calda. Scheda cliente → "Storia": preventivi per esito
+  (in attesa, accettati, rifiutati, mai accettati = scaduti, mai inviati) e registro filtrabile (temperature, preventivi, contatti).
+- Niente si salva due volte: `ClientStoryReader` rilegge storico dei preventivi (`EstimateStore.outcomeLog`), segnali, contatti,
+  relazione, sopralluoghi e cantieri. La temperatura dopo ogni segnale è ricalcolata da `ClientStory.heatEntries`.
+- La data di accettazione resta quella del sì, anche a lavoro completato. Per archivi vecchi senza storico vale l'ultima modifica.
+- Da ora ogni cambio manuale della temperatura della relazione lascia una riga nella storia; quelli precedenti non erano salvati.

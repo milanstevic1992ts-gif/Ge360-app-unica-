@@ -6,6 +6,7 @@ import it.edilmilan.ge360.core.common.DealBoard
 import it.edilmilan.ge360.core.common.FollowUpStrategy
 import it.edilmilan.ge360.core.common.JobsiteFlow
 import it.edilmilan.ge360.core.common.ui.geDealRow
+import it.edilmilan.ge360.core.common.ui.geHeatDot
 import it.edilmilan.ge360.core.common.ui.geLoad
 import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.Manifest
@@ -73,7 +74,16 @@ class ClientsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::adapter.isInitialized) loadClients()
+        if (::adapter.isInitialized) { loadClients(); loadHeat() }
+    }
+
+    /** La trattativa piu' calda di ogni cliente: il pallino nell'elenco. */
+    private fun loadHeat() = geLoad({ ClientFlow.deals(this).orEmpty().filter { it.linked } }) { result ->
+        result.onSuccess { deals ->
+            // Le trattative arrivano gia' dalla piu' calda: si tiene la prima di ciascuno.
+            adapter.deals = deals.groupBy { it.clientGe360Id }.mapValues { it.value.first() }
+            adapter.notifyDataSetChanged()
+        }
     }
 
     private fun buildScreen(): View {
@@ -315,6 +325,9 @@ class ClientsActivity : AppCompatActivity() {
         val deals = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(deals)
         loadDeals(deals, client.ge360Id)
+        body.addView(geSecondaryButton("Storia · preventivi, temperature e contatti") {
+            ClientFlow.storyOpener?.invoke(this, client.ge360Id)
+        })
         body.addView(TextView(this).apply {
             text = "${client.relationshipPhase} · polso relazione ${client.pulse}/100"
             textSize = 13f
@@ -354,65 +367,7 @@ class ClientsActivity : AppCompatActivity() {
             showSignalDialog(clientId, signal)
         })
 
-        val history = store.interactions(clientId, 10)
-        body.addView(sectionTitle("Storico recente"))
-        if (history.isEmpty()) {
-            body.addView(TextView(this).apply { text = "Nessun segnale registrato." })
-        } else {
-            val formatter = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.ITALY)
-            history.forEach { row ->
-                body.addView(TextView(this).apply {
-                    val signed = if (row.delta > 0) "+${row.delta}" else row.delta.toString()
-                    text = "${row.signal} $signed → ${row.pulseAfter}/100\n${row.reason}${if (row.detail.isBlank()) "" else " · ${row.detail}"}\n${formatter.format(Date(row.createdAt))}"
-                    textSize = 13f
-                    setPadding(dp(10), dp(8), dp(10), dp(8))
-                })
-            }
-        }
-
-        body.addView(sectionTitle("Cronologia operativa · fatti registrati"))
-        body.addView(TextView(this).apply {
-            text = "Richieste, promesse, sopralluoghi e problemi documentati. " +
-                "Nessun evento modifica automaticamente il punteggio del cliente."
-            textSize = 12f
-            setPadding(0, dp(5), 0, dp(8))
-        })
-        body.addView(MaterialButton(this).apply {
-            text = "+ REGISTRA INTERAZIONE"
-            setOnClickListener { showFactualEventDialog(client) }
-        })
-        val factualEvents = store.factualTimeline(client.ge360Id, 20)
-        if (factualEvents.isEmpty()) {
-            body.addView(TextView(this).apply {
-                text = "Nessuna interazione operativa registrata."
-                textSize = 13f
-            })
-        } else {
-            val df = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.ITALY)
-            factualEvents.forEach { event ->
-                body.addView(TextView(this).apply {
-                    text = buildString {
-                        append(event.kind)
-                        append(" · ")
-                        append(df.format(Date(event.occurredAt)))
-                        append("\n")
-                        append(event.description)
-                        append("\nFonte: ")
-                        append(event.source)
-                        if (event.nextActionDate.isNotBlank()) {
-                            append(" · Prossima azione: ")
-                            append(event.nextActionDate)
-                        }
-                        if (!event.jobsiteGe360Id.isNullOrBlank()) {
-                            append("\nCantiere UUID: ")
-                            append(event.jobsiteGe360Id)
-                        }
-                    }
-                    textSize = 13f
-                    setPadding(dp(10), dp(10), dp(10), dp(10))
-                })
-            }
-        }
+        body.addView(geSecondaryButton("+ Registra interazione") { showFactualEventDialog(client) })
 
         body.addView(sectionTitle("Azioni"))
         val actions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -778,11 +733,13 @@ class ClientsActivity : AppCompatActivity() {
 
     private inner class ClientListAdapter : BaseAdapter() {
         var items: List<ClientRecord> = emptyList()
+        var deals: Map<String, DealBoard.Deal> = emptyMap()
         override fun getCount(): Int = items.size
         override fun getItem(position: Int): ClientRecord = items[position]
         override fun getItemId(position: Int): Long = items[position].id
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
             val client = items[position]
+            val deal = deals[client.ge360Id]
             val card = (convertView as? MaterialCardView) ?: MaterialCardView(this@ClientsActivity).apply {
                 radius = dp(14).toFloat()
                 cardElevation = dp(1).toFloat()
@@ -798,7 +755,7 @@ class ClientsActivity : AppCompatActivity() {
                     setTypeface(typeface, Typeface.BOLD)
                 })
                 addView(TextView(this@ClientsActivity).apply {
-                    text = "${client.temperature} · Polso ${client.pulse}/100${if (client.followUp.isBlank()) "" else " · Follow-up ${client.followUp}"}"
+                    text = (deal?.let { "Trattativa ${it.heat.label.lowercase()} · " } ?: "") + "Relazione: ${client.temperature} · Polso ${client.pulse}/100${if (client.followUp.isBlank()) "" else " · Follow-up ${client.followUp}"}"
                     textSize = 13f
                     setPadding(0, dp(3), 0, 0)
                 })
@@ -808,7 +765,15 @@ class ClientsActivity : AppCompatActivity() {
                     setPadding(0, dp(3), 0, 0)
                 })
             }
-            card.addView(body)
+            card.addView(LinearLayout(this@ClientsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(body, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                // Senza focus, altrimenti la lista non riceve piu' il tocco sul cliente.
+                if (deal != null) addView(geHeatDot(deal.heat, client.fullName()) {
+                    ClientFlow.dealSheet?.invoke(this@ClientsActivity, deal) { loadHeat() }
+                }.apply { isFocusable = false }, LinearLayout.LayoutParams(dp(48), dp(48)))
+            })
             card.setContentPadding(0, 0, 0, 0)
             return LinearLayout(this@ClientsActivity).apply {
                 setPadding(0, dp(4), 0, dp(4))

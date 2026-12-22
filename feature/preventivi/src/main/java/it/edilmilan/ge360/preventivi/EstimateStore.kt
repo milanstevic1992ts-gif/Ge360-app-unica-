@@ -199,6 +199,40 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         writableDatabase.atomicWrite { addIntegrityEvent(writableDatabase, current, LostEstimates.REASON_EVENT, reason.trim()) }
     }
 
+    /** Passaggi di stato (data, stato) dal piu' vecchio e motivo segnato se perso. */
+    data class OutcomeLog(val steps: List<Pair<Long, String>>, val reason: String)
+
+    /** Letto dallo storico gia' esistente. Se lo storico non si legge restano data e stato attuali. */
+    fun outcomeLog(record: EstimateRecord): OutcomeLog {
+        val steps = mutableListOf(record.createdAt to EstimateStatuses.DRAFT)
+        var reason = ""
+        runCatching {
+            readableDatabase.query("estimate_integrity_history", arrayOf("event_type", "created_at", "snapshot_json"), "estimate_uuid=?",
+                arrayOf(record.ge360Id), null, null, "created_at, rowid").use { c ->
+                while (c.moveToNext()) {
+                    val snapshot = runCatching { JSONObject(c.str("snapshot_json")) }.getOrNull() ?: continue
+                    when (c.str("event_type")) {
+                        LostEstimates.REASON_EVENT -> reason = snapshot.optString("preparedShareText")
+                        // Il primo salvataggio di un archivio vecchio: lo stato c'era gia', la data vera non si conosce.
+                        "BASELINE", "PROTECTED_BASELINE", "DELETE" -> Unit
+                        else -> snapshot.optString("status").takeIf { it.isNotBlank() }?.let { steps += c.long("created_at") to it }
+                    }
+                }
+            }
+        }
+        val lost = record.status == EstimateStatuses.REJECTED || record.status == EstimateStatuses.EXPIRED
+        return OutcomeLog(steps, if (lost) reason else "")
+    }
+
+    /** Preventivi di un cliente, dal piu' recente. */
+    fun ofClient(clientGe360Id: String): List<EstimateRecord> {
+        if (clientGe360Id.isBlank()) return emptyList()
+        val out = mutableListOf<EstimateRecord>()
+        readableDatabase.query("estimates", null, "client_ge360_id=?", arrayOf(clientGe360Id), null, null, "updated_at DESC, id DESC")
+            .use { c -> while (c.moveToNext()) out += recordFromCursor(c, false) }
+        return out
+    }
+
     /** Preventivi rifiutati o scaduti di clienti che non hanno poi accettato, dal piu' recente. */
     fun lostEstimates(): List<LostEstimateRow> {
         val reasons = mutableMapOf<String, String>()

@@ -23,6 +23,7 @@ import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
+import it.edilmilan.ge360.core.common.ClientStory
 import java.util.Locale
 import java.util.UUID
 
@@ -217,10 +218,12 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
     fun save(client: ClientRecord): Long {
         val now = System.currentTimeMillis()
         val db = writableDatabase
+        var oldTemperature: String? = null
         db.beginTransaction()
         try {
             if (client.id > 0) {
                 val previous = get(client.id) ?: error("Cliente non più presente")
+                oldTemperature = previous.temperature
                 if (previous.ge360Id.isNotBlank()) {
                     if (client.ge360Id.isBlank()) client.ge360Id = previous.ge360Id
                     require(client.ge360Id == previous.ge360Id) { "UUID cliente non modificabile" }
@@ -239,6 +242,9 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
                 check(db.update("clients", values, "id=?", arrayOf(client.id.toString())) == 1)
                 client.id
             } else db.insertOrThrow("clients", null, values).also { client.id = it }
+            // Il cambio di temperatura resta nella storia: prima si vedeva solo l'ultima.
+            if (oldTemperature != null && oldTemperature != client.temperature) addFactualEvent(ClientFactualEventV1.newManual(
+                client.ge360Id, "Altro", ClientStory.relationChange(oldTemperature, client.temperature), "Manuale"))
             db.setTransactionSuccessful()
             return saved
         } finally {

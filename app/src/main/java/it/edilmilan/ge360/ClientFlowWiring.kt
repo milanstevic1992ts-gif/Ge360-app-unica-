@@ -29,6 +29,7 @@ internal object ClientFlowWiring {
         ClientFlow.followUpSequenceWriter = ::saveSequence
         ClientFlow.dealsReader = { context, clientId -> DealReader.deals(context, clientId) }
         ClientFlow.dealSheet = { activity, deal, changed -> DealSheet.show(activity, deal, changed) }
+        ClientFlow.storyOpener = { activity, clientId -> ClientStoryActivity.open(activity, clientId) }
         ClientFlow.dealOpener = { activity, deal -> DealSheet.openStrategy(activity, deal) }
     }
 
