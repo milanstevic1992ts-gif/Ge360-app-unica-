@@ -15,6 +15,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.ArrayAdapter
 import android.widget.Toast
+import androidx.core.widget.doAfterTextChanged
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -50,6 +51,162 @@ class FiscalActivity : AppCompatActivity() {
     override fun onDestroy() {
         if (::finances.isInitialized) finances.close()
         super.onDestroy()
+    }
+
+    private fun ordinario(): View = card().apply {
+        val ctx = this@FiscalActivity
+        val prefs = ctx.getSharedPreferences("ge360_ordinario_2026", MODE_PRIVATE)
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(14))
+        }
+        addView(box)
+        val body = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        val toggle = MaterialButton(ctx).apply {
+            text = "Ordinario 2026 · Apri stima"
+            isAllCaps = false
+            setOnClickListener {
+                val open = body.visibility != View.VISIBLE
+                body.visibility = if (open) View.VISIBLE else View.GONE
+                text = if (open) "Ordinario 2026 · Chiudi" else "Ordinario 2026 · Apri stima"
+            }
+        }
+        box.addView(toggle)
+        val intro = "Artigiano · Trieste · Anno intero. Stima separata dal confronto regimi."
+        box.addView(TextView(ctx).apply { text = intro })
+        box.addView(body)
+        val note = "Usa totali fiscali 2026 verificati, senza duplicare i collaboratori. " +
+            "Le entrate e uscite di Spese sono solo un confronto. Importi in euro senza separatori delle migliaia. " +
+            "Inserisci 0 quando la voce è assente."
+        body.addView(TextView(ctx).apply { text = note })
+        val fields = linkedMapOf<String, Pair<String, EditText>>()
+        fun field(key: String, title: String) {
+            val caption = label(title)
+            body.addView(caption)
+            val edit = decimalField(if (key == "override") "Automatico" else "Es. 1250,50",
+                prefs.getString(key, "").orEmpty())
+            edit.id = View.generateViewId()
+            caption.labelFor = edit.id
+            fields[key] = title to edit
+            body.addView(edit)
+        }
+        body.addView(sectionTitle("Reddito e imposte"))
+        field("ricavi", "Ricavi fiscali al netto IVA")
+        field("costi", "Costi deducibili incluse quote di ammortamento")
+        field("altri", "Altri redditi soggetti a IRPEF ordinaria")
+        field("oneri", "Oneri deducibili inclusa INPS pagata nell’anno")
+        field("detrazioni", "Detrazioni IRPEF spettanti")
+        field("imposte", "Ritenute e acconti IRPEF e addizionali 2026")
+        body.addView(sectionTitle("INPS artigiani"))
+        val assumption = "Automatico per titolare senza anzianità prima del 1996, senza riduzioni e con la sola impresa. Altrimenti indica il totale della commercialista."
+        body.addView(TextView(ctx).apply { text = assumption })
+        field("override", "INPS dovuta per il 2026 • facoltativa")
+        field("inps", "Versamenti imputati al 2026, esclusi saldi 2025")
+        body.addView(sectionTitle("IVA e riserva"))
+        field("debito", "IVA a debito inclusi reverse charge")
+        field("credito", "IVA detraibile inclusi reverse charge ammessi")
+        field("riporto", "Credito IVA iniziale utilizzabile, esclusi altri utilizzi")
+        field("iva", "IVA 2026 già versata o compensata")
+        field("fondo", "Somma ancora accantonata per queste voci")
+        val output = TextView(ctx).apply {
+            textSize = 16f
+            setTextIsSelectable(true)
+            setPadding(0, dp(12), 0, dp(12))
+        }
+        val share = MaterialButton(ctx).apply {
+            text = "Condividi riepilogo ordinario"
+            isAllCaps = false
+            visibility = View.GONE
+        }
+        fun money(cents: Long) = NumberFormat.getCurrencyInstance(Locale.ITALY)
+            .format(java.math.BigDecimal.valueOf(cents, 2))
+        fun compute() {
+            val values = mutableMapOf<String, Long>()
+            var invalid: EditText? = null
+            for ((key, pair) in fields) {
+                val edit = pair.second
+                edit.error = null
+                val raw = edit.text.toString()
+                if (key == "override" && raw.isBlank()) continue
+                try {
+                    values[key] = Ordinario2026.centesimi(raw)
+                } catch (_: IllegalArgumentException) {
+                    edit.error = "Inserisci un importo positivo o zero, massimo due decimali"
+                    if (invalid == null) invalid = edit
+                }
+            }
+            if (invalid != null) {
+                invalid.requestFocus()
+                toast("Controlla i campi evidenziati")
+                return
+            }
+            val stima = with(values) {
+                Ordinario2026.calcola(Ordinario2026.Dati(
+                    getValue("ricavi"), getValue("costi"), getValue("altri"), getValue("oneri"),
+                    getValue("detrazioni"), get("override"), getValue("imposte"), getValue("inps"),
+                    getValue("debito"), getValue("credito"), getValue("riporto"), getValue("iva"), getValue("fondo")
+                ))
+            }
+            prefs.edit().apply {
+                fields.forEach { (key, pair) -> putString(key, pair.second.text.toString()) }
+                apply()
+            }
+            output.text = with(stima) {
+                buildString {
+                    appendLine("Da accantonare ancora  ${money(daAccantonare)}")
+                    appendLine("Prima della riserva  ${money(daCoprire)}")
+                    appendLine()
+                    appendLine("Reddito d’impresa  ${money(redditoImpresa)}")
+                    if (redditoImpresa < 0) appendLine("Perdita da verificare separatamente")
+                    appendLine("Imponibile IRPEF  ${money(imponibile)}")
+                    appendLine("IRPEF lorda  ${money(irpefLorda)}")
+                    appendLine("IRPEF netta  ${money(irpefNetta)}")
+                    appendLine("FVG  ${money(fvg)} · Trieste  ${money(trieste)}")
+                    appendLine("INPS annua  ${money(inps)}")
+                    appendLine()
+                    appendLine("Saldi dopo i versamenti")
+                    appendLine("IRPEF e addizionali  ${money(saldoImposte)}")
+                    appendLine("INPS  ${money(saldoInps)}")
+                    appendLine("IVA  ${money(saldoIva)}")
+                    appendLine("Saldi negativi da verificare, senza compensazioni automatiche tra gruppi.")
+                    append("Stima annuale indicativa. Esclusi INAIL, interessi, acconti futuri e casi speciali. Non usare per F24.")
+                }
+            }
+            share.visibility = View.VISIBLE
+        }
+        body.addView(MaterialButton(ctx).apply {
+            text = "Calcola e salva sul dispositivo"
+            isAllCaps = false
+            setOnClickListener { compute() }
+        })
+        body.addView(output)
+        body.addView(share)
+        share.setOnClickListener {
+            val summary = buildString {
+                appendLine("GE360 · Ordinario ${Ordinario2026.VERSION}")
+                appendLine(intro)
+                fields.values.forEach { (title, edit) ->
+                    appendLine("$title  ${edit.text.toString().ifBlank { "automatico" }}")
+                }
+                if (fields.getValue("override").second.text.isBlank()) appendLine(assumption)
+                appendLine()
+                append(output.text)
+            }
+            ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, summary)
+            }, "Condividi stima"))
+        }
+        fields.values.forEach { (_, edit) ->
+            edit.doAfterTextChanged {
+                output.text = "Dati modificati · ricalcola per salvare"
+                share.visibility = View.GONE
+            }
+        }
+        if (prefs.contains("ricavi")) compute()
     }
 
     private fun buildScreen(): View {
@@ -89,6 +246,8 @@ class FiscalActivity : AppCompatActivity() {
             })
         })
 
+        root.addView(ordinario())
+        root.addView(sectionTitle("Confronto regimi · simulazione separata"))
         root.addView(sectionTitle("Ipotesi simulazione"))
         reduction35 = CheckBox(this).apply { text = "Riduzione INPS 35% attiva nel forfettario" }
         passVat = CheckBox(this).apply { text = "Nell'ordinario riesco a ribaltare l'IVA sui clienti privati"; isChecked = true }
