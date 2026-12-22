@@ -72,13 +72,18 @@ object ClientFlow {
     @Volatile var dealOpener: ((Activity, DealBoard.Deal) -> Unit)? = null
 
     /** Preventivi per esito e registro completo del cliente. */
-    @Volatile var storyOpener: ((Activity, String) -> Unit)? = null
+    @Volatile var storyOpener: ((Activity, String, String) -> Unit)? = null
+    /** Segna che cosa ha detto di un preventivo e sposta il ricontatto; restituisce il nuovo giorno. */
+    @Volatile var signalWriter: ((Context, DealBoard.Deal, ClientReading.Signal) -> LocalDate)? = null
+
+    fun saveSignal(context: Context, deal: DealBoard.Deal, signal: ClientReading.Signal): LocalDate =
+        (signalWriter ?: error("Trattative non disponibili in questa build")).invoke(context.applicationContext, deal, signal)
 
     /** La scheda unica del cliente: la stessa da Clienti, preventivo e cantiere. False se non si puo' aprire. */
-    fun openCard(activity: Activity, clientGe360Id: String): Boolean {
+    fun openCard(activity: Activity, clientGe360Id: String, /** Preventivo o cantiere da cui si arriva. */ focusGe360Id: String = ""): Boolean {
         val open = storyOpener ?: return false
         if (clientGe360Id.isBlank()) return false
-        open(activity, clientGe360Id)
+        open(activity, clientGe360Id, focusGe360Id)
         return true
     }
 

@@ -10,6 +10,8 @@ import it.edilmilan.ge360.core.common.ClientCheckIn
 import it.edilmilan.ge360.core.common.ClientFlow
 import it.edilmilan.ge360.core.common.ClientJourneyPolicy
 import it.edilmilan.ge360.core.common.ClientMind
+import it.edilmilan.ge360.core.common.ClientReading
+import it.edilmilan.ge360.core.common.DealBoard
 import it.edilmilan.ge360.core.common.ui.GeTouch
 import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.dp
@@ -33,8 +35,10 @@ import java.time.ZoneId
 object ClientCheckInSheet {
     private val zone: ZoneId = ZoneId.of("Europe/Rome")
     private const val OTHER_DATE = "Altra data…"
+    private const val NOTHING = "Niente"
 
-    private class Start(val client: ClientRecord, val working: Boolean, val known: Boolean)
+    private class Start(val client: ClientRecord, val working: Boolean, val known: Boolean,
+                        /** Preventivi inviati e in attesa: quello che dice sposta la trattativa. */ val deals: List<DealBoard.Deal>)
 
     fun show(activity: Activity, clientGe360Id: String, onSaved: () -> Unit) {
         activity.geLoad({
@@ -42,7 +46,8 @@ object ClientCheckInSheet {
                 val client = store.getByGe360Id(clientGe360Id) ?: error("Cliente non trovato")
                 client to store.interactions(client.id, 100).any { ClientMind.Reaction.of(it.reason) != null }
             }
-            Start(client, (ClientFlow.facts(activity, clientGe360Id)?.openJobsites ?: 0) > 0, known)
+            Start(client, (ClientFlow.facts(activity, clientGe360Id)?.openJobsites ?: 0) > 0, known,
+                ClientFlow.deals(activity, clientGe360Id).orEmpty().filter { it.linked })
         }) { result ->
             result.onSuccess { render(activity, it, onSaved) }
                 .onFailure { toast(activity, it.message ?: "Cliente non disponibile") }
@@ -58,6 +63,8 @@ object ClientCheckInSheet {
         var promise = ClientCheckIn.Promise.NONE
         val options = ClientCheckIn.dueOptions(LocalDateTime.now(zone))
         var due = options.first().at
+        var deal = start.deals.firstOrNull()
+        var signal: ClientReading.Signal? = null
         var saving = false
 
         activity.geBottomSheet("Segna com'è andata", client.fullName()) { body, sheet ->
@@ -69,11 +76,24 @@ object ClientCheckInSheet {
             body.addView(activity.geFilterRow(ClientMind.Reaction.IMPRESSIONS.map { it.label }, "") { label ->
                 impression = ClientMind.Reaction.of(label)
             })
-            val choices = ClientCheckIn.reactions(start.working)
-            body.addView(activity.geFieldLabel("Che cosa ha fatto o detto? Anche più di una"))
-            body.addView(activity.geMultiChoiceRow(choices.map { it.label }) { chosen ->
-                facts = choices.filter { it.label in chosen }.toSet()
-            })
+            if (start.deals.isNotEmpty()) {
+                body.addView(activity.geFieldLabel(if (start.deals.size == 1) "Che cosa dice del preventivo?" else "Di quale preventivo ha parlato?"))
+                if (start.deals.size > 1) {
+                    val names = start.deals.associateBy { it.work.ifBlank { "Preventivo" } + " · " + it.number }
+                    body.addView(activity.geFilterRow(names.keys.toList(), names.keys.first()) { deal = names[it] })
+                }
+                body.addView(activity.geFilterRow(listOf(NOTHING) + ClientReading.Signal.values().map { it.label }, NOTHING) { label ->
+                    signal = ClientReading.Signal.values().firstOrNull { it.label == label }
+                })
+            }
+            // Finche' tratta parlano i segnali del preventivo: chiedere le stesse cose due volte non serve.
+            val choices = if (start.working || start.deals.isEmpty()) ClientCheckIn.reactions(start.working) else emptyList()
+            if (choices.isNotEmpty()) {
+                body.addView(activity.geFieldLabel("Che cosa ha fatto o detto? Anche più di una"))
+                body.addView(activity.geMultiChoiceRow(choices.map { it.label }) { chosen ->
+                    facts = choices.filter { it.label in chosen }.toSet()
+                })
+            }
 
             body.addView(activity.geFieldLabel("Gli hai promesso qualcosa?"))
             val other = activity.geInput("Che cosa gli hai promesso?")
@@ -122,11 +142,13 @@ object ClientCheckInSheet {
                         val written = note.text.toString()
                         val reactions = ClientCheckIn.ordered(impression, facts)
                         val picked = contact
-                        activity.geLoad({ save(activity, client, picked, reactions, written, text, at) }) { result ->
+                        val said = signal
+                        val about = deal
+                        activity.geLoad({ save(activity, client, picked, reactions, written, text, at, about, said) }) { result ->
                             saving = false
-                            result.onSuccess { reminded ->
+                            result.onSuccess { missing ->
                                 sheet.dismiss()
-                                toast(activity, if (reminded) "Segnato" else "Segnato, ma il promemoria non è entrato in agenda: aggiungilo a mano")
+                                toast(activity, if (missing.isEmpty()) "Segnato" else "Segnato, ma non salvato: " + missing.joinToString(" e ") + ". Aggiungilo a mano")
                                 onSaved()
                             }.onFailure { toast(activity, "Non salvato: " + (it.message ?: "riprova")) }
                         }
@@ -137,19 +159,23 @@ object ClientCheckInSheet {
         }.show()
     }
 
-    /** False se il contatto e' salvato ma l'agenda no: sono due archivi, non si finge che sia tutto a posto. */
+    /** Le parti non riuscite dopo il contatto: sono archivi diversi, non si finge che sia tutto a posto. */
     private fun save(activity: Activity, client: ClientRecord, contact: ClientCheckIn.Contact, reactions: List<ClientMind.Reaction>,
-                     note: String, promise: String, dueAt: Long): Boolean {
+                     note: String, promise: String, dueAt: Long,
+                     deal: DealBoard.Deal?, signal: ClientReading.Signal?): List<String> {
         val whenText = if (promise.isBlank()) "" else ClientJourneyPolicy.whenLabel(dueAt, zone)
         ClientStore(activity).use {
             it.checkIn(client.ge360Id, contact, reactions, note, if (promise.isBlank()) "" else "$promise · entro $whenText")
         }
-        if (promise.isBlank()) return true
-        return runCatching {
+        val missing = mutableListOf<String>()
+        if (deal != null && signal != null && runCatching { ClientFlow.saveSignal(activity, deal, signal) }.isFailure)
+            missing += "quello che dice del preventivo"
+        if (promise.isNotBlank() && runCatching {
             ClientFlow.saveFollowUp(activity, ClientFlow.FollowUp(client.ge360Id,
                 ClientCheckIn.taskTitle(client.firstName.trim().ifBlank { client.fullName() }, promise),
                 "Promesso il giorno del contatto: " + contact.label.lowercase(), dueAt))
-        }.isSuccess
+        }.isFailure) missing += "il promemoria in agenda"
+        return missing
     }
 
     private fun toast(activity: Activity, text: String) = Toast.makeText(activity, text, Toast.LENGTH_LONG).show()

@@ -902,7 +902,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
             addView(label(place.ifBlank { "Via e piano non indicati" }, GeType.BODY_SM,
                 color = Ge360Brand.TextSecondary), lp(top = GeSpace.XS))
             if (record.clientGe360Id.isNotBlank()) addView(linkText("Scheda cliente") {
-                ClientFlow.openCard(this@SimpleEstimateActivity, record.clientGe360Id)
+                ClientFlow.openCard(this@SimpleEstimateActivity, record.clientGe360Id, record.ge360Id)
             }, lp(top = GeSpace.XS))
         }, lp(top = GeSpace.MD))
 

@@ -8,6 +8,7 @@ import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.common.ClientFlow
 import it.edilmilan.ge360.core.common.ClientProfile
+import it.edilmilan.ge360.core.common.ClientReading
 import it.edilmilan.ge360.core.common.FollowUpStrategy
 import it.edilmilan.ge360.preventivi.EstimateStore
 import java.time.Instant
@@ -29,7 +30,12 @@ internal object ClientFlowWiring {
         ClientFlow.followUpSequenceWriter = ::saveSequence
         ClientFlow.dealsReader = { context, clientId -> DealReader.deals(context, clientId) }
         ClientFlow.dealSheet = { activity, deal, changed -> DealSheet.show(activity, deal, changed) }
-        ClientFlow.storyOpener = { activity, clientId -> ClientStoryActivity.open(activity, clientId) }
+        ClientFlow.storyOpener = { activity, clientId, focus -> ClientStoryActivity.open(activity, clientId, focus) }
+        ClientFlow.signalWriter = { context, deal, signal ->
+            ClientReading.nextContact(signal, java.time.LocalDate.now(zone)).also {
+                DealReader.record(context, DealReader.read(context, deal.estimateGe360Id, deal.clientGe360Id), signal, "", it)
+            }
+        }
         ClientFlow.dealOpener = { activity, deal -> DealSheet.openStrategy(activity, deal) }
     }
 

@@ -689,7 +689,7 @@ class ClientsActivity : AppCompatActivity() {
                     ClientFlow.dealSheet?.invoke(this@ClientsActivity, deal) { loadHeat() }
                 }.apply { isFocusable = false }, LinearLayout.LayoutParams(dp(48), dp(48)))
                 else if (mood != null) addView(geTemperatureDot(mood.tone(), mood.label, client.fullName()) {
-                    ClientFlow.storyOpener?.invoke(this@ClientsActivity, client.ge360Id)
+                    ClientFlow.openCard(this@ClientsActivity, client.ge360Id)
                 }.apply { isFocusable = false }, LinearLayout.LayoutParams(dp(48), dp(48)))
             })
             card.setContentPadding(0, 0, 0, 0)

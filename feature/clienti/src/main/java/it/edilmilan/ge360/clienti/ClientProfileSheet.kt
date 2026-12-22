@@ -1,6 +1,8 @@
 package it.edilmilan.ge360.clienti
 
 import android.app.Activity
+import android.app.DatePickerDialog
+import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -15,14 +17,21 @@ import it.edilmilan.ge360.core.common.ui.brandRounded
 import it.edilmilan.ge360.core.common.ui.dp
 import it.edilmilan.ge360.core.common.ui.ge360Eyebrow
 import it.edilmilan.ge360.core.common.ui.geBottomSheet
+import it.edilmilan.ge360.core.common.ui.geButtonParams
 import it.edilmilan.ge360.core.common.ui.geFilterRow
+import it.edilmilan.ge360.core.common.ui.geInput
 import it.edilmilan.ge360.core.common.ui.geLoad
 import it.edilmilan.ge360.core.common.ui.gePrimaryButton
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.core.common.ui.geSignatureText
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * Passo 2 — pannello "Come ragiona …": sei risposte a un tocco che
- * decidono come e quando ricontattare il cliente. Usato dalla scheda cliente e
+ * decidono come e quando ricontattare il cliente, piu' cosa vuole evitare e la
+ * data che conta per lui. Usato dalla scheda cliente e
  * dalla schermata Strategia di sollecito.
  */
 object ClientProfileSheet {
@@ -61,6 +70,30 @@ object ClientProfileSheet {
             question("Quanto ci mette a decidere", ClientProfile.Pace.values(), { it.label }, profile.pace) { profile = profile.copy(pace = it) }
             question("Budget che ha detto", ClientProfile.Budget.values(), { it.label }, profile.budget) { profile = profile.copy(budget = it) }
 
+            body.addView(activity.ge360Eyebrow("Cosa vuole evitare").apply { setPadding(0, activity.dp(GeSpace.MD), 0, 0) })
+            val avoid = activity.geInput("Per esempio: polvere nel resto della casa", initial = profile.avoid)
+            body.addView(avoid)
+            body.addView(activity.ge360Eyebrow("Data importante per lui").apply { setPadding(0, activity.dp(GeSpace.MD), 0, 0) })
+            val keyWhat = activity.geInput("Che cosa succede? Per esempio: trasloco", initial = profile.keyWhat)
+            body.addView(keyWhat)
+            val keyDay = activity.geSecondaryButton("") {}
+            val clearDay = activity.geSecondaryButton("Togli la data") {}
+            fun showDay() {
+                keyDay.text = profile.keyOn?.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ITALIAN)) ?: "Scegli il giorno"
+                clearDay.visibility = if (profile.keyOn == null) View.GONE else View.VISIBLE
+            }
+            keyDay.setOnClickListener {
+                val start = profile.keyOn ?: LocalDate.now()
+                DatePickerDialog(activity, { _, year, month, day ->
+                    profile = profile.copy(keyDate = LocalDate.of(year, month + 1, day).toString())
+                    showDay()
+                }, start.year, start.monthValue - 1, start.dayOfMonth).show()
+            }
+            clearDay.setOnClickListener { profile = profile.copy(keyDate = ""); showDay() }
+            showDay()
+            body.addView(keyDay, activity.geButtonParams())
+            body.addView(clearDay, activity.geButtonParams())
+
             body.addView(LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 background = activity.brandRounded(Ge360Brand.PrimarySoft, Ge360Brand.PrimarySoft, GeRadius.CONTROL, 0)
@@ -71,7 +104,8 @@ object ClientProfileSheet {
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = activity.dp(GeSpace.LG) })
 
             body.addView(activity.gePrimaryButton("Salva profilo") {
-                val encoded = profile.encode()
+                val encoded = profile.copy(avoid = avoid.text.toString().trim().take(ClientProfile.TEXT_MAX),
+                    keyWhat = keyWhat.text.toString().trim().take(ClientProfile.TEXT_MAX)).encode()
                 activity.geLoad({ ClientStore(activity).use { it.updateProfile(client.id, encoded) } }) { saved ->
                     saved.onSuccess { sheet.dismiss(); Toast.makeText(activity, "Profilo salvato", Toast.LENGTH_SHORT).show(); onSaved() }
                         .onFailure { Toast.makeText(activity, "Non salvato: " + (it.message ?: "riprova"), Toast.LENGTH_LONG).show() }

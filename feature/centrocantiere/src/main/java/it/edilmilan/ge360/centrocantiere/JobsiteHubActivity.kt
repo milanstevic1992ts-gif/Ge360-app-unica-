@@ -126,7 +126,7 @@ class JobsiteHubActivity : BaseGeActivity() {
             geSecondaryButton("Naviga") { navigate() },
             geSecondaryButton("Altro") { moreSheet() }))
         if (jobsite.clientGe360Id.isNotBlank()) header.addView(geSecondaryButton("Scheda cliente") {
-            if (!ClientFlow.openCard(this, jobsite.clientGe360Id)) toast("Scheda cliente non disponibile")
+            if (!ClientFlow.openCard(this, jobsite.clientGe360Id, jobsite.ge360Id)) toast("Scheda cliente non disponibile")
         }, geButtonParams())
     }
 

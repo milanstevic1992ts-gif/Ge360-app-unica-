@@ -17,10 +17,12 @@ import it.edilmilan.ge360.clienti.ClientsActivity
 import it.edilmilan.ge360.core.common.ClientFlow
 import it.edilmilan.ge360.core.common.ClientJourneyPolicy
 import it.edilmilan.ge360.core.common.ClientMind
+import it.edilmilan.ge360.core.common.ClientOutlook
 import it.edilmilan.ge360.core.common.ClientProfile
 import it.edilmilan.ge360.core.common.ClientReading
 import it.edilmilan.ge360.core.common.ClientStory
 import it.edilmilan.ge360.core.common.DealBoard
+import it.edilmilan.ge360.core.common.FollowUpStrategy
 import it.edilmilan.ge360.core.common.Ge360Contracts
 import it.edilmilan.ge360.core.common.JobsiteFlow
 import it.edilmilan.ge360.core.common.ui.*
@@ -37,7 +39,10 @@ internal object ClientStoryReader {
                      val mood: ClientMind.Mood, val lastReaction: String, val mind: List<ClientMind.Seen>,
                      /** Le risposte date da Milan nel profilo, in una riga. */
                      val answers: String, val localId: Long,
-                     val phone: String, val address: String, /** Prossimo passo; vuoto se non si puo' leggere. */ val next: String)
+                     val phone: String, val address: String, /** Prossimo passo; vuoto se non si puo' leggere. */ val next: String,
+                     val person: ClientOutlook.Person, val jobs: List<ClientOutlook.Job>, /** Preventivo → cantiere. */ val quoteJobs: Map<String, String>,
+                     val contacts: Int, val chance: ClientOutlook.Chance?, /** Titoli gia' in agenda. */ val planned: Set<String>,
+                     /** Falso = qualche archivio non si legge: si dice, invece di mostrare zero. */ val complete: Boolean)
 
     fun read(context: Context, clientId: String): Story {
         val zone = DealReader.zone
@@ -51,6 +56,11 @@ internal object ClientStoryReader {
         var localId = 0L
         var phone = ""
         var address = ""
+        var person = ClientOutlook.Person()
+        var contacts = 0
+        var complete = true
+        val quoteJobs = mutableMapOf<String, String>()
+        val quoteTypes = mutableMapOf<String, String>()
         val name = ClientStore(context).use { clients ->
             val client = clients.getByGe360Id(clientId) ?: error("Cliente non trovato")
             val profile = ClientProfile.decode(client.profile)
@@ -63,6 +73,8 @@ internal object ClientStoryReader {
                     val quote = ClientStory.Quote(estimate.ge360Id, estimate.number, estimate.title.ifBlank { estimate.workType },
                         estimate.status, estimate.finalTotal, ClientStory.since(steps), log.reason)
                     quotes += quote
+                    quoteTypes[estimate.ge360Id] = estimate.workType
+                    if (estimate.jobsiteId.isNotBlank()) quoteJobs[estimate.ge360Id] = estimate.jobsiteId
                     entries += ClientStory.quoteEntries(quote, steps)
                     val sentAt = steps.firstOrNull { it.status == "Inviato" }?.at ?: estimate.updatedAt
                     entries += ClientStory.heatEntries(quote, date(sentAt), profile, profile.budget.max?.let { estimate.finalTotal > it } == true,
@@ -77,7 +89,14 @@ internal object ClientStoryReader {
             mood = ClientMind.mood(reacted.sortedBy { it.createdAt }.mapNotNull { ClientMind.Reaction.of(it.reason) })
             lastReaction = reacted.sortedByDescending { it.createdAt }.firstOrNull { ClientMind.Reaction.of(it.reason) != null }?.reason.orEmpty()
             mind = clients.mind(client)
-            answers = profile.summary()
+            answers = (listOf(profile.summary()).filter { it.isNotBlank() } + profile.remember()).joinToString("\n")
+            val known = reacted.sortedBy { it.createdAt }.mapNotNull { row -> ClientMind.Reaction.of(row.reason)?.let { row.createdAt to it } }
+            val contested = known.indexOfLast { it.second == ClientMind.Reaction.CONTESTS }
+            // Le righe scritte dall'app (temperatura cambiata a mano, esito del preventivo) non sono contatti.
+            val touched = facts.filter { it.kind in CONTACT_KINDS }.map { it.occurredAt } + known.map { it.first }
+            contacts = touched.map(::date).distinct().size
+            person = ClientOutlook.Person(profile, mind, mood, touched.maxOrNull()?.let(::date),
+                if (contested < 0 || known.drop(contested + 1).any { it.second.weight > 0 }) null else date(known[contested].first))
             localId = client.id
             phone = client.phone.trim()
             address = client.address.trim()
@@ -85,25 +104,38 @@ internal object ClientStoryReader {
             client.fullName()
         }
         // Archivi accessori: se uno non si legge, il resto della storia si vede lo stesso.
+        val planned = mutableSetOf<String>()
         runCatching {
             val now = System.currentTimeMillis()
-            entries += AgendaStore(context).list().filter { it.clientGe360Id == clientId && it.kind == AgendaEntry.EVENT && it.dueAt in 1..now }
+            val agenda = AgendaStore(context).list().filter { it.clientGe360Id == clientId }
+            entries += agenda.filter { it.kind == AgendaEntry.EVENT && it.dueAt in 1..now }
                 .map { ClientStory.Entry(it.dueAt, ClientStory.Kind.CONTACT, it.title, it.body) }
-        }
-        runCatching {
-            entries += JobsiteStore(context).use { it.list() }.filter { it.clientGe360Id == clientId }
-                .map { ClientStory.Entry(it.createdAt, ClientStory.Kind.CONTACT, "Cantiere aperto", it.displayTitle()) }
-        }
+            person = person.copy(promises = ClientOutlookReader.promises(agenda))
+            planned += agenda.filter { !it.completed }.map { it.title }
+        }.onFailure { complete = false }
+        val jobs = runCatching {
+            val own = JobsiteStore(context).use { it.list() }.filter { it.clientGe360Id == clientId }
+            entries += own.map { ClientStory.Entry(it.createdAt, ClientStory.Kind.CONTACT, "Cantiere aperto", it.displayTitle()) }
+            ClientOutlookReader.jobs(context, own)
+        }.onFailure { complete = false }.getOrDefault(emptyList())
+        val waiting = quotes.filter { it.outcome == ClientStory.Outcome.WAITING }.maxByOrNull { it.since }
+        val chance = waiting?.let { quote -> runCatching {
+            ClientOutlook.chance(ClientOutlookReader.similar(context, quoteTypes[quote.estimateGe360Id].orEmpty(), setOf(quote.estimateGe360Id)))
+        }.onFailure { complete = false }.getOrNull() }
         return Story(name, DealReader.deals(context, clientId), quotes.sortedByDescending { it.since }, ClientStory.log(entries),
             mood, lastReaction, mind, answers, localId, phone, address,
-            ClientFlow.facts(context, clientId)?.let { ClientJourneyPolicy.journey(it).next }.orEmpty())
+            ClientFlow.facts(context, clientId)?.let { ClientJourneyPolicy.journey(it).next }.orEmpty(),
+            person, jobs, quoteJobs, contacts, chance, planned, complete)
     }
+
+    private val CONTACT_KINDS = setOf("Primo contatto", "Telefonata", "Messaggio", "Sopralluogo", "Lavori in corso",
+        "Richiesta cliente", "Problema segnalato", "Apprezzamento espresso", "Consegna", "Follow-up")
 }
 
 /**
- * La scheda unica del cliente, la stessa da Clienti, preventivo e cantiere: prossimo
- * passo, «Segna com'è andata», temperatura di adesso, come ragiona, preventivi per
- * esito, documenti e registro di tutto quello che e' successo.
+ * La scheda unica del cliente, la stessa da Clienti, preventivo e cantiere. Adesso:
+ * prossima mossa e che cosa puo' succedere. Andamento: grafici. Consigli: breve e lungo
+ * periodo, con il perche'. Storia: preventivi per esito, documenti e registro.
  * Disegno: Figma, "Clienti · Storia del cliente" e "Motore cliente".
  */
 class ClientStoryActivity : BaseGeActivity() {
@@ -111,12 +143,18 @@ class ClientStoryActivity : BaseGeActivity() {
     private lateinit var body: LinearLayout
     private var kind: ClientStory.Kind? = null
     private var shown = PAGE
+    private lateinit var scroll: ScrollView
+    private var page = NOW
+    /** Preventivo o cantiere da cui si e' arrivati, e cantiere scelto. */
+    private val focus by lazy { intent.getStringExtra(EXTRA_FOCUS).orEmpty() }
+    private var picked = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root = geScreen()
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(GeSpace.XXL)) }
-        root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        scroll = ScrollView(this).apply { addView(body) }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
     }
 
@@ -134,7 +172,168 @@ class ClientStoryActivity : BaseGeActivity() {
 
     private fun render(story: ClientStoryReader.Story) {
         body.addView(gePageTitle("CLIENTE", story.name) { finish() })
-        contacts(story)
+        body.addView(geTabRow(PAGES, page) { value ->
+            page = value
+            body.removeAllViews()
+            render(story)
+            scroll.scrollTo(0, 0)
+        }, geButtonParams())
+        if (!story.complete) body.addView(geSignatureText("Alcuni archivi non si leggono: qui può mancare qualcosa.", GeType.BODY_SM, true), geButtonParams())
+        when (page) {
+            NOW -> { contacts(story); arrivedFrom(story); choose(story); outlook(story); now(story); trading(story) }
+            TREND -> { choose(story); trend(story) }
+            ADVICE -> { choose(story); advice(story); mind(story) }
+            else -> history(story)
+        }
+    }
+
+    /** Il cantiere di cui si parla: quello da cui si arriva, poi quello scelto, poi il primo aperto. */
+    private fun job(story: ClientStoryReader.Story): ClientOutlook.Job? {
+        val wanted = picked.ifBlank { story.quoteJobs[focus] ?: focus }
+        return story.jobs.firstOrNull { it.id == wanted } ?: story.jobs.firstOrNull()
+    }
+
+    private fun choose(story: ClientStoryReader.Story) {
+        if (story.jobs.size < 2) return
+        // Due cantieri possono avere lo stesso nome: il numero li tiene distinti.
+        val names = story.jobs.mapIndexed { index, job -> "${index + 1}. ${job.title}" }
+        body.addView(geFilterRow(names, names[story.jobs.indexOf(job(story)).coerceAtLeast(0)]) { name ->
+            picked = story.jobs[names.indexOf(name)].id
+            body.removeAllViews()
+            render(story)
+        })
+    }
+
+    private fun arrivedFrom(story: ClientStoryReader.Story) {
+        val quote = story.quotes.firstOrNull { it.estimateGe360Id == focus } ?: return
+        body.addView(geSectionLabel("Preventivo da cui arrivi"))
+        body.addView(geStatusRow(quote.work.ifBlank { "Preventivo " + quote.number }, detail(quote),
+            SimpleEstimatePricing.money(quote.total), tone(quote.outcome)) { open(quote, story) })
+    }
+
+    private fun outlook(story: ClientStoryReader.Story) {
+        val risks = ClientOutlook.risks(today(), story.person, job(story))
+        val move = risks.firstOrNull { it.move.isNotBlank() }
+        val next = move?.move ?: story.next
+        if (next.isNotBlank()) {
+            body.addView(geSectionLabel(if (move == null) "A che punto siamo" else "Prossima mossa"))
+            body.addView(geStatusRow(next, move?.title.orEmpty(), "", move?.level?.let(::tone) ?: GeTone.INFO))
+        }
+        body.addView(geSectionLabel("Cosa può succedere"))
+        if (risks.isEmpty()) body.addView(geSignatureText("Nessun segnale di rischio nei dati registrati.", GeType.BODY))
+        risks.forEach { body.addView(geStatusRow(it.title, it.because, "", tone(it.level))) }
+        story.chance?.let {
+            body.addView(geSectionLabel("Probabilità che accetti"))
+            body.addView(geStatusRow(it.title(), it.because(), "", if (it.enough) GeTone.INFO else GeTone.NEUTRAL))
+        }
+    }
+
+    private fun trading(story: ClientStoryReader.Story) {
+        val rows = story.quotes.filter { it.outcome == ClientStory.Outcome.WAITING }
+        if (rows.isEmpty()) return
+        body.addView(geSectionLabel("In attesa · ${rows.size}"))
+        waiting(rows, story)
+    }
+
+    private fun trend(story: ClientStoryReader.Story) {
+        val (kept, judged) = ClientOutlook.kept(story.person.promises, today())
+        body.addView(geStatRow(
+            geStatTile("Promesse") { number, detail ->
+                number.text = if (judged == 0) "—" else "$kept su $judged"
+                detail.text = if (judged == 0) "nessuna ancora da giudicare" else "mantenute in tempo"
+            },
+            geStatTile("Contatti") { number, detail ->
+                number.text = story.contacts.toString()
+                detail.text = story.person.lastContact?.let { "ultimo il " + it.format(SHORT) } ?: "giorni segnati"
+            }
+        ), geButtonParams(GeSpace.MD))
+        fun points(level: (ClientStory.Entry) -> Int?) = ClientOutlook.points(story.entries.sortedBy { it.at }
+            .map { Instant.ofEpochMilli(it.at).atZone(DealReader.zone).toLocalDate() to level(it) })
+        val moods = points { entry -> entry.mood?.let(ClientOutlook::level) }
+        val heats = points { entry -> entry.heat?.let(ClientOutlook::level) }
+        if (moods.size < 2 && heats.size < 2) {
+            body.addView(geSectionLabel("Umore nel tempo"))
+            body.addView(geSignatureText("Servono almeno due giorni segnati con «Segna com'è andata».", GeType.BODY))
+        }
+        chart("Umore nel tempo", ClientOutlook.MOOD_LEVELS, moods)
+        chart("Temperatura della trattativa", ClientOutlook.HEAT_LEVELS, heats)
+
+        job(story)?.let { job ->
+            body.addView(geSectionLabel("Soldi · " + job.title))
+            val total = job.total
+            if (total == null || total <= 0) body.addView(geSignatureText("Manca il preventivo accettato collegato a questo cantiere.", GeType.BODY))
+            else {
+                fun bar(label: String, cents: Long) = GeBar(label, cents.toFloat() / maxOf(total, job.paid), LiveRules.euro(cents))
+                body.addView(geBarList(listOf(bar("Concordato, con gli extra confermati", total), bar("Incassato", job.paid), bar("Da incassare", total - job.paid))))
+                job.margin?.let { body.addView(geSignatureText("Margine stimato: ${LiveRules.euro(it)}. Le ore della squadra non sono comprese.", GeType.BODY_SM), geButtonParams()) }
+            }
+        }
+        val topics = ClientOutlook.topics(story.mind)
+        if (topics.isNotEmpty()) {
+            body.addView(geSectionLabel("Di cosa parla più spesso"))
+            body.addView(geBarList(topics.map { (name, times) ->
+                GeBar(name, times.toFloat() / topics.first().second, if (times == 1) "1 volta" else "$times volte") }))
+        }
+    }
+
+    private fun chart(title: String, levels: List<String>, points: List<ClientOutlook.Point>) {
+        if (points.size < 2) return
+        body.addView(geSectionLabel(title))
+        body.addView(GeLevelChart(this, levels, points.map { it.level to if (it.on == today()) "Oggi" else it.on.format(AXIS) }), geButtonParams())
+    }
+
+    private fun advice(story: ClientStoryReader.Story) {
+        val job = job(story)
+        val short = ClientOutlook.short(today(), story.person, job)
+        body.addView(geSectionLabel(if (job?.open == true) "Breve periodo · fino alla consegna" else "Breve periodo"))
+        if (short.isEmpty()) body.addView(geSignatureText("Ancora niente: rispondi alle domande del sopralluogo o segna un contatto.", GeType.BODY))
+        short.forEach { body.addView(geStatusRow(it.text, it.because, "", GeTone.ACCENT) { plan(story, it) }) }
+        val lost = story.quotes.filter { it.outcome == ClientStory.Outcome.REJECTED || it.outcome == ClientStory.Outcome.EXPIRED }.map {
+            ClientOutlook.Lost(it.work.ifBlank { "il preventivo " + it.number }, detail(it),
+                Instant.ofEpochMilli(it.since).atZone(DealReader.zone).toLocalDate())
+        }
+        val long = ClientOutlook.long(today(), story.person, job?.end, lost)
+        body.addView(geSectionLabel("Lungo periodo"))
+        if (long.isEmpty()) body.addView(geSignatureText("Arrivano con la fine dei lavori e con quello che si ripete.", GeType.BODY))
+        long.forEach { row ->
+            val done = title(story, row) in story.planned
+            body.addView(geStatusRow(row.text, row.because, if (done) "in agenda" else row.on?.format(SHORT).orEmpty(), GeTone.INFO) { plan(story, row) })
+        }
+        body.addView(geSignatureText(ClientOutlook.basis(story.contacts, story.jobs.size), GeType.BODY_SM), geButtonParams())
+    }
+
+    private fun title(story: ClientStoryReader.Story, row: ClientOutlook.Advice) = story.name + ": " + row.text
+
+    /** Un consiglio serve se diventa un impegno: un tocco lo mette in agenda. */
+    private fun plan(story: ClientStoryReader.Story, row: ClientOutlook.Advice) {
+        val title = title(story, row)
+        val on = row.on ?: FollowUpStrategy.weekday(today().plusDays(1))
+        geBottomSheet(row.text, row.because) { box, sheet ->
+            if (title in story.planned) { box.addView(geSignatureText("È già in agenda.", GeType.BODY, true)); return@geBottomSheet }
+            var saving = false
+            box.addView(gePrimaryButton("Metti in agenda · " + on.format(LONG)) {
+                if (!saving) {
+                    saving = true
+                    geLoad({ ClientFlow.saveFollowUp(this, ClientFlow.FollowUp(clientId, title, row.because,
+                        on.atTime(9, 0).atZone(DealReader.zone).toInstant().toEpochMilli())) }) { result ->
+                        saving = false
+                        result.onSuccess { sheet.dismiss(); toast("In agenda"); load() }.onFailure { toast("Non salvato: " + (it.message ?: "riprova")) }
+                    }
+                }
+            }, geButtonParams())
+        }.show()
+    }
+
+    private fun today(): LocalDate = LocalDate.now(DealReader.zone)
+
+    private fun tone(level: ClientOutlook.Level): GeTone = when (level) {
+        ClientOutlook.Level.HIGH -> GeTone.DANGER
+        ClientOutlook.Level.WATCH -> GeTone.ACCENT
+        ClientOutlook.Level.GOOD -> GeTone.SUCCESS
+    }
+
+    private fun history(story: ClientStoryReader.Story) {
+        body.addView(geSecondaryButton("Cartella · Cantieri e documenti") { JobsiteFlow.folder?.invoke(this, clientId) }, geButtonParams())
         val totals = ClientStory.totals(story.quotes)
         body.addView(geStatRow(
             geStatTile("Accettati") { number, detail ->
@@ -146,9 +345,6 @@ class ClientStoryActivity : BaseGeActivity() {
                 detail.text = "da questo cliente"
             }
         ), geButtonParams(GeSpace.MD))
-
-        now(story)
-        mind(story)
 
         if (story.quotes.isEmpty()) body.addView(geEmptyState("Nessun preventivo", "Quelli intestati a questo cliente compariranno qui, divisi per esito."))
         ClientStory.Outcome.values().forEach { outcome ->
@@ -186,9 +382,7 @@ class ClientStoryActivity : BaseGeActivity() {
             geSecondaryButton("Chiama") { call(story.phone) },
             geSecondaryButton("WhatsApp") { whatsapp(story.phone) },
             geSecondaryButton("Dati") { details() }))
-        if (story.next.isNotBlank()) body.addView(geStatusRow(story.next, "A che punto siamo", "", GeTone.INFO), geButtonParams())
         body.addView(gePrimaryButton("Segna com'è andata") { ClientCheckInSheet.show(this, clientId) { load() } }, geButtonParams())
-        body.addView(geSecondaryButton("Cartella · Cantieri e documenti") { JobsiteFlow.folder?.invoke(this, clientId) }, geButtonParams())
     }
 
     private fun call(phone: String) {
@@ -227,10 +421,7 @@ class ClientStoryActivity : BaseGeActivity() {
                 }.show()
             })
         }
-        story.mind.firstOrNull { it.strong }?.let {
-            body.addView(geSignatureText("Consiglio. " + it.trait.advice, GeType.BODY_SM, true), geButtonParams())
-        }
-        body.addView(geSecondaryButton(if (story.answers.isBlank()) "Rispondi alle sei domande" else "Modifica le risposte") {
+        body.addView(geSecondaryButton(if (story.answers.isBlank()) "Rispondi alle domande del sopralluogo" else "Modifica le risposte") {
             ClientProfileSheet.show(this, story.localId) { load() }
         }, geButtonParams())
     }
@@ -308,12 +499,19 @@ class ClientStoryActivity : BaseGeActivity() {
     companion object {
         private const val ALL = "Tutto"
         private const val PAGE = 40
+        private const val EXTRA_FOCUS = "it.edilmilan.ge360.extra.CLIENT_FOCUS"
+        private const val NOW = "Adesso"
+        private const val TREND = "Andamento"
+        private const val ADVICE = "Consigli"
+        private val PAGES = listOf(NOW, TREND, ADVICE, "Storia")
+        private val AXIS = DateTimeFormatter.ofPattern("d/M", Locale.ITALIAN)
         private val SHORT = DateTimeFormatter.ofPattern("d MMM", Locale.ITALIAN)
         private val YEAR = DateTimeFormatter.ofPattern("d MMM yy", Locale.ITALIAN)
         private val LONG = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ITALIAN)
         private val FULL = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ITALIAN)
 
-        fun open(context: Context, clientId: String) = context.startActivity(
-            Intent(context, ClientStoryActivity::class.java).putExtra(Ge360Contracts.EXTRA_CLIENT_ID, clientId))
+        fun open(context: Context, clientId: String, focus: String = "") = context.startActivity(
+            Intent(context, ClientStoryActivity::class.java).putExtra(Ge360Contracts.EXTRA_CLIENT_ID, clientId)
+                .putExtra(EXTRA_FOCUS, focus))
     }
 }

@@ -357,4 +357,14 @@ Disegno: Figma, "GE360 App Unica - Motore cliente", https://www.figma.com/design
   Nessuna tabella o colonna nuova: tutto entra nel backup esistente.
 - Polso e temperatura scelta a mano non si vedono più nella scheda. I valori restano in archivio; la temperatura
   si cambia da "Modifica cliente" perché serve ancora agli auguri.
-- I segnali della trattativa (`ClientReading`) si segnano ancora dal pallino del preventivo inviato.
+- Con un preventivo in attesa lo stesso pannello segna anche che cosa dice della trattativa (`ClientFlow.saveSignal`), e sposta il ricontatto.
+- Profilo: "cosa vuole evitare" e "data importante" stanno nello stesso campo `profile`, codificati. Non entrano in `summary()`, che legge l'IA.
+
+## Previsioni, grafici e consigli del cliente (dicembre 2026)
+
+- La scheda ha quattro pagine: Adesso, Andamento, Consigli, Storia. Da preventivo e cantiere si apre su quel lavoro (`focusGe360Id`).
+- `ClientOutlook` ha tutte le regole e le soglie: extra senza conferma, contestazione, ritardo (giorni passati contro avanzamento),
+  fine lavori dopo la data del cliente, promesse scadute, rate chieste da 7 giorni, silenzio da 7 giorni. Ogni riga dice il fatto da cui nasce.
+- Probabilità di accettazione: solo la media dei preventivi conclusi dello stesso tipo, da 10 casi in su. Varianti ed extra non si contano.
+- `ClientOutlookReader` legge soltanto. Se un archivio non si apre, la scheda lo scrive.
+- I consigli si mettono in agenda con un tocco. Il margine non comprende le ore della squadra, come nella pagina Soldi.

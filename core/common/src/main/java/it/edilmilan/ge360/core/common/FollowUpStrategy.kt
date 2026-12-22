@@ -3,6 +3,7 @@ package it.edilmilan.ge360.core.common
 import java.text.NumberFormat
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
@@ -17,7 +18,12 @@ data class ClientProfile(
     val channel: Channel = Channel.UNKNOWN,
     val pace: Pace = Pace.UNKNOWN,
     val budget: Budget = Budget.UNKNOWN,
-    val style: Style = Style.UNKNOWN
+    val style: Style = Style.UNKNOWN,
+    /** Parole di Milan: restano nella scheda, non entrano in [summary] che viene letto dall'IA locale. */
+    val avoid: String = "",
+    val keyWhat: String = "",
+    /** AAAA-MM-GG, vuota se non l'ha detta. */
+    val keyDate: String = ""
 ) {
     /** Com'e' fatto quando decide. [cue] dice da cosa si riconosce: si segna quello che si e' visto. */
     enum class Style(val code: String, val label: String, val cue: String) {
@@ -50,8 +56,18 @@ data class ClientProfile(
     val isEmpty: Boolean get() = this == ClientProfile()
 
     fun encode(): String = listOf("decider" to decider.code, "priority" to priority.code, "channel" to channel.code,
-        "pace" to pace.code, "budget" to budget.code, "style" to style.code).filter { it.second.isNotBlank() }
+        "pace" to pace.code, "budget" to budget.code, "style" to style.code,
+        "avoid" to pack(avoid), "keyWhat" to pack(keyWhat), "keyDate" to (keyOn?.toString() ?: "")).filter { it.second.isNotBlank() }
         .joinToString(";") { "${it.first}=${it.second}" }
+
+    val keyOn: LocalDate? get() = runCatching { LocalDate.parse(keyDate) }.getOrNull()
+
+    /** "Vuole evitare: polvere in casa", "Data importante: trasloco, 31 marzo 2027". */
+    fun remember(): List<String> = listOfNotNull(
+        avoid.trim().takeIf { it.isNotEmpty() }?.let { "Vuole evitare: $it" },
+        listOfNotNull(keyWhat.trim().takeIf { it.isNotEmpty() },
+            keyOn?.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ITALIAN))).joinToString(", ")
+            .takeIf { it.isNotEmpty() }?.let { "Data importante: $it" })
 
     /** "Attenta al prezzo · decide in coppia · ci pensa" */
     fun summary(): String = listOfNotNull(
@@ -65,6 +81,11 @@ data class ClientProfile(
     ).joinToString(" · ").replaceFirstChar { it.uppercase() }
 
     companion object {
+        const val TEXT_MAX = 200
+        // Il testo libero puo' contenere ";" o "=", che separano le risposte.
+        private fun pack(text: String): String = java.net.URLEncoder.encode(text.trim().take(TEXT_MAX), "UTF-8")
+        private fun unpack(text: String?): String = runCatching { java.net.URLDecoder.decode(text.orEmpty(), "UTF-8") }.getOrDefault("")
+
         fun decode(value: String): ClientProfile {
             val map = value.split(';').mapNotNull { part ->
                 part.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() }
@@ -77,7 +98,9 @@ data class ClientProfile(
                 pick(Channel.values(), "channel", { it.code }, Channel.UNKNOWN),
                 pick(Pace.values(), "pace", { it.code }, Pace.UNKNOWN),
                 pick(Budget.values(), "budget", { it.code }, Budget.UNKNOWN),
-                pick(Style.values(), "style", { it.code }, Style.UNKNOWN)
+                pick(Style.values(), "style", { it.code }, Style.UNKNOWN),
+                unpack(map["avoid"]), unpack(map["keyWhat"]),
+                map["keyDate"].orEmpty().takeIf { runCatching { LocalDate.parse(it) }.isSuccess }.orEmpty()
             )
         }
     }
