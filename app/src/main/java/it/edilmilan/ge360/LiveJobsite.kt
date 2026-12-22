@@ -42,6 +42,8 @@ internal class LiveJobsite(
     val toggled = mutableSetOf<String>()
     var archiveKind: String? = null
     var archiveQuery = ""
+    /** Quello che stai scrivendo in «Serve in cantiere»: non si perde se la pagina si ridisegna. */
+    var needsDraft = ""
     fun alert(text: String) = Toast.makeText(screen, text, Toast.LENGTH_LONG).show()
 
     fun <T> write(work: () -> T, success: (T) -> Unit) {

@@ -146,6 +146,80 @@ internal object SiteDayStore {
         }
     }
 
+    /** Riconosce le cose scritte a mano in «Serve in cantiere», tra tutte quelle dei pacchetti. */
+    private const val NEED_NOTE = "Serve in cantiere"
+    private val openRequests = setOf(ResourceRequest.REQUESTED, "Approvato", "Disponibile")
+
+    fun knownNames(context: Context): Map<String, Kind> =
+        packs(context).values.flatten().associate { SiteDayPlanner.normalize(it.name) to it.kind }
+
+    /** Quello che serve ancora, piu' quello spuntato oggi (cosi' un tocco sbagliato si corregge). */
+    fun needs(context: Context, siteId: String, day: LocalDate): List<JobResource> = ToolsStore(context).use { it.jobResources(siteId) }
+        .filter { row ->
+            val state = SiteDayPlanner.stateOf(row.status)
+            if (state == SiteDayPlanner.State.ON_SITE) row.note == NEED_NOTE && Instant.ofEpochMilli(row.updatedAt).atZone(ZONE).toLocalDate() == day
+            else row.note == NEED_NOTE || state == SiteDayPlanner.State.TO_BUY || state == SiteDayPlanner.State.MISSING
+        }.sortedWith(compareBy({ needDone(it) }, { SiteDayPlanner.stateOf(it.status) != SiteDayPlanner.State.TO_BUY }, { SiteDayPlanner.normalize(it.name) }))
+
+    fun needDone(row: JobResource): Boolean = SiteDayPlanner.stateOf(row.status) == SiteDayPlanner.State.ON_SITE
+
+    fun addNeeds(context: Context, record: JobsiteRecord, needs: List<NeedsText.Need>) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val back = needs.map { SiteDayPlanner.key(record.ge360Id, it.kind, it.name) }.toSet()
+        prefs.edit().putStringSet(KEY_HIDDEN, hidden(context) - back).apply()
+        ToolsStore(context).use { tools ->
+            val present = tools.jobResources(record.ge360Id)
+            needs.forEach { need ->
+                val row = present.firstOrNull { SiteDayPlanner.normalize(it.name) == SiteDayPlanner.normalize(need.name) }
+                    ?: JobResource(jobsiteId = record.ge360Id, jobsiteCode = record.code, jobsiteTitle = record.displayTitle(), kind = kindOf(need.kind), name = need.name)
+                row.quantity = need.quantity
+                row.unit = need.unit
+                row.note = NEED_NOTE
+                place(tools, row, if (need.buy) SiteDayPlanner.State.TO_BUY else SiteDayPlanner.State.TO_LOAD)
+            }
+        }
+    }
+
+    fun setNeed(context: Context, siteId: String, resourceId: Long, state: SiteDayPlanner.State) = ToolsStore(context).use { tools ->
+        val row = tools.jobResources(siteId).firstOrNull { it.id == resourceId } ?: error("Voce non più in lista")
+        // Anche una voce nata altrove, una volta toccata qui, resta visibile per oggi.
+        row.note = NEED_NOTE
+        place(tools, row, state)
+    }
+
+    fun removeNeed(context: Context, siteId: String, resourceId: Long) = ToolsStore(context).use { tools ->
+        val row = tools.jobResources(siteId).firstOrNull { it.id == resourceId } ?: return@use
+        requestsOf(tools, row).filter { it.status in openRequests }.forEach { it.status = "Annullato"; tools.saveRequest(it) }
+        tools.deleteJobResource(row.id)
+    }
+
+    private fun requestsOf(tools: ToolsStore, row: JobResource) =
+        tools.requests(row.jobsiteId).filter { SiteDayPlanner.normalize(it.name) == SiteDayPlanner.normalize(row.name) }
+
+    /** Lo stato dell'attrezzo e la richiesta d'acquisto dicono sempre la stessa cosa. */
+    private fun place(tools: ToolsStore, row: JobResource, state: SiteDayPlanner.State) {
+        row.status = state.resourceStatus
+        tools.saveJobResource(row)
+        val open = requestsOf(tools, row).filter { it.status in openRequests }
+        when {
+            state != SiteDayPlanner.State.TO_BUY -> open.forEach {
+                it.status = if (state == SiteDayPlanner.State.ON_SITE) "Comprato" else "Annullato"
+                tools.saveRequest(it)
+            }
+            open.isEmpty() -> tools.saveRequest(ResourceRequest(jobsiteId = row.jobsiteId, jobsiteCode = row.jobsiteCode, jobsiteTitle = row.jobsiteTitle,
+                kind = row.kind, name = row.name, quantity = row.quantity, unit = row.unit, note = NEED_NOTE, urgent = true, requestedBy = NEED_NOTE))
+            else -> open.first().let { it.quantity = row.quantity; it.unit = row.unit; tools.saveRequest(it) }
+        }
+    }
+
+    /** Comprato da un'altra lista: resta da portare in cantiere. */
+    fun bought(tools: ToolsStore, request: ResourceRequest, bought: Boolean) = tools.jobResources(request.jobsiteId)
+        .filter { SiteDayPlanner.normalize(it.name) == SiteDayPlanner.normalize(request.name) }.forEach { row ->
+            val state = SiteDayPlanner.stateOf(row.status)
+            if (bought && state == SiteDayPlanner.State.TO_BUY) { row.status = "Comprato"; tools.saveJobResource(row) }
+            else if (!bought && row.status == "Comprato") { row.status = SiteDayPlanner.State.TO_BUY.resourceStatus; tools.saveJobResource(row) }
+        }
+
     /** Foto del cantiere scattate oggi (le scansioni di documenti non contano). */
     fun photosToday(context: Context, siteId: String, day: LocalDate): Int =
         GalleryStore(context).use { store ->

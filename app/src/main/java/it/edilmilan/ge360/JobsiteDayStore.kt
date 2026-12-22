@@ -1,9 +1,11 @@
 package it.edilmilan.ge360
 
 import android.content.Context
+import it.edilmilan.ge360.attrezzi.JobResource
 import it.edilmilan.ge360.cantieri.JobsiteMilestone
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
+import it.edilmilan.ge360.centrocantiere.JobsiteNote
 import it.edilmilan.ge360.centrocantiere.JobsiteTodoPolicy
 import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
 import it.edilmilan.ge360.centrocantiere.WorkflowStatuses
@@ -34,7 +36,8 @@ internal object JobsiteDayStore {
         val live: LiveDataSet, val site: SiteDayPlanner.Site, val focus: JobsiteToday.Focus, val people: List<Person>,
         val costs: List<Cost>, val photos: Int, val openTodos: Int, val alerts: List<JobsiteToday.Alert>,
         val doneToday: List<String>, val nextDay: LocalDate?, val nextPhases: List<SiteDayPlanner.PhaseDay>,
-        val load: SiteDayPlanner.SiteLoad?, val buy: List<String>, val report: DailyReport?
+        val load: SiteDayPlanner.SiteLoad?, val buy: List<String>, val report: DailyReport?,
+        val needs: List<JobResource>, val notes: List<JobsiteNote>, val todos: List<SiteDayPlanner.Task>
     ) {
         val closed: Boolean get() = report?.closed == true
         /** Motivo, se la giornata e' stata segnata come non lavorata. */
@@ -50,6 +53,8 @@ internal object JobsiteDayStore {
         val from = day.atStartOfDay(SiteDayStore.ZONE).toInstant().toEpochMilli()
         val until = day.plusDays(1).atStartOfDay(SiteDayStore.ZONE).toInstant().toEpochMilli()
         val (tasks, doneIds) = JobsiteWorkflowStore(context).use { it.tasks(id) to it.operationsCompletedIds(id, from, until) }
+        val notes = JobsiteWorkflowStore(context).use { it.notes(id) }
+        val needs = SiteDayStore.needs(context, id, day)
         val site = site(job, tasks)
         val focus = JobsiteToday.focus(site, day)
         val todos = tasks.filter { JobsiteTodoPolicy.isTodo(it) && JobsiteTodoPolicy.isOpen(it) }
@@ -62,7 +67,7 @@ internal object JobsiteDayStore {
                 .map { JobsiteToday.RateFact(it.title, LiveRules.euro(Money.cents(it.amount)), it.status == JobsiteMilestone.STATUS_TO_REQUEST, PaymentRates.threshold(it.note)) },
             progress = live.progress,
             firOpen = FirStore(context).use { it.summary(id).open },
-            buy = buy,
+            buy = others(buy, needs),
             todos = todos.filter { JobsiteTodoPolicy.urgent(it, day) }.map { it.title },
             pendingExtras = live.changes.count { it.pending != null },
             allDone = works.isNotEmpty() && works.all { it.done }))
@@ -71,7 +76,14 @@ internal object JobsiteDayStore {
         return Read(live, site, focus, people(context, id, day), costs(context, id, day, from, until), SiteDayStore.photosToday(context, id, day), todos.size,
             alerts, tasks.filter { it.ge360Id in doneIds && it.status == WorkflowStatuses.DONE }.map { it.title }, nextDay,
             nextDay?.let { date -> SiteDayPlanner.phasesOn(JobsiteToday.works(site), date).filterNot { it.done } }.orEmpty(),
-            nextDay?.let { date -> SiteDayStore.read(context, date).load.sites.firstOrNull { it.site.id == id } }, buy, report)
+            nextDay?.let { date -> SiteDayStore.read(context, date).load.sites.firstOrNull { it.site.id == id } }, buy, report,
+            needs, notes, todos.map(SiteDayStore::plannerTask).sortedBy { it.start ?: LocalDate.MAX })
+    }
+
+    /** Gli acquisti che non sono gia' scritti in «Serve in cantiere». */
+    fun others(buy: List<String>, needs: List<JobResource>): List<String> {
+        val shown = needs.map { PhaseSupplies.key(PhaseSupplies.packName(it.name)) }.toSet()
+        return buy.filter { PhaseSupplies.key(it) !in shown }
     }
 
     private fun site(job: JobsiteRecord, tasks: List<WorkflowTask>) = SiteDayPlanner.Site(job.ge360Id, job.code, job.displayTitle(),

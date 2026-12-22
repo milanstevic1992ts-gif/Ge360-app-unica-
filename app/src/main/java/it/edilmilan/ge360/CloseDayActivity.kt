@@ -204,12 +204,11 @@ class CloseDayActivity : BaseGeActivity() {
             "${load.lines.count { it.state == SiteDayPlanner.State.TO_LOAD }} cose da caricare", "Apri", GeTone.ACCENT) {
             startActivity(Intent(this, SiteLoadActivity::class.java).putExtra(SiteLoadActivity.EXTRA_DATE, date.toString()))
         })
-        if (data.buy.isNotEmpty()) body.addView(geStatusRow("Da comprare", JobsiteToday.shortList(data.buy), data.buy.size.toString(), GeTone.ACCENT) {
+        val buy = JobsiteDayStore.others(data.buy, data.needs)
+        if (buy.isNotEmpty()) body.addView(geStatusRow("Da comprare", JobsiteToday.shortList(buy), buy.size.toString(), GeTone.ACCENT) {
             startActivity(PhaseSuppliesActivity.launch(this, id))
         })
-        body.addView(geSoftButton("Manca qualcosa?") {
-            SiteDayUi.addSheet(this, listOf(data.live.site), data.nextPhases.firstOrNull()?.phase.orEmpty(), SiteDayPlanner.State.TO_BUY) { load() }
-        }, geButtonParams(GeSpace.MD))
+        body.addView(live.needsCard(data.live.site, data.needs))
     }
 
     private fun close(data: JobsiteDayStore.Read) {

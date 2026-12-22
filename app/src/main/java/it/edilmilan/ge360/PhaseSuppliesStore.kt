@@ -134,6 +134,7 @@ internal object PhaseSuppliesStore {
         val fresh = tools.requests(request.jobsiteId).firstOrNull { it.ge360Id == request.ge360Id } ?: error("Acquisto non più in lista")
         fresh.status = if (bought) "Comprato" else ResourceRequest.REQUESTED
         tools.saveRequest(fresh)
+        SiteDayStore.bought(tools, fresh, bought)
     }
 
     private fun notify(app: Context, job: JobsiteRecord, lines: List<String>) {

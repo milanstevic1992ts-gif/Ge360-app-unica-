@@ -5,9 +5,14 @@ import android.content.Intent
 import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
+import androidx.core.widget.doAfterTextChanged
+import it.edilmilan.ge360.attrezzi.JobResource
+import it.edilmilan.ge360.attrezzi.ResourceKind
 import it.edilmilan.ge360.cantieri.JobsiteProgressActivity
 import it.edilmilan.ge360.cantieri.JobsiteRecord
+import it.edilmilan.ge360.centrocantiere.JobsiteTodoActivity
 import it.edilmilan.ge360.centrocantiere.JobsiteTodoPolicy
 import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
 import it.edilmilan.ge360.core.common.Ge360Contracts
@@ -43,7 +48,7 @@ internal fun LiveJobsite.taskCard(title: String, subtitle: String, tasks: List<S
                                   extra: (LinearLayout) -> Unit = {}): View =
     screen.geSectionCard(title, subtitle) { card ->
         tasks.forEach { task ->
-            val detail = listOf(if (showPhase) task.phase + (task.start?.let { " · era per " + (task.end ?: it).format(pageDay) } ?: "") else "",
+            val detail = listOf(if (showPhase) task.phase + (task.start?.let { (if ((task.end ?: it).isBefore(SiteDayStore.today())) " · era per " else " · entro ") + (task.end ?: it).format(pageDay) } ?: "") else "",
                 if (task.status == BLOCKED) "Bloccata" else "",
                 if (task.photoRequired && !task.done) "Serve una foto" else "",
                 if (task.documentRequired && !task.done) "Serve un documento, per esempio il FIR" else "").filter { it.isNotBlank() }.joinToString(" · ")
@@ -83,10 +88,79 @@ internal fun LiveJobsite.presenceRows(body: LinearLayout, site: JobsiteRecord, p
     }
 }
 
+/**
+ * «Serve in cantiere»: si scrive tutto su una riga e diventa una lista da spuntare.
+ * Il tasto a destra dice se va portato o comprato, e lo cambia.
+ */
+internal fun LiveJobsite.needsCard(site: JobsiteRecord, needs: List<JobResource>): View = with(screen) {
+    val siteId = site.ge360Id // dentro le righe «id» sarebbe quello della View
+    val open = needs.count { !SiteDayStore.needDone(it) }
+    geSectionCard("Serve in cantiere", if (open == 0) "Scrivi tutto insieme: colla, metro, cacciavite" else if (open == 1) "1 cosa" else "$open cose") { card ->
+        val input = geInput("Cosa serve?", inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, initial = needsDraft)
+        fun add() {
+            val text = input.text.toString()
+            if (text.isBlank()) { input.error = "Scrivi cosa serve"; return }
+            write({
+                val rows = NeedsText.parse(text, SiteDayStore.knownNames(context))
+                require(rows.isNotEmpty()) { "Scrivi cosa serve" }
+                SiteDayStore.addNeeds(context, site, rows)
+                needsDraft = ""
+            }) {}
+        }
+        input.doAfterTextChanged { needsDraft = it.toString() }
+        input.imeOptions = EditorInfo.IME_ACTION_DONE
+        input.setOnEditorActionListener { _, action, _ -> if (action == EditorInfo.IME_ACTION_DONE) { add(); true } else false }
+        card.addView(input, geButtonParams(GeSpace.SM))
+        card.addView(geSoftButton("Aggiungi") { add() }, geButtonParams(GeSpace.SM))
+        needs.forEach { row ->
+            val done = SiteDayStore.needDone(row)
+            val state = SiteDayPlanner.stateOf(row.status)
+            val quantity = if (row.quantity == 1.0 && row.unit == "pz") "" else SiteDayPlanner.number(row.quantity) + " " + row.unit
+            card.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                addView(geCheckRow(row.name, quantity, done) {
+                    val back = if (row.kind == ResourceKind.TOOL) SiteDayPlanner.State.TO_LOAD else SiteDayPlanner.State.TO_BUY
+                    write({ SiteDayStore.setNeed(context, siteId, row.id, if (done) back else SiteDayPlanner.State.ON_SITE) }) {}
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                if (!done) addView(geLinkButton(if (state == SiteDayPlanner.State.TO_LOAD) "Da portare" else state.label) { needSheet(row, state) },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            })
+        }
+    }.apply { layoutParams = geButtonParams(GeSpace.MD) }
+}
+
+private fun LiveJobsite.needSheet(row: JobResource, state: SiteDayPlanner.State) = with(screen) {
+    geBottomSheet(row.name, "Dove la prendi?") { body, sheet ->
+        listOf(SiteDayPlanner.State.TO_LOAD to "Ce l'ho, è da portare", SiteDayPlanner.State.TO_BUY to "È da comprare").forEach { (choice, label) ->
+            body.addView((if (choice == state) gePrimaryButton("✓ $label") { sheet.dismiss() } else geSecondaryButton(label) {
+                write({ SiteDayStore.setNeed(context, id, row.id, choice) }) { sheet.dismiss() }
+            }), geButtonParams(GeSpace.SM))
+        }
+        body.addView(geLinkButton("Togli dalla lista") { write({ SiteDayStore.removeNeed(context, id, row.id) }) { sheet.dismiss() } }, geButtonParams(GeSpace.MD))
+    }.show()
+}
+
+/** Gli appunti si leggono in pagina: prima le cose da fare, poi gli ultimi due appunti. */
+internal fun LiveJobsite.notesBlock(body: LinearLayout, site: JobsiteRecord, data: JobsiteDayStore.Read) = with(screen) {
+    if (data.todos.isEmpty() && data.notes.isEmpty()) return@with
+    body.addView(geSectionLabel("Appunti e da fare"))
+    if (data.todos.isNotEmpty()) body.addView(taskCard("Da fare", "", data.todos.take(MAX_TODOS), showPhase = true))
+    data.notes.take(MAX_NOTES).forEach { note ->
+        body.addView(geStatusRow(note.text, (if (note.pinned) "Importante · " else "") + stampText(note.updatedAt), "›",
+            if (note.pinned) GeTone.ACCENT else GeTone.NEUTRAL) { JobsiteTodoActivity.open(this, site) })
+    }
+    val hidden = maxOf(0, data.todos.size - MAX_TODOS) + maxOf(0, data.notes.size - MAX_NOTES)
+    if (hidden > 0) body.addView(geLinkButton("Vedi tutti (altri $hidden)") { JobsiteTodoActivity.open(this, site) })
+}
+
+internal const val MAX_TODOS = 3
+private const val MAX_NOTES = 2
+
 /** Appunto veloce, o cosa da fare che resta in lista finche' non la spunti. */
 internal fun LiveJobsite.noteSheet(site: JobsiteRecord) = with(screen) {
     geBottomSheet("Nota", site.displayTitle()) { body, sheet ->
-        val kinds = listOf("Appunto", "Da fare", "Burocrazia")
+        val kinds = listOf("Appunto", "Cosa serve", "Da fare", "Burocrazia")
         var kind = kinds.first()
         body.addView(geFilterRow(kinds, kind) { kind = it })
         val text = geInput("Scrivi qui", singleLine = false, inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
@@ -96,7 +170,8 @@ internal fun LiveJobsite.noteSheet(site: JobsiteRecord) = with(screen) {
             if (value.isBlank()) { text.error = "Scrivi qualcosa"; return@gePrimaryButton }
             val chosen = kind
             write({
-                JobsiteWorkflowStore(context).use { store ->
+                if (chosen == "Cosa serve") SiteDayStore.addNeeds(context, site, NeedsText.parse(value, SiteDayStore.knownNames(context)))
+                else JobsiteWorkflowStore(context).use { store ->
                     if (chosen == kinds.first()) store.addNote(site.ge360Id, value)
                     else store.addTodo(site, value, if (chosen == "Burocrazia") JobsiteTodoPolicy.PHASE_PAPER else JobsiteTodoPolicy.PHASE_PRACTICAL, null)
                 }

@@ -12,8 +12,8 @@ import it.edilmilan.ge360.scanner.FirActivity
 import java.time.temporal.ChronoUnit
 
 /**
- * «Oggi»: la pagina che si apre per prima. Dall'alto: cosa fare, quattro tasti
- * per registrare, solo gli avvisi che chiedono qualcosa, chiusura giornata.
+ * «Oggi»: la pagina che si apre per prima. Dall'alto: cosa fare, cosa serve, quattro tasti
+ * per registrare, appunti, solo gli avvisi che chiedono qualcosa, chiusura giornata.
  */
 internal fun LiveJobsite.renderToday(body: LinearLayout, data: JobsiteDayStore.Read) = with(screen) {
     val site = data.live.site
@@ -27,9 +27,7 @@ internal fun LiveJobsite.renderToday(body: LinearLayout, data: JobsiteDayStore.R
     }
     focus.current.forEach { phase ->
         body.addView(taskCard(phase.phase, phase.dayLabel.replaceFirstChar { it.uppercase() } + if (phase.done) " · fatta" else "", phase.tasks) { card ->
-            card.addView(geCompactRow(
-                geSoftButton("Manca qualcosa?") { SiteDayUi.addSheet(this, listOf(site), phase.phase, SiteDayPlanner.State.TO_BUY) { reload() } },
-                geSecondaryButton("Materiali e fine fase") { startActivity(SiteDayPhaseActivity.launch(this, id, today, phase.phase)) }))
+            card.addView(geSecondaryButton("Materiali e fine fase") { startActivity(SiteDayPhaseActivity.launch(this, id, today, phase.phase)) })
         })
     }
     if (focus.undated.isNotEmpty()) body.addView(taskCard(focus.undated.first().phase, "Fasi senza date: questa è la prima da fare", focus.undated) { card ->
@@ -54,7 +52,8 @@ internal fun LiveJobsite.renderToday(body: LinearLayout, data: JobsiteDayStore.R
         }
     }
 
-    // 2. Registra
+    // 2. Cosa serve, poi registra
+    body.addView(needsCard(site, data.needs))
     body.addView(geSectionLabel("Registra"))
     val present = data.people.filter { it.timer || (it.hours ?: 0.0) > 0 }
     body.addView(geResponsiveTiles(listOf(
@@ -65,10 +64,12 @@ internal fun LiveJobsite.renderToday(body: LinearLayout, data: JobsiteDayStore.R
         geQuickTile("Spesa", if (data.spent > 0) LiveRules.euro(data.spent) + " oggi" else "Nessuna oggi", R.drawable.ic_today_expense) { openNewExpense(site) },
         geQuickTile("Nota", if (data.openTodos == 0) "Appunto" else "${data.openTodos} da fare", R.drawable.ic_today_note) { noteSheet(site) })))
 
+    notesBlock(body, site, data)
+
     // 3. Solo quello che serve
     body.addView(geSectionLabel("Serve la tua attenzione"))
-    // I ritardi sono gia' in alto, con le voci da spuntare.
-    val alerts = data.alerts.filterNot { it.kind == Kind.LATE }
+    // I ritardi e le poche cose da fare sono gia' in alto, con le voci da spuntare.
+    val alerts = data.alerts.filterNot { it.kind == Kind.LATE || it.kind == Kind.TODO && data.todos.size <= MAX_TODOS }
     if (alerts.isEmpty()) body.addView(geStatusRow("Niente in sospeso", "Nessuna rata, acquisto o documento da seguire", "", GeTone.SUCCESS))
     alerts.forEach { alert ->
         body.addView(geStatusRow(alert.title, alert.detail, alert.value.ifBlank { "›" }, if (alert.urgent) GeTone.DANGER else GeTone.ACCENT) {
