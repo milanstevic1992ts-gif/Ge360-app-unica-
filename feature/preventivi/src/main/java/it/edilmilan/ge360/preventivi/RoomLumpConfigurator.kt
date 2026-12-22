@@ -61,7 +61,7 @@ object RoomLumpConfigurator {
             else -> GeTone.NEUTRAL
         }))
         box.addView(TextView(box.context).apply {
-            text = LumpPriceCheck.NOTE
+            text = result.note
             textSize = GeType.CAPTION
             setTextColor(Ge360Brand.TextSecondary)
         })

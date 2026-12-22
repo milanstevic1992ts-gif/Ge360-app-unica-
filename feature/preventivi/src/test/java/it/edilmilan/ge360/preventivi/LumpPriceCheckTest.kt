@@ -44,7 +44,7 @@ class LumpPriceCheckTest {
         val r = LumpPriceCheck.check(s, prices, emptyList(), 5000.0)
         assertEquals(Tone.PARTIAL, r.tone)
         assertEquals(listOf(RoomLump.SETUP_TITLE, StandardWorkCatalog.byCode("CAP-02")!!.title, RoomLump.WASTE_TITLE), r.missing)
-        assertTrue(r.detail.contains("Non contati"))
+        assertTrue(r.note.startsWith("Non contati"))
         assertEquals(Tone.LOW, LumpPriceCheck.check(s, prices, emptyList(), 399.0).tone)
     }
 

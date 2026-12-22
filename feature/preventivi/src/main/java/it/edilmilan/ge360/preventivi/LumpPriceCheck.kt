@@ -24,7 +24,11 @@ object LumpPriceCheck {
 
     enum class Tone { LOW, OK, PARTIAL, EMPTY }
     data class Result(val listTotal: Double, val missing: List<String>, val tone: Tone, val title: String,
-                      val detail: String, val value: String)
+                      val detail: String, val value: String) {
+        /** Sotto la riga, per intero: la riga si ferma a due linee e taglierebbe i nomi. */
+        val note: String get() = (if (missing.isEmpty() || tone == Tone.EMPTY) "" else "Non contati, senza prezzo o misura: " +
+            missing.joinToString(", ") + ".\n") + NOTE
+    }
 
     /** Superfici stimate dai soli m² di pavimento. */
     fun surfacesFromFloor(floor: Double): List<SurveySurfaceRef> {
@@ -72,10 +76,8 @@ object LumpPriceCheck {
         }
         if (total <= 0.0) return Result(0.0, missing, Tone.EMPTY, "Confronto con il listino",
             if (refs.isEmpty()) "Scrivi i m² della stanza per vedere il confronto" else "Nessuno di questi lavori ha un prezzo nel listino", "")
-        val names = missing.take(3).joinToString(", ") + if (missing.size > 3) " e altri ${missing.size - 3}" else ""
         val base = if (missing.isEmpty()) "Listino ${euro(total)}" else "Contati ${euro(total)}"
-        val detail = listOf(base, source).filter { it.isNotEmpty() }.joinToString(" · ") +
-            if (missing.isEmpty()) "" else "\nNon contati: $names"
+        val detail = listOf(base, source).filter { it.isNotEmpty() }.joinToString(" · ")
         if (price == null || price <= 0.0) return Result(total, missing, Tone.PARTIAL,
             if (missing.isEmpty()) "Con il tuo listino" else "Listino parziale", detail, euro(total))
         val gap = SurveyEstimateContract.round2(price - total)
