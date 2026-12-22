@@ -8,7 +8,10 @@ import android.widget.ScrollView
 import it.edilmilan.ge360.agenda.AgendaEntry
 import it.edilmilan.ge360.agenda.AgendaStore
 import it.edilmilan.ge360.cantieri.JobsiteStore
+import it.edilmilan.ge360.clienti.ClientProfileSheet
+import it.edilmilan.ge360.clienti.ClientReactionSheet
 import it.edilmilan.ge360.clienti.ClientStore
+import it.edilmilan.ge360.core.common.ClientMind
 import it.edilmilan.ge360.core.common.ClientProfile
 import it.edilmilan.ge360.core.common.ClientReading
 import it.edilmilan.ge360.core.common.ClientStory
@@ -24,13 +27,21 @@ import java.util.Locale
 
 /** Raccoglie la storia di un cliente dagli archivi. Fuori dal thread della schermata. */
 internal object ClientStoryReader {
-    data class Story(val name: String, val deals: List<DealBoard.Deal>, val quotes: List<ClientStory.Quote>, val entries: List<ClientStory.Entry>)
+    data class Story(val name: String, val deals: List<DealBoard.Deal>, val quotes: List<ClientStory.Quote>, val entries: List<ClientStory.Entry>,
+                     val mood: ClientMind.Mood, val lastReaction: String, val mind: List<ClientMind.Seen>,
+                     /** Le risposte date da Milan nel profilo, in una riga. */
+                     val answers: String, val localId: Long)
 
     fun read(context: Context, clientId: String): Story {
         val zone = DealReader.zone
         fun date(at: Long): LocalDate = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
         val entries = mutableListOf<ClientStory.Entry>()
         val quotes = mutableListOf<ClientStory.Quote>()
+        var mood = ClientMind.Mood.UNKNOWN
+        var lastReaction = ""
+        var mind = emptyList<ClientMind.Seen>()
+        var answers = ""
+        var localId = 0L
         val name = ClientStore(context).use { clients ->
             val client = clients.getByGe360Id(clientId) ?: error("Cliente non trovato")
             val profile = ClientProfile.decode(client.profile)
@@ -52,10 +63,13 @@ internal object ClientStoryReader {
             }
             val numbers = quotes.map { it.number }.toSet()
             entries += facts.mapNotNull { ClientStory.factEntry(it.occurredAt, it.kind, it.description, numbers) }
-            entries += clients.interactions(client.id, 100).map {
-                ClientStory.Entry(it.createdAt, ClientStory.Kind.TEMPERATURE, "Relazione: " + it.signal.lowercase(),
-                    listOf(it.reason, it.detail, "polso ${it.pulseAfter}/100").filter { text -> text.isNotBlank() }.joinToString(" · "))
-            }
+            val reacted = clients.interactions(client.id, 100)
+            entries += ClientStory.moodEntries(reacted.map { ClientStory.Reacted(it.createdAt, it.signal, it.reason, it.detail) })
+            mood = ClientMind.mood(reacted.sortedBy { it.createdAt }.mapNotNull { ClientMind.Reaction.of(it.reason) })
+            lastReaction = reacted.sortedByDescending { it.createdAt }.firstOrNull { ClientMind.Reaction.of(it.reason) != null }?.reason.orEmpty()
+            mind = clients.mind(client)
+            answers = profile.summary()
+            localId = client.id
             entries += ClientStory.Entry(client.createdAt, ClientStory.Kind.CONTACT, "Cliente inserito", "")
             client.fullName()
         }
@@ -69,7 +83,8 @@ internal object ClientStoryReader {
             entries += JobsiteStore(context).use { it.list() }.filter { it.clientGe360Id == clientId }
                 .map { ClientStory.Entry(it.createdAt, ClientStory.Kind.CONTACT, "Cantiere aperto", it.displayTitle()) }
         }
-        return Story(name, DealReader.deals(context, clientId), quotes.sortedByDescending { it.since }, ClientStory.log(entries))
+        return Story(name, DealReader.deals(context, clientId), quotes.sortedByDescending { it.since }, ClientStory.log(entries),
+            mood, lastReaction, mind, answers, localId)
     }
 }
 
@@ -117,6 +132,9 @@ class ClientStoryActivity : BaseGeActivity() {
             }
         ), geButtonParams(GeSpace.MD))
 
+        now(story)
+        mind(story)
+
         if (story.quotes.isEmpty()) body.addView(geEmptyState("Nessun preventivo", "Quelli intestati a questo cliente compariranno qui, divisi per esito."))
         ClientStory.Outcome.values().forEach { outcome ->
             val rows = story.quotes.filter { it.outcome == outcome }
@@ -138,6 +156,41 @@ class ClientStoryActivity : BaseGeActivity() {
         })
         body.addView(list)
         log(list, story)
+    }
+
+    /** La temperatura dopo il si'. Finche' tratta c'e' quella della trattativa, piu' sotto. */
+    private fun now(story: ClientStoryReader.Story) {
+        body.addView(geSectionLabel("Com'è adesso"))
+        body.addView(geStatusRow(story.mood.label, if (story.lastReaction.isBlank()) "Segna qui sotto che cosa fa o dice durante i lavori"
+            else "Ultima cosa segnata: " + story.lastReaction.replaceFirstChar { it.lowercase() }, "", story.mood.tone()))
+        body.addView(geFilterRow(ClientMind.Reaction.values().map { it.label }, "") { label ->
+            ClientMind.Reaction.of(label)?.let { ClientReactionSheet.show(this, clientId, it) { load() } }
+        }, geButtonParams())
+    }
+
+    /** La mentalita': tratti con le prove e che cosa fare. Quello che si e' visto una volta sola resta un indizio. */
+    private fun mind(story: ClientStoryReader.Story) {
+        body.addView(geSectionLabel("Come ragiona"))
+        val headline = ClientMind.headline(story.mind)
+        body.addView(geSignatureText(headline.ifBlank { "Ancora da capire" }, GeType.H3, true))
+        if (story.answers.isNotBlank()) body.addView(geSignatureText("Dal sopralluogo: " + story.answers.replaceFirstChar { it.lowercase() }, GeType.BODY_SM))
+        if (story.mind.isEmpty()) body.addView(geSignatureText(
+            "Si costruisce da solo con quello che segni: in trattativa, in cantiere e quando paga.", GeType.BODY_SM))
+        story.mind.forEach { seen ->
+            body.addView(geStatusRow(seen.trait.label, seen.evidence(), if (seen.strong) "" else "indizio",
+                if (seen.strong) GeTone.ACCENT else GeTone.NEUTRAL) {
+                geBottomSheet(seen.trait.label, seen.evidence()) { box, _ ->
+                    box.addView(geSectionLabel("Come comportarti"))
+                    box.addView(geSignatureText(seen.trait.advice, GeType.BODY, true))
+                }.show()
+            })
+        }
+        story.mind.firstOrNull { it.strong }?.let {
+            body.addView(geSignatureText("Consiglio. " + it.trait.advice, GeType.BODY_SM, true), geButtonParams())
+        }
+        body.addView(geSecondaryButton(if (story.answers.isBlank()) "Rispondi alle sei domande" else "Modifica le risposte") {
+            ClientProfileSheet.show(this, story.localId) { load() }
+        }, geButtonParams())
     }
 
     private fun waiting(rows: List<ClientStory.Quote>, story: ClientStoryReader.Story) {
@@ -162,7 +215,7 @@ class ClientStoryActivity : BaseGeActivity() {
     }
 
     private fun row(entry: ClientStory.Entry) = geStatusRow(entry.title, entry.detail, day(entry.at),
-        entry.heat?.tone() ?: entry.outcome?.let(::tone) ?: GeTone.NEUTRAL) {
+        entry.heat?.tone() ?: entry.mood?.tone() ?: entry.outcome?.let(::tone) ?: GeTone.NEUTRAL) {
         // Nella riga ci stanno due righe di testo: qui si legge la nota intera.
         geBottomSheet(entry.title, Instant.ofEpochMilli(entry.at).atZone(DealReader.zone).format(FULL)) { box, sheet ->
             if (entry.detail.isNotBlank()) box.addView(geSignatureText(entry.detail, GeType.BODY, true))

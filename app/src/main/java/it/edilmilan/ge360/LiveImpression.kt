@@ -6,13 +6,11 @@ import android.widget.LinearLayout
 import androidx.core.widget.doAfterTextChanged
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.clienti.RelationshipRules
+import it.edilmilan.ge360.core.common.ClientMind
 import it.edilmilan.ge360.core.common.ui.*
 
-private val impressions = linkedMapOf(
-    "Contenta/o" to "Positivo", "Chiede dei tempi" to "Dubbioso",
-    "Preoccupata/o dal prezzo" to "Dubbioso", "Ha pagato puntuale" to "Positivo",
-    "Si lamenta" to "Negativo", "Ci consiglia ad altri" to "Positivo"
-)
+/** Le stesse reazioni della scheda cliente: qui si segnano dal cantiere. */
+private val impressions = ClientMind.Reaction.values().associate { it.label to it.relation }
 
 internal fun LiveJobsite.impressionChoices(data: LiveDataSet) =
     screen.geFilterRow(impressions.keys.toList(), "") { impression(data, it) }
@@ -25,7 +23,7 @@ private fun LiveJobsite.impression(data: LiveDataSet, initial: String) = with(sc
         val preview = geSignatureText("", GeType.H3, true)
         fun update() {
             val result = RelationshipRules.preview(person.pulse, person.temperature, impressions.getValue(reason))
-            preview.text = "Polso ${person.pulse} → ${result.pulse}\nTemperatura · ${result.temperature}"
+            preview.text = "Polso ${person.pulse} → ${result.pulse}"
         }
         body.addView(geFilterRow(impressions.keys.toList(), reason) { reason = it; update() })
         val note = geInput("Cosa ha detto?", singleLine = false)

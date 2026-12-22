@@ -16,6 +16,7 @@ import it.edilmilan.ge360.clienti.ClientFactualEventV1
 import it.edilmilan.ge360.clienti.ClientProfileSheet
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.common.ClientFlow
+import it.edilmilan.ge360.core.common.ClientProfile
 import it.edilmilan.ge360.core.common.ClientReading
 import it.edilmilan.ge360.core.common.FollowUpStrategy
 import it.edilmilan.ge360.core.common.ui.BaseGeActivity
@@ -113,7 +114,7 @@ class FollowUpStrategyActivity : BaseGeActivity() {
         hero.action.visibility = View.GONE
         body.addView(hero.root)
 
-        if (snap.facts.profile.isEmpty) body.addView(geSecondaryButton("Profilo non compilato: compilalo per una strategia migliore") {
+        if (ClientProfile.decode(snap.client.profile).isEmpty) body.addView(geSecondaryButton("Profilo non compilato: compilalo per una strategia migliore") {
             ClientProfileSheet.show(this, snap.client.id) { load() }
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.SM) })
 

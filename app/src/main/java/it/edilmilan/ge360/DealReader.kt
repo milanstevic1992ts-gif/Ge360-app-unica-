@@ -7,6 +7,7 @@ import it.edilmilan.ge360.agenda.AgendaStore
 import it.edilmilan.ge360.clienti.ClientFactualEventV1
 import it.edilmilan.ge360.clienti.ClientRecord
 import it.edilmilan.ge360.clienti.ClientStore
+import it.edilmilan.ge360.core.common.ClientMind
 import it.edilmilan.ge360.core.common.ClientProfile
 import it.edilmilan.ge360.core.common.ClientReading
 import it.edilmilan.ge360.core.common.DealBoard
@@ -85,7 +86,9 @@ internal object DealReader {
         return Snapshot(client, estimate, FollowUpStrategy.Facts(
             firstName = client.firstName.trim(), fullName = client.fullName(),
             estimateTitle = estimate.title, estimateNumber = estimate.number, total = estimate.finalTotal,
-            sentOn = date(sentAt), profile = ClientProfile.decode(client.profile), cheaperVariant = cheaper,
+            sentOn = date(sentAt), 
+            // Le risposte che mancano nel profilo vengono da quello che ha gia' fatto piu' volte.
+            profile = ClientMind.complete(ClientProfile.decode(client.profile), clients.mind(client)), cheaperVariant = cheaper,
             seen = seen(clients, client.ge360Id, estimate.number),
             validUntil = date(estimate.createdAt).plusDays(estimate.validityDays.toLong())
         ), tasks)

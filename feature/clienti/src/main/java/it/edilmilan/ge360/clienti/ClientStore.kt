@@ -23,6 +23,7 @@ import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
+import it.edilmilan.ge360.core.common.ClientMind
 import it.edilmilan.ge360.core.common.ClientStory
 import java.util.Locale
 import java.util.UUID
@@ -435,6 +436,20 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
             }
         }
         return rows
+    }
+
+    /** Tutto quello che dice come ragiona: trattative, reazioni in cantiere, motivi dei no. */
+    fun mind(client: ClientRecord): List<ClientMind.Seen> = ClientMind.traits(
+        ClientMind.facts(factualTimeline(client.ge360Id, 200).map { it.occurredAt to it.description }) +
+            interactions(client.id, 100).mapNotNull { row -> ClientMind.Reaction.of(row.reason)?.let { ClientMind.fact(row.createdAt, it) } })
+
+    /** Umore attuale dei clienti che hanno almeno una reazione segnata, letto in una volta sola. */
+    fun moods(): Map<Long, ClientMind.Mood> {
+        val out = mutableMapOf<Long, MutableList<ClientMind.Reaction>>()
+        readableDatabase.query("relationship_interactions", arrayOf("client_id", "reason"), null, null, null, null, "created_at, id").use { c ->
+            while (c.moveToNext()) ClientMind.Reaction.of(c.getString(1))?.let { out.getOrPut(c.getLong(0)) { mutableListOf() } += it }
+        }
+        return out.mapValues { ClientMind.mood(it.value) }
     }
 
     /** A factual, append-only history. It does not change temperature, pulse or AI profiling. */

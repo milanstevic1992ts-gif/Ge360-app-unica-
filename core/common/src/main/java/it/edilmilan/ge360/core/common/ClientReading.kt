@@ -48,6 +48,10 @@ object ClientReading {
         PREFIX + signal.label + " · preventivo " + estimateNumber.trim() +
             note.trim().let { if (it.isEmpty()) "" else "\n$it" }
 
+    /** Il segnale di una riga, di qualunque preventivo sia. */
+    fun signalOf(line: String): Signal? = if (!line.startsWith(PREFIX)) null
+        else Signal.values().firstOrNull { line.startsWith(PREFIX + it.label + " · preventivo ") }
+
     /** Null se la riga non e' un segnale di questo preventivo. */
     fun decode(description: String, estimateNumber: String): Signal? {
         val line = description.lineSequence().firstOrNull().orEmpty()

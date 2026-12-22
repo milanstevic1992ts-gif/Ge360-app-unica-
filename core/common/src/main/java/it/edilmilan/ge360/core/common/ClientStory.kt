@@ -34,7 +34,9 @@ object ClientStory {
 
     /** [heat] solo per le righe di temperatura della trattativa. */
     data class Entry(val at: Long, val kind: Kind, val title: String, val detail: String,
-                     val heat: ClientReading.Heat? = null, val outcome: Outcome? = null, val estimateGe360Id: String = "")
+                     val heat: ClientReading.Heat? = null, val outcome: Outcome? = null, val estimateGe360Id: String = "",
+                     /** Solo per le reazioni dopo il si'. */
+                     val mood: ClientMind.Mood? = null)
 
     data class Totals(val won: Int, val decided: Int, val wonValue: Double)
 
@@ -99,6 +101,29 @@ object ClientStory {
             Entry(mark.at, Kind.TEMPERATURE, title,
                 listOf(mark.signal.label, quote.work, mark.note.trim()).filter { it.isNotEmpty() }.joinToString(" · "),
                 heat = heat, estimateGe360Id = quote.estimateGe360Id)
+        }
+    }
+
+    /** Una reazione come salvata tra i segnali di relazione. */
+    data class Reacted(val at: Long, val relation: String, val reason: String, val detail: String)
+
+    /** Dopo il si' la temperatura continua: contento, tranquillo o teso, e che cosa l'ha cambiata. */
+    fun moodEntries(rows: List<Reacted>): List<Entry> {
+        val known = mutableListOf<ClientMind.Reaction>()
+        var before: ClientMind.Mood? = null
+        return rows.sortedBy { it.at }.map { row ->
+            val detail = row.detail.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · ")
+            val reaction = ClientMind.Reaction.of(row.reason) ?: return@map Entry(row.at, Kind.TEMPERATURE,
+                "Relazione: " + row.relation.lowercase(), listOf(row.reason, detail).filter { it.isNotBlank() }.joinToString(" · "))
+            known += reaction
+            val mood = ClientMind.mood(known)
+            val title = when (before) {
+                null -> "Cliente " + mood.label.lowercase()
+                mood -> "Resta " + mood.label.lowercase()
+                else -> "Da " + before!!.label.lowercase() + " a " + mood.label.lowercase()
+            }
+            before = mood
+            Entry(row.at, Kind.TEMPERATURE, title, listOf(reaction.label, detail).filter { it.isNotBlank() }.joinToString(" · "), mood = mood)
         }
     }
 

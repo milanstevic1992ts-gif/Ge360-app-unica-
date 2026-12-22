@@ -12,6 +12,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.google.android.material.card.MaterialCardView
+import it.edilmilan.ge360.core.common.ClientMind
 import it.edilmilan.ge360.core.common.ClientReading
 
 /** Colore della temperatura: lo stesso in Preventivi, scheda cliente e strategia. */
@@ -22,12 +23,22 @@ fun ClientReading.Heat.tone(): GeTone = when (this) {
     ClientReading.Heat.UNKNOWN -> GeTone.NEUTRAL
 }
 
+fun ClientMind.Mood.tone(): GeTone = when (this) {
+    ClientMind.Mood.HAPPY -> GeTone.SUCCESS
+    ClientMind.Mood.CALM -> GeTone.INFO
+    ClientMind.Mood.TENSE -> GeTone.DANGER
+    ClientMind.Mood.UNKNOWN -> GeTone.NEUTRAL
+}
+
+fun Context.geHeatDot(heat: ClientReading.Heat, of: String, onClick: () -> Unit): View =
+    geTemperatureDot(heat.tone(), heat.label, of, onClick)
+
 /** Pallino della temperatura: piccolo da vedere, ma con un'area da toccare di misura piena. */
-fun Context.geHeatDot(heat: ClientReading.Heat, of: String, onClick: () -> Unit): View = FrameLayout(this).apply {
+fun Context.geTemperatureDot(tone: GeTone, label: String, of: String, onClick: () -> Unit): View = FrameLayout(this).apply {
     Ge360Brand.sync(context)
-    contentDescription = "Temperatura ${heat.label}, $of. Tocca per i dettagli"
+    contentDescription = "Temperatura $label, $of. Tocca per i dettagli"
     addView(View(context).apply {
-        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(heat.tone().color()) }
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(tone.color()) }
     }, FrameLayout.LayoutParams(dp(GeSpace.MD), dp(GeSpace.MD), Gravity.CENTER))
     minimumWidth = dp(GeTouch.MINIMUM)
     minimumHeight = dp(GeTouch.MINIMUM)

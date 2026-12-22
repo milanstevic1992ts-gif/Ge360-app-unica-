@@ -332,3 +332,14 @@ Disegno: Figma, "Clienti · Storia del cliente", https://www.figma.com/design/NA
   relazione, sopralluoghi e cantieri. La temperatura dopo ogni segnale è ricalcolata da `ClientStory.heatEntries`.
 - La data di accettazione resta quella del sì, anche a lavoro completato. Per archivi vecchi senza storico vale l'ultima modifica.
 - Da ora ogni cambio manuale della temperatura della relazione lascia una riga nella storia; quelli precedenti non erano salvati.
+
+## Come ragiona il cliente (dicembre 2026)
+
+Disegno: stesso riquadro Figma "Clienti · Storia del cliente", sezioni "Com'è adesso" e "Come ragiona".
+
+- `ClientMind.Reaction`: che cosa fa o dice dopo il sì (entusiasta, contesta, ritardi, pagamenti…). Si segna da scheda cliente,
+  Storia o cantiere; è salvata tra i segnali di relazione già esistenti e muove il polso. Le etichette sono dati: non rinominarle.
+- `ClientMind.mood`: Contento, Tranquillo, Teso. Nell'elenco clienti il pallino mostra la trattativa se c'è, altrimenti questo.
+- `ClientMind.traits`: tratti ricavati da segnali, reazioni e motivi dei no, sempre con numero di volte e fatto. Una volta = indizio.
+  Solo comportamenti di lavoro: niente diagnosi, salute, opinioni o vita privata. Aspettare la banca non è un tratto.
+- `ClientMind.complete`: riempie le risposte lasciate vuote nel profilo solo con tratti visti almeno due volte. Le risposte di Milan vincono sempre.

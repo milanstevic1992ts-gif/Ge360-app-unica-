@@ -2,11 +2,17 @@ package it.edilmilan.ge360.clienti
 
 import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.core.common.ClientFlow
+import it.edilmilan.ge360.core.common.ClientMind
 import it.edilmilan.ge360.core.common.DealBoard
 import it.edilmilan.ge360.core.common.FollowUpStrategy
 import it.edilmilan.ge360.core.common.JobsiteFlow
 import it.edilmilan.ge360.core.common.ui.geDealRow
+import it.edilmilan.ge360.core.common.ui.geFilterRow
 import it.edilmilan.ge360.core.common.ui.geHeatDot
+import it.edilmilan.ge360.core.common.ui.geSignatureText
+import it.edilmilan.ge360.core.common.ui.geTemperatureDot
+import it.edilmilan.ge360.core.common.ui.GeType
+import it.edilmilan.ge360.core.common.ui.tone
 import it.edilmilan.ge360.core.common.ui.geLoad
 import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.Manifest
@@ -78,8 +84,9 @@ class ClientsActivity : AppCompatActivity() {
     }
 
     /** La trattativa piu' calda di ogni cliente: il pallino nell'elenco. */
-    private fun loadHeat() = geLoad({ ClientFlow.deals(this).orEmpty().filter { it.linked } }) { result ->
-        result.onSuccess { deals ->
+    private fun loadHeat() = geLoad({ ClientFlow.deals(this).orEmpty().filter { it.linked } to ClientStore(this).use { it.moods() } }) { result ->
+        result.onSuccess { (deals, moods) ->
+            adapter.moods = moods
             // Le trattative arrivano gia' dalla piu' calda: si tiene la prima di ciascuno.
             adapter.deals = deals.groupBy { it.clientGe360Id }.mapValues { it.value.first() }
             adapter.notifyDataSetChanged()
@@ -321,11 +328,13 @@ class ClientsActivity : AppCompatActivity() {
                 }
             }
         })
+        val mind = ClientMind.headline(store.mind(client))
+        body.addView(geSignatureText("Come ragiona · " + mind.ifBlank { "ancora da capire" }, GeType.BODY, true).apply { setPadding(0, dp(8), 0, 0) })
         // La temperatura della trattativa, diversa da quella della relazione qui sotto (scelta a mano).
         val deals = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(deals)
         loadDeals(deals, client.ge360Id)
-        body.addView(geSecondaryButton("Storia · preventivi, temperature e contatti") {
+        body.addView(geSecondaryButton("Storia · mentalità, preventivi e temperature") {
             ClientFlow.storyOpener?.invoke(this, client.ge360Id)
         })
         body.addView(TextView(this).apply {
@@ -362,9 +371,15 @@ class ClientsActivity : AppCompatActivity() {
         }
         body.addView(tempRow)
 
-        body.addView(sectionTitle("Segnale relazione"))
-        body.addView(wrapButtons(listOf("Positivo", "Curioso", "Neutro", "Dubbioso", "Negativo", "Teso")) { signal ->
-            showSignalDialog(clientId, signal)
+        body.addView(sectionTitle("Che cosa ha fatto o detto?"))
+        body.addView(geFilterRow(ClientMind.Reaction.values().map { it.label }, "") { label ->
+            ClientMind.Reaction.of(label)?.let { reaction ->
+                ClientReactionSheet.show(this, client.ge360Id, reaction) {
+                    backupAfterChange()
+                    detailSheet?.dismiss()
+                    showClientDetail(clientId)
+                }
+            }
         })
 
         body.addView(geSecondaryButton("+ Registra interazione") { showFactualEventDialog(client) })
@@ -473,30 +488,6 @@ class ClientsActivity : AppCompatActivity() {
             }
         }
         dialog.show()
-    }
-
-    private fun showSignalDialog(clientId: Long, signal: String) {
-        val reasons = listOf("Sopralluogo", "Telefonata", "WhatsApp", "Preventivo", "Trattativa", "Lavori", "Pagamento", "Altro")
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), 0)
-        }
-        val spinner = Spinner(this).apply { adapter = ArrayAdapter(this@ClientsActivity, android.R.layout.simple_spinner_dropdown_item, reasons) }
-        val detail = EditText(this).apply { hint = "Dettaglio o aneddoto facoltativo"; minLines = 3; gravity = Gravity.TOP }
-        content.addView(TextView(this).apply { text = "$signal · ${signed(RelationshipRules.deltaFor(signal))}"; setTypeface(typeface, Typeface.BOLD) })
-        content.addView(spinner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
-        content.addView(detail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(90)))
-        GeSheetBuilder(this)
-            .setTitle("Registra segnale")
-            .setView(content)
-            .setPositiveButton("Registra") { _, _ ->
-                val pulse = store.addInteraction(clientId, signal, spinner.selectedItem.toString(), detail.text.toString())
-                Toast.makeText(this, "Polso aggiornato: $pulse/100", Toast.LENGTH_SHORT).show()
-                loadClients()
-                backupAfterChange()
-            }
-            .setNegativeButton("Annulla", null)
-            .show()
     }
 
     private fun confirmDelete(id: Long, name: String) {
@@ -728,18 +719,20 @@ class ClientsActivity : AppCompatActivity() {
         return scroll
     }
 
-    private fun signed(delta: Int): String = if (delta > 0) "+$delta" else delta.toString()
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private inner class ClientListAdapter : BaseAdapter() {
         var items: List<ClientRecord> = emptyList()
         var deals: Map<String, DealBoard.Deal> = emptyMap()
+        var moods: Map<Long, ClientMind.Mood> = emptyMap()
         override fun getCount(): Int = items.size
         override fun getItem(position: Int): ClientRecord = items[position]
         override fun getItemId(position: Int): Long = items[position].id
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
             val client = items[position]
             val deal = deals[client.ge360Id]
+            // Chi tratta mostra la trattativa; chi ha gia' detto si', com'e' durante i lavori.
+            val mood = if (deal == null) moods[client.id] else null
             val card = (convertView as? MaterialCardView) ?: MaterialCardView(this@ClientsActivity).apply {
                 radius = dp(14).toFloat()
                 cardElevation = dp(1).toFloat()
@@ -755,7 +748,7 @@ class ClientsActivity : AppCompatActivity() {
                     setTypeface(typeface, Typeface.BOLD)
                 })
                 addView(TextView(this@ClientsActivity).apply {
-                    text = (deal?.let { "Trattativa ${it.heat.label.lowercase()} · " } ?: "") + "Relazione: ${client.temperature} · Polso ${client.pulse}/100${if (client.followUp.isBlank()) "" else " · Follow-up ${client.followUp}"}"
+                    text = (deal?.let { "Trattativa ${it.heat.label.lowercase()} · " } ?: mood?.let { it.label + " · " } ?: "") + "Relazione: ${client.temperature} · Polso ${client.pulse}/100${if (client.followUp.isBlank()) "" else " · Follow-up ${client.followUp}"}"
                     textSize = 13f
                     setPadding(0, dp(3), 0, 0)
                 })
@@ -772,6 +765,9 @@ class ClientsActivity : AppCompatActivity() {
                 // Senza focus, altrimenti la lista non riceve piu' il tocco sul cliente.
                 if (deal != null) addView(geHeatDot(deal.heat, client.fullName()) {
                     ClientFlow.dealSheet?.invoke(this@ClientsActivity, deal) { loadHeat() }
+                }.apply { isFocusable = false }, LinearLayout.LayoutParams(dp(48), dp(48)))
+                else if (mood != null) addView(geTemperatureDot(mood.tone(), mood.label, client.fullName()) {
+                    ClientFlow.storyOpener?.invoke(this@ClientsActivity, client.ge360Id)
                 }.apply { isFocusable = false }, LinearLayout.LayoutParams(dp(48), dp(48)))
             })
             card.setContentPadding(0, 0, 0, 0)
