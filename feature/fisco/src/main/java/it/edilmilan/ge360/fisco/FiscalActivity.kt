@@ -25,6 +25,8 @@ import java.text.NumberFormat
 import java.util.Locale
 
 class FiscalActivity : AppCompatActivity() {
+    private lateinit var precompila: (Map<String,Long>) -> Unit
+    private lateinit var registro: RegistroFisco
     private lateinit var finances: FinanceStore
     private lateinit var dataSummary: TextView
     private lateinit var resultView: TextView
@@ -37,6 +39,7 @@ class FiscalActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        registro = RegistroFisco(this, { calculate() }, { precompila(it) })
         finances = FinanceStore(this)
         setContentView(buildScreen())
         loadPrefs()
@@ -46,9 +49,11 @@ class FiscalActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (::dataSummary.isInitialized) calculate()
+        registro.aggiornaRegistro()
     }
 
     override fun onDestroy() {
+        registro.chiudi()
         if (::finances.isInitialized) finances.close()
         super.onDestroy()
     }
@@ -206,6 +211,13 @@ class FiscalActivity : AppCompatActivity() {
                 share.visibility = View.GONE
             }
         }
+        precompila = { map ->
+            if (body.visibility != View.VISIBLE) toggle.performClick()
+            map.forEach { (key, cents) ->
+                fields.getValue(key).second.setText(java.math.BigDecimal.valueOf(cents,2).toPlainString())
+            }
+            fields.getValue("ricavi").second.requestFocus()
+        }
         if (prefs.contains("ricavi")) compute()
     }
 
@@ -246,6 +258,7 @@ class FiscalActivity : AppCompatActivity() {
             })
         })
 
+        root.addView(card().apply { addView(registro.pannello()) })
         root.addView(ordinario())
         root.addView(sectionTitle("Confronto regimi · simulazione separata"))
         root.addView(sectionTitle("Ipotesi simulazione"))
