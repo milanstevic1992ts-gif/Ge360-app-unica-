@@ -71,7 +71,19 @@ internal object EstimateNorms {
         return EstimateNorm("bagno", "Riferimenti applicabili", refs.joinToString("; ") + ".")
     }
 
+    /** Ambiente a corpo: le norme dei lavori compresi, una volta ciascuna. */
+    private fun roomLump(item: EstimateItem): EstimateNorm? {
+        val texts = RoomLump.parts(item).filterNot(RoomLump::isLump).mapNotNull(::forItem).map { it.text.trim().removeSuffix(".") }.distinct()
+        return if (texts.isEmpty()) null else EstimateNorm("ambiente", "Riferimenti applicabili", texts.joinToString("; ") + ".")
+    }
+
+    /** Le chiavi delle norme usate: in un ambiente a corpo sono quelle di ogni lavoro compreso. */
+    fun keysFor(item: EstimateItem): Set<String> =
+        if (RoomLump.isLump(item)) RoomLump.parts(item).filterNot(RoomLump::isLump).mapNotNull { forItem(it)?.key }.toSet()
+        else setOfNotNull(forItem(item)?.key)
+
     fun forItem(item: EstimateItem): EstimateNorm? {
+        if (RoomLump.isLump(item)) return roomLump(item)
         if (item.priceListCode == BathroomTemplate.MAIN_CODE) return bathroom(item)
         // Prima il nome della voce (più affidabile), poi la descrizione.
         fun match(text: String): String? {

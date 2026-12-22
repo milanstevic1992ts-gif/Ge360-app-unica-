@@ -1208,7 +1208,7 @@ class EstimatesActivity : AppCompatActivity() {
         // Voice, packages and measurements remain one tap away in the tools menu.
         val extra = quickButton("Strumenti", secondary = true) {
             val options = mutableListOf("Detta a Jarvis", "Pacchetti di lavori", "Misure rapide ambienti",
-                "Lavorazione libera", "Bagno completo a corpo", "Terrazza", "Configuratori guidati", "Capitolato multiplo", "Sconto, maggiorazione, arrotondamento")
+                "Lavorazione libera", "Ambiente a corpo", "Bagno completo a corpo", "Terrazza", "Configuratori guidati", "Capitolato multiplo", "Sconto, maggiorazione, arrotondamento")
             val history = store.metricEvents(r.ge360Id)
             if (history.isNotEmpty()) options.add("Storico conferme metriche")
             if (r.id > 0) options.add("Chiedi a Jarvis · dati salvati")
@@ -1222,6 +1222,9 @@ class EstimatesActivity : AppCompatActivity() {
                         editQuickItem(item, r, metricConfirmations, isNew = true, priceMissing = true, roomSession = roomSession) {
                             r.items += item; roomFilter = null; changed()
                         }
+                    }
+                    "Ambiente a corpo" -> RoomLumpConfigurator.show(this, activeListPrices(), EstimateCart.rooms(r.items)) {
+                        r.items += it; roomFilter = null; changed()
                     }
                     "Bagno completo a corpo" -> BathroomConfigurator.show(this, r) { roomFilter = null; changed() }
                     "Terrazza" -> TerraceConfigurator.show(this, r) { roomFilter = null; changed() }
@@ -2025,7 +2028,7 @@ class EstimatesActivity : AppCompatActivity() {
                                      roomSession: QuickRoomSession, done: () -> Unit) {
         val measured = isMeasuredItem(item)
         val ordinary = EstimateCart.canOrganize(item, activePriceCodes, measured)
-        val actions = mutableListOf("Quantità e prezzo")
+        val actions = mutableListOf(if (RoomLump.isLump(item)) "Lavori e prezzo" else "Quantità e prezzo")
         if (measured) {
             actions[0] = "Apri voce collegata"
         } else {
@@ -2033,7 +2036,7 @@ class EstimatesActivity : AppCompatActivity() {
             if (ordinary) {
                 actions += "Duplica lavorazione"
                 actions += "Assegna ambiente"
-                actions += if (item.priceListCode.isBlank()) "Salva nel listino" else "Aggiorna prezzo nel listino"
+                if (!RoomLump.isLump(item)) actions += if (item.priceListCode.isBlank()) "Salva nel listino" else "Aggiorna prezzo nel listino"
                 val index = record.items.indexOfFirst { it.ge360Id == item.ge360Id }
                 if (index > 0) actions += "Sposta prima"
                 if (index in 0 until record.items.lastIndex) actions += "Sposta dopo"
@@ -2044,7 +2047,7 @@ class EstimatesActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this).setTitle(item.name).setItems(actions.toTypedArray()) { _, position ->
             when (actions[position]) {
-                "Quantità e prezzo", "Apri voce collegata" -> editQuickItem(item, record, confirmations, roomSession = roomSession, done = done)
+                "Quantità e prezzo", "Lavori e prezzo", "Apri voce collegata" -> editQuickItem(item, record, confirmations, roomSession = roomSession, done = done)
                 "Dettagli" -> editQuickItem(item, record, confirmations, done = done, openDetails = true)
                 "Duplica lavorazione" -> {
                     val copy = EstimateCart.duplicate(item, activePriceCodes, isMeasuredItem(item))
@@ -2111,6 +2114,8 @@ class EstimatesActivity : AppCompatActivity() {
                     .onFailure { toast(it.message ?: "Listino non aggiornato") }
             }.show()
     }
+
+    private fun activeListPrices(): List<PriceEntry> = store.priceList().filter { BathroomTemplate.offerable(it.code) }
 
     private fun isMeasuredItem(item: EstimateItem): Boolean =
         item.internalNote.contains(MeasuredEstimateDraftV1.SOURCE_MARKER) ||
@@ -2341,6 +2346,16 @@ class EstimatesActivity : AppCompatActivity() {
     ) {
         if (isMeasuredItem(item)) {
             editItem(item, confirmations, done = done)
+            return
+        }
+        // Ambiente a corpo: si riapre con i suoi lavori e il prezzo unico. "Dettagli" resta la scheda completa.
+        if (RoomLump.isLump(item) && !openDetails) {
+            RoomLumpConfigurator.show(this, activeListPrices(), EstimateCart.rooms(record.items), item) { edited ->
+                item.room = edited.room; item.description = edited.description; item.unitPrice = edited.unitPrice
+                item.internalNote = edited.internalNote; item.unit = edited.unit; item.priceMode = edited.priceMode
+                item.quantity = edited.quantity; item.total = edited.total
+                done()
+            }
             return
         }
         fun validTrial(value: EstimateItem): Boolean {
@@ -3441,6 +3456,17 @@ class EstimatesActivity : AppCompatActivity() {
             addView(quickText("Ambiente", 13, true).apply { setTextColor(Ge360Brand.TextSecondary) })
             addView(geFilterRow(roomOptions, room) { chosen -> room = chosen; refresh() })
         })
+        // Un prezzo solo per tutti: i lavori spuntati passano nell'ambiente a corpo.
+        body.addView(quickButton("Prezzo unico a corpo per tutti", secondary = true) {
+            if (picked.isEmpty()) return@quickButton
+            val works = picked.map { RoomLump.Work(it.item.priceListCode, it.item.name,
+                if (it.item.priceListCode.isBlank()) it.item.description else "") }
+            RoomLumpConfigurator.show(this, activeListPrices(), existingRooms, preset = works,
+                presetRoom = if (room == "Senza ambiente") "" else room) { item ->
+                dialog.dismiss()
+                onAdd(listOf(item))
+            }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         body.addView(cards)
         renderCards = {
             cards.removeAllViews()
@@ -3566,7 +3592,7 @@ class EstimatesActivity : AppCompatActivity() {
                     addView(LinearLayout(this@EstimatesActivity).apply {
                         orientation = LinearLayout.VERTICAL
                         setPadding(dp(12), dp(10), dp(12), dp(8))
-                        addView(quickText(item.name, 17, true))
+                        addView(quickText(RoomLump.listTitle(item), 17, true))
                         addView(quickText(detail, 13))
                         addView(quickText(if (item.optional || !item.included) "Fuori totale" else euro(item.total), 22, true))
                         addView(LinearLayout(this@EstimatesActivity).apply {

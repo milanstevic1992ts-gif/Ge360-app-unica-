@@ -25,6 +25,11 @@ object EstimatePaymentPlan {
         "finiture" to "finitur|siliconatur|sigillatur|pulizia finale|battiscop|tagli a 45|marmorin|tadelakt|spatolat|foglia|serrament|infiss|porte intern"
     ).map { (label, pattern) -> label to Regex("\\b(?:$pattern)") }
 
+    /** Posto della lavorazione nell'ordine di cantiere; i lavori non riconosciuti vanno in fondo. */
+    internal fun phaseIndex(title: String): Int = title.lowercase(Locale.ITALY).let { name ->
+        phases.indexOfFirst { it.second.containsMatchIn(name) }.takeIf { it >= 0 } ?: phases.size
+    }
+
     fun rates(record: EstimateRecord): List<Rate> {
         val items = record.items.filter { it.included && !it.optional }
         val pending = SimpleEstimatePricing.pendingItems(record).isNotEmpty()

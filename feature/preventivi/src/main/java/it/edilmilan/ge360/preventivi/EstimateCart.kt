@@ -29,7 +29,7 @@ internal object EstimateCart {
     fun canOrganize(item: EstimateItem, activePriceCodes: Set<String>, measured: Boolean): Boolean =
         !measured && !hasSourceMarker(item) && !isLinkedCode(item.priceListCode) &&
             !isStandaloneTechnical(item) &&
-            (item.priceListCode.isBlank() || item.priceListCode in activePriceCodes)
+            (item.priceListCode.isBlank() || item.priceListCode in activePriceCodes || RoomLump.isLump(item))
 
     fun duplicate(item: EstimateItem, activePriceCodes: Set<String>, measured: Boolean): EstimateItem? =
         if (!canOrganize(item, activePriceCodes, measured)) null

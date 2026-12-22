@@ -27,7 +27,7 @@ object EstimateLearningEngine {
         store.list().forEach { estimate ->
             if (!includeDrafts && estimate.status !in acceptedStatuses) return@forEach
             estimate.items.forEach { item ->
-                if (!item.included || item.optional || item.unitPrice <= 0 || item.category == "Prezzo ambiente") return@forEach
+                if (!item.included || item.optional || item.unitPrice <= 0 || item.category == "Prezzo ambiente" || RoomLump.isLump(item)) return@forEach
                 val key = canonicalKey(item)
                 samples.getOrPut(key) { mutableListOf() } += Sample(item.name, item.unit, item.unitPrice, estimate.updatedAt)
             }

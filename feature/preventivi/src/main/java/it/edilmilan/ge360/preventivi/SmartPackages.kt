@@ -58,7 +58,7 @@ internal object SmartPackages {
 
     fun hasBundledWork(items: List<EstimateItem>): Boolean =
         items.any { it.included && !it.optional && (it.priceListCode in bundledCodes ||
-            it.category == "Prezzo ambiente" || it.priceListCode.startsWith("BAGNO-")) }
+            it.category == "Prezzo ambiente" || RoomLump.isLump(it) || it.priceListCode.startsWith("BAGNO-")) }
 
     /** Reject all if any selected row is invalid or conflicts, never partially append. */
     fun build(selections: List<PackageSelection>, existing: List<EstimateItem>): List<EstimateItem> {

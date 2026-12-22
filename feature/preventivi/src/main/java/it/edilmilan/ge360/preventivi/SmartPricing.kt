@@ -34,7 +34,7 @@ internal class SmartPricing(samples: List<SavedWorkPrice>) {
             return sample.status in statuses && item.included && !item.optional &&
                 item.unitPrice.isFinite() && item.unitPrice > 0 && item.name.isNotBlank() &&
                 item.quantity.isFinite() && (body(item) || item.quantity > 0) &&
-                item.category != "Prezzo ambiente" &&
+                item.category != "Prezzo ambiente" && !RoomLump.isLump(item) &&
                 !item.priceListCode.startsWith("ROOM") && !item.priceListCode.startsWith("BAGNO-") &&
                 !item.internalNote.contains("GE360_", ignoreCase = true) &&
                 !item.internalNote.contains("Copia informativa: la metratura", ignoreCase = true) &&

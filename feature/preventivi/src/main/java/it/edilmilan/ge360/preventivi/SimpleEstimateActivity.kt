@@ -460,6 +460,12 @@ class SimpleEstimateActivity : BaseGeActivity() {
             filled = record.surveyId.isNotBlank(),
             onClick = { openSurvey() }
         ), lp(top = GeSpace.SM))
+        body.addView(choiceCard(
+            title = "Ambiente a corpo",
+            detail = "Spunta tutti i lavori della stanza e metti un prezzo solo",
+            filled = true,
+            onClick = { openRoomLump() }
+        ), lp(top = GeSpace.SM))
         body.addView(geSearchInput("Cerca un lavoro, es. piastrelle").apply {
             setText(query)
             doAfterTextChanged {
@@ -490,6 +496,21 @@ class SimpleEstimateActivity : BaseGeActivity() {
             .onFailure { toast("Il rilievo non è disponibile in questa versione dell'app") }
     }
 
+    /** Piu' lavori della stessa stanza con un prezzo unico: nel preventivo e' una voce sola. */
+    private fun openRoomLump(existing: EstimateItem? = null) {
+        hideKeyboard()
+        RoomLumpConfigurator.show(this, prices, EstimateCart.rooms(record.items), existing,
+            onRemove = existing?.let { item -> {
+                editing = item.copy()
+                confirmRemove()
+            } }) { item ->
+            val index = record.items.indexOfFirst { it.ge360Id == item.ge360Id }
+            if (index >= 0) record.items[index] = item else record.items.add(item)
+            recalc()
+            render(scrollTop = false)
+        }
+    }
+
     private fun addSurveyLines(json: String) {
         val lines = SurveyEstimateLine.listFromJson(json).filter { it.valid() }
         if (lines.isEmpty()) return
@@ -512,7 +533,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
         if (inEstimate.isNotEmpty()) {
             box.addView(sectionTitle("Nel preventivo (${record.items.size})"), lp(top = GeSpace.MD))
             inEstimate.forEach { item ->
-                box.addView(workRow(item.name.ifBlank { "Lavoro senza nome" }, SimpleEstimatePricing.lineLabel(item),
+                box.addView(workRow(RoomLump.listTitle(item).ifBlank { "Lavoro senza nome" }, SimpleEstimatePricing.lineLabel(item),
                     selected = true, warning = SimpleEstimatePricing.isToDefine(item), action = "Tocca per modificare") {
                     openItem(item, isNew = false)
                 }, lp(top = GeSpace.SM))
@@ -611,6 +632,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
 
     private fun openItem(item: EstimateItem, isNew: Boolean) {
         hideKeyboard()
+        if (RoomLump.isLump(item)) { openRoomLump(item); return }
         editing = item.copy()
         editingIsNew = isNew
         editMode = SimpleEstimatePricing.modeOf(item)
@@ -810,7 +832,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
         val item = editing ?: return
         AlertDialog.Builder(this)
             .setTitle("Togliere il lavoro?")
-            .setMessage("«${item.name}» non sarà più nel preventivo.")
+            .setMessage("«${RoomLump.listTitle(item)}» non sarà più nel preventivo.")
             .setPositiveButton("Togli") { _, _ ->
                 record.items.removeAll { it.ge360Id == item.ge360Id }
                 recalc()
@@ -952,7 +974,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
         }
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(label(item.name, GeType.BODY, bold = true))
+            addView(label(RoomLump.listTitle(item), GeType.BODY, bold = true))
             addView(label(detail, GeType.BODY_SM, color = Ge360Brand.TextSecondary))
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addView(label(if (pending) "da definire" else SimpleEstimatePricing.money(item.total), GeType.BODY,
@@ -1034,7 +1056,7 @@ class SimpleEstimateActivity : BaseGeActivity() {
         if (pending.isNotEmpty()) {
             AlertDialog.Builder(this)
                 .setTitle("Lavorazioni da completare")
-                .setMessage("Prima di inviare completa queste voci: " + pending.joinToString(", ") { it.name } + ".")
+                .setMessage("Prima di inviare completa queste voci: " + pending.joinToString(", ") { RoomLump.listTitle(it) } + ".")
                 .setPositiveButton("Completa ora") { _, _ -> openItem(pending.first(), isNew = false) }
                 .setNegativeButton("Annulla", null)
                 .show()

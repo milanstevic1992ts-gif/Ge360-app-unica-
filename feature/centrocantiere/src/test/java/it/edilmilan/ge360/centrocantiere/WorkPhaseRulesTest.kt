@@ -2,6 +2,7 @@ package it.edilmilan.ge360.centrocantiere
 
 import it.edilmilan.ge360.preventivi.BathroomTemplate
 import it.edilmilan.ge360.preventivi.EstimateItem
+import it.edilmilan.ge360.preventivi.RoomLump
 import it.edilmilan.ge360.preventivi.StandardWorkCatalog
 import it.edilmilan.ge360.preventivi.TerraceTemplate
 import org.junit.Assert.*
@@ -29,6 +30,13 @@ class WorkPhaseRulesTest {
         assertTrue(all.none(WorkPhaseRules::isOthersWork))
         assertEquals(2, all.count { it.phase == "Impianti" })
         assertEquals("Intervento dell'elettricista", WorkPhaseRules.tasks(bath(BathroomTemplate.Options(plumbing = true))).single(WorkPhaseRules::isOthersWork).title)
+    }
+
+    @Test fun roomLumpBecomesItsWorksWithoutLosingMoney() {
+        val spec = RoomLump.Spec(listOf("CAP-02", "CAP-14", "CAP-09").map { RoomLump.Work(it, StandardWorkCatalog.byCode(it)!!.title) })
+        val item = RoomLump.item(spec, "Cucina", 3000.0)
+        assertEquals(listOf("Allestimento", "Demolizione", "Posa", "Finiture", "Smaltimento"), WorkPhaseRules.tasks(item).map { it.phase })
+        assertEquals(3000.0, WorkPhaseRules.values(item).sumOf { it.second }, 0.001)
     }
 
     @Test fun bathroomValueIsSplitWithoutLosingMoney() {

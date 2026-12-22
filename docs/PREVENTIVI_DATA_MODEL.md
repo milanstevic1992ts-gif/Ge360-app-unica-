@@ -255,3 +255,17 @@ UNI EN 13963:2014, UNI EN 998-1, UNI EN 998-2, UNI EN 13914-2:2016, UNI EN 13300
 UNI EN ISO 13788:2013, UNI EN 1062-1 (pittura esterna terrazza).
 Anche le voci del listino, quelle riconosciute dal nome e quelle della terrazza
 portano i loro riferimenti.
+
+## Ambiente a corpo (dicembre 2026)
+
+Più lavorazioni della stessa stanza con un prezzo unico, invece di un prezzo per lavoro.
+
+- È una sola voce (`priceListCode = AMBIENTE-CORPO`), come il bagno a corpo. Nessuna colonna nuova: le scelte
+  stanno in una riga della nota interna, `[AMBIENTE A CORPO] {json}`. Regole in `RoomLump`, pannello in `RoomLumpConfigurator`.
+- Allestimento cantiere e smaltimento rifiuti sono compresi di default e si possono spegnere; la pulizia finale si può accendere.
+  Se lo smaltimento è spento, il preventivo scrive che non è compreso.
+- Senza prezzo la voce resta "da definire" e il preventivo in bozza.
+- Si apre dal preventivo semplice ("Ambiente a corpo"), dal carrello (Strumenti, oppure "Prezzo unico a corpo per tutti"
+  dopo aver spuntato i lavori) e dal rilievo ("Un prezzo unico a corpo"). Dal rilievo resta il collegamento alla pianta.
+- Nel PDF ogni lavoro compreso ha titolo, descrizione e norme; in cantiere torna una voce con la sua fase
+  e il valore a corpo si divide tra le fasi con pesi stimati (`WorkPhaseRules`).

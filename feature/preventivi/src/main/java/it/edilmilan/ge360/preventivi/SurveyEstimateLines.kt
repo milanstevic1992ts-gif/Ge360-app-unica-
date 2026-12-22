@@ -104,7 +104,9 @@ data class SurveyEstimateLine(
     val mode: SimplePriceMode,
     val unit: String,
     val price: Double,
-    val surfaces: List<SurveySurfaceRef>
+    val surfaces: List<SurveySurfaceRef>,
+    /** Prezzo unico: tutti i lavori scelti su queste superfici, in una voce a corpo ([RoomLump]). */
+    val lump: RoomLump.Spec? = null
 ) {
     val quantity: Double
         get() = if (mode == SimplePriceMode.LUMP_SUM) 1.0
@@ -119,19 +121,25 @@ data class SurveyEstimateLine(
             require(unit == SurveyEstimateContract.UNIT_AREA || unit == SurveyEstimateContract.UNIT_LENGTH)
             require(surfaces.all { it.unit == unit })
         }
-        require(SimpleEstimatePricing.problem(mode, quantity, price) == null)
+        if (lump != null) {
+            // Il prezzo unico si puo' mettere dopo: la voce resta da completare.
+            require(mode == SimplePriceMode.LUMP_SUM && RoomLump.normalized(lump).works.isNotEmpty())
+            require(price.isFinite() && price >= 0.0 && price <= SimpleEstimatePricing.MAX_VALUE)
+        } else require(SimpleEstimatePricing.problem(mode, quantity, price) == null)
         true
     }.getOrDefault(false)
 
     /** La voce del preventivo. Passa dalle stesse regole del flusso semplice. */
     fun toEstimateItem(): EstimateItem {
         require(valid()) { "Riga dal rilievo non valida" }
+        val rooms = surfaces.map { it.roomLabel.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", ")
+        lump?.let { return RoomLump.item(it, rooms, price, EstimateItem(ge360Id = id, internalNote = sourceNote())) }
         val item = EstimateItem(
             ge360Id = id,
             category = SurveyEstimateContract.CATEGORY,
             name = workName.trim(),
             description = WorkDescriptions.long(workCode, workName),
-            room = surfaces.map { it.roomLabel.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", "),
+            room = rooms,
             internalNote = sourceNote()
         )
         SimpleEstimatePricing.apply(item, mode, quantity, unit, price)
@@ -152,6 +160,7 @@ data class SurveyEstimateLine(
         .put("unit", unit)
         .put("price", price)
         .put("surfaces", JSONArray(surfaces.map { it.toJson() }))
+        .apply { lump?.let { put("lump", RoomLump.toJson(it)) } }
 
     companion object {
         fun fromJson(o: JSONObject): SurveyEstimateLine {
@@ -163,7 +172,8 @@ data class SurveyEstimateLine(
                 mode = SimplePriceMode.valueOf(o.getString("mode")),
                 unit = o.getString("unit"),
                 price = o.optDouble("price", 0.0),
-                surfaces = (0 until array.length()).map { SurveySurfaceRef.fromJson(array.getJSONObject(it)) }
+                surfaces = (0 until array.length()).map { SurveySurfaceRef.fromJson(array.getJSONObject(it)) },
+                lump = o.optJSONObject("lump")?.let(RoomLump::fromJson)
             )
         }
 
@@ -185,6 +195,14 @@ data class SurveyEstimateLine(
  * riga a corpo che copre tutte le superfici.
  */
 object SurveyLineBuilder {
+    /** Prezzo unico: una riga sola per tutti i lavori e tutte le superfici scelte. */
+    fun buildLump(surfaces: List<SurveySurfaceRef>, spec: RoomLump.Spec, price: Double?,
+                  newId: () -> String = { UUID.randomUUID().toString() }): SurveyEstimateLine {
+        require(surfaces.isNotEmpty()) { "Scegli almeno una superficie" }
+        return SurveyEstimateLine(newId(), RoomLump.CODE, RoomLump.TITLE, SimplePriceMode.LUMP_SUM,
+            SurveyEstimateContract.UNIT_LUMP, price ?: 0.0, surfaces, RoomLump.normalized(spec))
+    }
+
     fun build(
         surfaces: List<SurveySurfaceRef>,
         workCode: String,
@@ -218,8 +236,9 @@ object SurveyLineBuilder {
 object SurveyEstimateLinks {
     fun planIdsOfItem(item: EstimateItem): Set<String> = runCatching {
         // Il prezzo in sospeso aggiunge una riga prima della sorgente del rilievo.
-        val note = item.internalNote.removePrefix(SimpleEstimatePricing.TO_DEFINE_MARKER + "\n")
-        if (!note.startsWith(SurveyEstimateContract.SOURCE_MARKER)) return@runCatching emptySet<String>()
+        // Anche le scelte di un ambiente a corpo stanno su una riga loro.
+        val note = item.internalNote.lineSequence().firstOrNull { it.startsWith(SurveyEstimateContract.SOURCE_MARKER) }
+            ?: return@runCatching emptySet<String>()
         val array = JSONObject(note.removePrefix(SurveyEstimateContract.SOURCE_MARKER)).getJSONArray("surfaces")
         (0 until array.length())
             .map { array.getJSONObject(it).optString("plan") }

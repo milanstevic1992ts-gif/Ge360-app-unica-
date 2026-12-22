@@ -36,6 +36,8 @@ import it.edilmilan.ge360.core.common.ui.geInput
 import it.edilmilan.ge360.core.common.ui.gePrimaryButton
 import it.edilmilan.ge360.core.common.ui.geSearchInput
 import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.preventivi.RoomLump
+import it.edilmilan.ge360.preventivi.RoomLumpConfigurator
 import it.edilmilan.ge360.preventivi.SimpleEstimatePricing
 import it.edilmilan.ge360.preventivi.SimplePriceMode
 import it.edilmilan.ge360.preventivi.StandardWorkCatalog
@@ -78,6 +80,10 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
     /** Figma "RL·1": piu' lavori sulle stesse superfici, ognuno con il suo prezzo. */
     private class Pick(val entry: StandardWorkEntry, var lump: Boolean, var priceText: String)
     private val chosenWorks = linkedMapOf<String, Pick>()
+    /** Un prezzo solo per tutti i lavori scelti, invece di uno per lavoro. L'ultima scelta si ricorda. */
+    private var singlePrice = false
+    private var singlePriceText = ""
+    private var services = RoomLump.Spec()
     /** Prezzi del listino per codice, letti una volta: servono a precompilare. */
     private val listPrices: Map<String, Double> by lazy {
         runCatching {
@@ -103,6 +109,7 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = FloorPlanStore(applicationContext)
+        singlePrice = runCatching { priceMemory().getBoolean(KEY_SINGLE_PRICE, false) }.getOrDefault(false)
         setContentView(buildFrame())
         val plans = store.list()
         hasManyPlans = plans.size > 1
@@ -539,8 +546,8 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
             return
         }
         header("Scegli i lavori", "${refs.size} superfici · ${totalText(refs)}")
-        body.addView(label("Spunta tutti i lavori da fare su queste superfici: ognuno diventa una voce, " +
-            "con la quantità calcolata dal rilievo.", GeType.BODY_SM, color = Ge360Brand.TextSecondary), lp(top = GeSpace.XS))
+        body.addView(label(if (singlePrice) "Spunta tutti i lavori da fare su queste superfici: vanno in una voce sola, con un prezzo unico."
+            else "Spunta tutti i lavori da fare su queste superfici: ognuno diventa una voce, con la quantità calcolata dal rilievo.", GeType.BODY_SM, color = Ge360Brand.TextSecondary), lp(top = GeSpace.XS))
 
         if (refs.any { isWall(it.surface) }) {
             body.addView(label("Altezza delle pareti", GeType.H3, bold = true, color = Ge360Brand.ForestDark),
@@ -563,6 +570,23 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
                     doAfterTextChanged { wallHeightText = it?.toString().orEmpty(); updateWorkFooter() }
                 }, lp(top = GeSpace.XS))
             }
+        }
+
+        body.addView(label("Come ti fai pagare", GeType.H3, bold = true, color = Ge360Brand.ForestDark), lp(top = GeSpace.LG))
+        body.addView(geFilterRow(listOf(PRICE_SINGLE, PRICE_EACH), if (singlePrice) PRICE_SINGLE else PRICE_EACH) {
+            singlePrice = it == PRICE_SINGLE
+            runCatching { priceMemory().edit().putBoolean(KEY_SINGLE_PRICE, singlePrice).apply() }
+            render(scrollTop = false)
+        }, lp(top = GeSpace.XS))
+        if (singlePrice) {
+            RoomLumpConfigurator.addServiceSwitches(body, { services }) { services = it }
+            body.addView(label("Prezzo a corpo per tutti i lavori", GeType.BODY_SM, bold = true,
+                color = Ge360Brand.TextSecondary), lp(top = GeSpace.SM))
+            body.addView(geInput(hint = "€ · puoi metterlo dopo", inputType = InputType.TYPE_CLASS_NUMBER or
+                InputType.TYPE_NUMBER_FLAG_DECIMAL, initial = singlePriceText).apply {
+                contentDescription = "Prezzo unico a corpo"
+                doAfterTextChanged { singlePriceText = it?.toString().orEmpty(); updateWorkFooter() }
+            }, lp(top = GeSpace.XS))
         }
 
         // I lavori gia' spuntati, in cima, con il loro prezzo.
@@ -595,7 +619,8 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         if (screen != SCREEN_WORK) return
         footer.removeAllViews()
         val refs = effectiveRefs()
-        val known = chosenWorks.values.sumOf { pick -> lineTotal(pick, refs) ?: 0.0 }
+        val known = if (singlePrice) SimpleEstimatePricing.parseNumber(singlePriceText) ?: 0.0
+            else chosenWorks.values.sumOf { pick -> lineTotal(pick, refs) ?: 0.0 }
         if (chosenWorks.isNotEmpty()) footer.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(label(if (chosenWorks.size == 1) "1 lavoro" else "${chosenWorks.size} lavori", GeType.BODY, bold = true),
@@ -604,7 +629,7 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         }, lp(top = 0))
         val n = chosenWorks.size
         footer.addView(gePrimaryButton(when (n) { 0 -> "Spunta almeno un lavoro"; 1 -> "Aggiungi 1 voce al preventivo"
-            else -> "Aggiungi $n lavori al preventivo" }) { addToEstimate() }
+            else -> if (singlePrice) "Aggiungi $n lavori a corpo" else "Aggiungi $n lavori al preventivo" }) { addToEstimate() }
             .apply { isEnabled = n > 0 },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(GeTouch.COMFORTABLE)).apply { topMargin = dp(GeSpace.XS) })
         footer.addView(geSecondaryButton("Indietro") { goBack() },
@@ -613,6 +638,7 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
             })
     }
 
+    private fun priceMemory() = getSharedPreferences("ge360_survey_picker", MODE_PRIVATE)
     private fun euro(v: Double): String = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.ITALY).format(v)
     private fun num(v: Double): String = SurveyEstimateContract.round2(v).let {
         if (it % 1.0 == 0.0) it.toInt().toString() else String.format(java.util.Locale.ITALY, "%.2f", it)
@@ -646,6 +672,11 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         val totalLabel = label("", GeType.BODY, bold = true, color = Ge360Brand.Accent)
         val detail = label("", GeType.CAPTION, color = Ge360Brand.TextSecondary)
         fun refresh() {
+            if (singlePrice) {
+                detail.text = quantityText(refs) + " · compreso nel prezzo unico"
+                totalLabel.text = ""
+                return
+            }
             val total = lineTotal(pick, all)
             detail.text = if (pick.lump) (if (SurfaceWorkRules.isService(pick.entry.code, pick.entry.title))
                     "Servizio a corpo · compreso o con il suo prezzo" else "A corpo · un prezzo per tutte le superfici")
@@ -672,7 +703,7 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(totalLabel)
         })
-        inner.addView(LinearLayout(this).apply {
+        if (!singlePrice) inner.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(geFilterRow(listOf("A misura", "A corpo"), if (pick.lump) "A corpo" else "A misura") {
@@ -694,6 +725,7 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         box.removeAllViews()
         val kinds = effectiveRefs().mapNotNull { SurfaceWorkRules.kindOf(it.surface) }.toSet()
         val matches = StandardWorkCatalog.search(workQuery)
+            .filter { !singlePrice || RoomLump.offerable(it.code) }
             .filter { it.code !in chosenWorks && SurfaceWorkRules.fits(it.code, it.title, kinds) }
             .take(MAX_WORK_ROWS)
         if (matches.isEmpty()) {
@@ -761,7 +793,16 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
             return showError("Inserisci un'altezza valida, da 0 a $MAX_WALL_HEIGHT m")
         }
         val lines = mutableListOf<SurveyEstimateLine>()
-        for (pick in chosenWorks.values) {
+        if (singlePrice) {
+            val price = SimpleEstimatePricing.parseNumber(singlePriceText)
+            if (singlePriceText.isNotBlank() && price == null) return showError("Prezzo non valido: correggilo o lascialo vuoto")
+            chosenWorks.values.firstOrNull { refsFor(it, refs).isEmpty() }
+                ?.let { return showError("${it.entry.title}: non si fa sulle superfici scelte") }
+            val spec = services.copy(works = chosenWorks.values.map { RoomLump.Work(it.entry.code, it.entry.title) })
+            val line = SurveyLineBuilder.buildLump(refs, spec, price)
+            if (!line.valid()) return showError("Spunta almeno un lavoro, oltre ad allestimento e smaltimento")
+            lines += line
+        } else for (pick in chosenWorks.values) {
             val price = SimpleEstimatePricing.parseNumber(pick.priceText)?.takeIf { it > 0.0 }
             if (pick.lump && price == null) return showError("${pick.entry.title}: a corpo serve il prezzo")
             val mode = when {
@@ -779,10 +820,12 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         val count = chosenWorks.size
         selected.clear()
         chosenWorks.clear()
+        singlePriceText = ""
+        services = RoomLump.Spec()
         wallHeight = HEIGHT_NONE
         wallHeightText = ""
         screen = SCREEN_SURFACES
-        toast(if (count == 1) "Aggiunto 1 lavoro" else "Aggiunti $count lavori · ${lines.size} voci")
+        toast(if (count == 1) "Aggiunto 1 lavoro" else if (singlePrice) "Aggiunti $count lavori in una voce a corpo" else "Aggiunti $count lavori · ${lines.size} voci")
         render()
     }
 
@@ -1059,6 +1102,10 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         const val MAX_WORK_ROWS = 60
         const val PLAN_HEIGHT_DP = 300
         const val MAX_WALL_HEIGHT = 4.0
+
+        const val PRICE_SINGLE = "Un prezzo unico a corpo"
+        const val PRICE_EACH = "Un prezzo per lavoro"
+        const val KEY_SINGLE_PRICE = "single_price"
 
         const val HEIGHT_NONE = 0
         const val HEIGHT_120 = 1

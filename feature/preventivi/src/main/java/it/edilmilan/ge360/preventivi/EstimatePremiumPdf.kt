@@ -469,7 +469,9 @@ internal object EstimatePremiumPdf {
     /** Colpo d'occhio sui lavori di ogni ambiente, prima del dettaglio. */
     private fun overview(chapters: List<EstimateChapters.Chapter>): List<Block> =
         listOf(headingBlock("I lavori in ogni ambiente")) + chapters.flatMap { chapter ->
-            paragraphBlock("**${chapter.title}:** " + chapter.works.joinToString(", ") { it.item.name.trim() } + ".")
+            paragraphBlock("**${chapter.title}:** " + chapter.works.joinToString(", ") { work ->
+                RoomLump.workNames(work.item).ifBlank { work.item.name.trim() }
+            } + ".")
         }
 
     private fun chapterBlock(title: String): Block {
@@ -496,7 +498,7 @@ internal object EstimatePremiumPdf {
         // I riferimenti scritti nella voce valgono più di quelli dedotti dal nome: una sola nota, senza doppioni.
         val references = description.references.ifBlank { norm?.text.orEmpty() }
         if (references.isNotBlank()) {
-            norm?.let { d.usedNorms += it.key }
+            d.usedNorms += EstimateNorms.keysFor(item)
             val label = if (description.references.isNotBlank()) "Riferimenti tecnici, ove applicabili" else norm!!.label
             val note = sl(labelled(label.uppercase(Locale.ITALY), references, ORO_T),
                 tp(9f, REGULAR, GRIGIO), CW - 32f, 1.3f)

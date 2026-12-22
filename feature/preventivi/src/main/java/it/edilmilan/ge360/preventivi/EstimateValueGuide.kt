@@ -121,8 +121,9 @@ internal object EstimateValueGuide {
         }
     }
 
-    /** Il bagno a corpo è una voce sola: la guida considera anche le fasi comprese nel suo testo. */
+    /** Il bagno e gli ambienti a corpo sono una voce sola: la guida considera anche le fasi comprese nel suo testo. */
     private fun expanded(item: EstimateItem): List<EstimateItem> {
+        if (RoomLump.isLump(item)) return RoomLump.parts(item)
         if (item.priceListCode != BathroomTemplate.MAIN_CODE) return listOf(item)
         val options = BathroomTemplate.decode(item.internalNote) ?: BathroomTemplate.Options()
         return listOf(item) + BathroomTemplate.voices(options).map { (title, _) -> item.copy(name = title) }

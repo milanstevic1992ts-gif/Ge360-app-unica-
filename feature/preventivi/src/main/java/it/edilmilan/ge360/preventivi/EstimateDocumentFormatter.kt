@@ -62,7 +62,7 @@ internal object EstimateDocumentFormatter {
     }
 
     private fun technicalClosing(r: EstimateRecord): String {
-        val technicalItems = r.items.filter {
+        val technicalItems = r.items.flatMap(RoomLump::parts).filter {
             it.included && (
                 it.priceListCode.startsWith(StandardWorkCatalog.PREFIX) ||
                     it.priceListCode.startsWith(BathroomWorkCatalog.PREFIX) ||

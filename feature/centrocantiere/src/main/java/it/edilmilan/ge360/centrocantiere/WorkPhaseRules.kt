@@ -2,6 +2,7 @@ package it.edilmilan.ge360.centrocantiere
 
 import it.edilmilan.ge360.preventivi.BathroomTemplate
 import it.edilmilan.ge360.preventivi.EstimateItem
+import it.edilmilan.ge360.preventivi.RoomLump
 import java.util.Locale
 
 /**
@@ -48,8 +49,9 @@ object WorkPhaseRules {
             else WorkflowTaskTemplate(hit.phase, title, detail, hit.pack, hit.photo, hit.document)
     }
 
-    /** Le voci di cantiere di una voce del preventivo: di solito una, le fasi per il bagno a corpo. */
+    /** Le voci di cantiere di una voce del preventivo: di solito una, le fasi per il bagno e per gli ambienti a corpo. */
     fun tasks(item: EstimateItem): List<WorkflowTaskTemplate> {
+        if (RoomLump.isLump(item)) return RoomLump.parts(item).map { classify(titleOf(it), it.description, it.category) }
         if (item.priceListCode != BathroomTemplate.MAIN_CODE) return listOf(classify(titleOf(item), item.description, item.category))
         val options = BathroomTemplate.decode(item.internalNote) ?: BathroomTemplate.Options()
         val voices = BathroomTemplate.voices(options).map { (title, text) -> classify(title, text) }
@@ -73,9 +75,9 @@ object WorkPhaseRules {
         else -> 0
     }
 
-    /** Peso di ogni fase nel valore del bagno a corpo (stima, modificabile in Avanzamento e SAL). */
+    /** Peso di ogni fase nel valore del bagno o di un ambiente a corpo (stima, modificabile in Avanzamento e SAL). */
     private val share = mapOf(SETUP to 3, "Demolizione" to 18, "Smaltimento" to 9, "Impianti" to 20, "Ripristini" to 17,
-        "Posa" to 33, "Finiture" to 14, CLEANING to 6)
+        "Posa" to 33, "Finiture" to 14, CLEANING to 6, "Cartongesso" to 20, "Impermeabilizzazione" to 8, "Lavorazioni" to 14)
 
     /** Divide il valore di una voce tra le sue voci di cantiere. */
     fun values(item: EstimateItem): List<Pair<WorkflowTaskTemplate, Double>> {
