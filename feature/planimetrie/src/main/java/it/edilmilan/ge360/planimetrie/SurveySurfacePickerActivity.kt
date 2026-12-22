@@ -36,6 +36,7 @@ import it.edilmilan.ge360.core.common.ui.geInput
 import it.edilmilan.ge360.core.common.ui.gePrimaryButton
 import it.edilmilan.ge360.core.common.ui.geSearchInput
 import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.preventivi.LumpPriceCheck
 import it.edilmilan.ge360.preventivi.RoomLump
 import it.edilmilan.ge360.preventivi.RoomLumpConfigurator
 import it.edilmilan.ge360.preventivi.SimpleEstimatePricing
@@ -84,14 +85,16 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
     private var singlePrice = false
     private var singlePriceText = ""
     private var services = RoomLump.Spec()
-    /** Prezzi del listino per codice, letti una volta: servono a precompilare. */
-    private val listPrices: Map<String, Double> by lazy {
+    /** Il listino, letto una volta: serve a precompilare e al controllo del prezzo a corpo. */
+    private val priceList: List<it.edilmilan.ge360.preventivi.PriceEntry> by lazy {
         runCatching {
-            it.edilmilan.ge360.preventivi.EstimateStore(applicationContext).use { store ->
-                store.priceList().mapNotNull { p -> p.suggestedPrice?.takeIf { it > 0.0 }?.let { p.code to it } }.toMap()
-            }
-        }.getOrDefault(emptyMap())
+            it.edilmilan.ge360.preventivi.EstimateStore(applicationContext).use { store -> store.priceList() }
+        }.getOrDefault(emptyList())
     }
+    private val listPrices: Map<String, Double> by lazy {
+        priceList.mapNotNull { p -> p.suggestedPrice?.takeIf { it > 0.0 }?.let { p.code to it } }.toMap()
+    }
+    private var priceCheckBox: LinearLayout? = null
     private var wallHeight = HEIGHT_NONE
     private var wallHeightText = ""
 
@@ -177,6 +180,7 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         footer.removeAllViews()
         listBox = null
         errorLabel = null
+        priceCheckBox = null
         when (screen) {
             SCREEN_PLANS -> renderPlans()
             SCREEN_SURFACES -> renderSurfaces()
@@ -579,7 +583,7 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
             render(scrollTop = false)
         }, lp(top = GeSpace.XS))
         if (singlePrice) {
-            RoomLumpConfigurator.addServiceSwitches(body, { services }) { services = it }
+            RoomLumpConfigurator.addServiceSwitches(body, { services }) { services = it; updateWorkFooter() }
             body.addView(label("Prezzo a corpo per tutti i lavori", GeType.BODY_SM, bold = true,
                 color = Ge360Brand.TextSecondary), lp(top = GeSpace.SM))
             body.addView(geInput(hint = "€ · puoi metterlo dopo", inputType = InputType.TYPE_CLASS_NUMBER or
@@ -587,6 +591,9 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
                 contentDescription = "Prezzo unico a corpo"
                 doAfterTextChanged { singlePriceText = it?.toString().orEmpty(); updateWorkFooter() }
             }, lp(top = GeSpace.XS))
+            val check = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            priceCheckBox = check
+            body.addView(check, lp(top = GeSpace.SM))
         }
 
         // I lavori gia' spuntati, in cima, con il loro prezzo.
@@ -619,6 +626,13 @@ class SurveySurfacePickerActivity : BaseGeActivity() {
         if (screen != SCREEN_WORK) return
         footer.removeAllViews()
         val refs = effectiveRefs()
+        // Solo per Milan: quanto verrebbe con il listino, sulle superfici del rilievo.
+        priceCheckBox?.let { box ->
+            if (chosenWorks.isEmpty()) box.removeAllViews()
+            else RoomLumpConfigurator.showPriceCheck(box, LumpPriceCheck.check(
+                services.copy(works = chosenWorks.values.map { RoomLump.Work(it.entry.code, it.entry.title) }),
+                priceList, refs, SimpleEstimatePricing.parseNumber(singlePriceText)))
+        }
         val known = if (singlePrice) SimpleEstimatePricing.parseNumber(singlePriceText) ?: 0.0
             else chosenWorks.values.sumOf { pick -> lineTotal(pick, refs) ?: 0.0 }
         if (chosenWorks.isNotEmpty()) footer.addView(LinearLayout(this).apply {

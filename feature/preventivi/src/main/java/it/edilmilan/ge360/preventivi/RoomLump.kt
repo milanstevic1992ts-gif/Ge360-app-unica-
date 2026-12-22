@@ -43,7 +43,9 @@ object RoomLump {
         val works: List<Work> = emptyList(),
         val setup: Boolean = true,
         val waste: Boolean = true,
-        val cleaning: Boolean = false
+        val cleaning: Boolean = false,
+        /** m² della stanza scritti a mano, solo per il confronto con il listino ([LumpPriceCheck]). */
+        val roomArea: Double = 0.0
     )
 
     fun isLump(item: EstimateItem): Boolean = item.priceListCode == CODE
@@ -60,7 +62,8 @@ object RoomLump {
                 .filter { it.title.isNotEmpty() && it.code !in SWITCH_CODES }.distinctBy { it.key },
             setup = spec.setup || SETUP_CODE in codes,
             waste = spec.waste || WASTE_CODE in codes,
-            cleaning = spec.cleaning || CLEANING_CODE in codes
+            cleaning = spec.cleaning || CLEANING_CODE in codes,
+            roomArea = spec.roomArea.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
         )
     }
 
@@ -116,6 +119,7 @@ object RoomLump {
 
     fun toJson(spec: Spec): JSONObject = JSONObject()
         .put("setup", spec.setup).put("waste", spec.waste).put("cleaning", spec.cleaning)
+        .apply { if (spec.roomArea.isFinite() && spec.roomArea > 0.0) put("area", spec.roomArea) }
         .put("works", JSONArray(spec.works.map { w ->
             JSONObject().put("c", w.code).put("t", w.title).apply { if (w.text.isNotBlank()) put("d", w.text) }
         }))
@@ -126,7 +130,8 @@ object RoomLump {
             works = (0 until array.length()).map { i ->
                 array.getJSONObject(i).let { Work(it.optString("c"), it.getString("t"), it.optString("d")) }
             },
-            setup = o.optBoolean("setup", true), waste = o.optBoolean("waste", true), cleaning = o.optBoolean("cleaning", false)
+            setup = o.optBoolean("setup", true), waste = o.optBoolean("waste", true), cleaning = o.optBoolean("cleaning", false),
+            roomArea = o.optDouble("area", 0.0)
         )
     }
 

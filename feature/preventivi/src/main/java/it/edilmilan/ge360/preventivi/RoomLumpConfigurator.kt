@@ -10,6 +10,7 @@ import androidx.appcompat.widget.SwitchCompat
 import androidx.core.widget.doAfterTextChanged
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.GeSpace
+import it.edilmilan.ge360.core.common.ui.GeTone
 import it.edilmilan.ge360.core.common.ui.GeTouch
 import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.dp
@@ -22,6 +23,7 @@ import it.edilmilan.ge360.core.common.ui.gePrimaryButton
 import it.edilmilan.ge360.core.common.ui.geSearchInput
 import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.core.common.ui.geSectionLabel
+import it.edilmilan.ge360.core.common.ui.geStatusRow
 import java.util.Locale
 
 /**
@@ -48,6 +50,21 @@ object RoomLumpConfigurator {
         row("Allestimento cantiere", spec().setup) { spec().copy(setup = it) }
         row("Smaltimento rifiuti secondo normativa", spec().waste) { spec().copy(waste = it) }
         row("Pulizia finale", spec().cleaning) { spec().copy(cleaning = it) }
+    }
+
+    /** Il confronto con il listino, ridisegnato a ogni cambio. Usato anche dal rilievo. */
+    fun showPriceCheck(box: LinearLayout, result: LumpPriceCheck.Result) {
+        box.removeAllViews()
+        box.addView(box.context.geStatusRow(result.title, result.detail, result.value, when (result.tone) {
+            LumpPriceCheck.Tone.LOW -> GeTone.DANGER
+            LumpPriceCheck.Tone.OK -> GeTone.SUCCESS
+            else -> GeTone.NEUTRAL
+        }))
+        box.addView(TextView(box.context).apply {
+            text = LumpPriceCheck.NOTE
+            textSize = GeType.CAPTION
+            setTextColor(Ge360Brand.TextSecondary)
+        })
     }
 
     /**
@@ -97,7 +114,8 @@ object RoomLumpConfigurator {
         root.addView(roomInput, params())
 
         root.addView(context.geSectionLabel("Sempre compresi · togli se non servono"), params(GeSpace.MD))
-        addServiceSwitches(root, { services }) { services = it }
+        var refreshCheck: () -> Unit = {}
+        addServiceSwitches(root, { services }) { services = it; refreshCheck() }
 
         val chosenLabel = context.geSectionLabel("")
         val chosenBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -139,6 +157,7 @@ object RoomLumpConfigurator {
                 chosen[work.key] = work
                 search.setText("")
             }, params(GeSpace.XS))
+            refreshCheck()
         }
 
         root.addView(context.geSectionLabel("Lavori da fare"), params(GeSpace.MD))
@@ -155,6 +174,26 @@ object RoomLumpConfigurator {
             initial = SimpleEstimatePricing.inputText(existing?.unitPrice ?: 0.0, decimals = false))
         root.addView(price, params(GeSpace.XS))
         root.addView(caption("Vale per tutti i lavori spuntati. Puoi lasciarlo vuoto e metterlo dopo."), params(GeSpace.XS))
+        val surveyed = existing?.let { SurveyEstimateLinks.surfacesOfItem(it) }.orEmpty()
+        if (surveyed.isEmpty()) {
+            root.addView(context.geSectionLabel("m² della stanza · facoltativi"), params(GeSpace.MD))
+            val area = context.geInput(hint = "Es. 18", inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL,
+                initial = SimpleEstimatePricing.inputText(services.roomArea, decimals = false))
+            area.doAfterTextChanged {
+                services = services.copy(roomArea = SimpleEstimatePricing.parseNumber(it?.toString().orEmpty()) ?: 0.0)
+                refreshCheck()
+            }
+            root.addView(area, params(GeSpace.XS))
+        }
+        val checkBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(checkBox, params())
+        refreshCheck = {
+            if (chosen.isEmpty()) checkBox.removeAllViews()
+            else showPriceCheck(checkBox, LumpPriceCheck.check(spec(), prices, surveyed,
+                SimpleEstimatePricing.parseNumber(price.text.toString())))
+        }
+        price.doAfterTextChanged { refreshCheck() }
+        refreshCheck()
         val error = caption("", warning = true)
         root.addView(error, params(GeSpace.XS))
 

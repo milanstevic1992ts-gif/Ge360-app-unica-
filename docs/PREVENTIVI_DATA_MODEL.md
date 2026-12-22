@@ -288,3 +288,12 @@ https://www.figma.com/design/NA2jLZHTB3IuSTXLGJFrqN?node-id=14-1001
 - L'elenco mostra rifiutati e scaduti, tranne i clienti che hanno poi accettato un altro preventivo.
 - Il motivo è un evento `LOST_REASON` nello storico del preventivo: nessuna colonna nuova, ed entra nel backup.
 - "Riapri" rimette in attesa, prolunga la validità di 30 giorni da oggi e ricrea i ricontatti.
+
+## Controllo del prezzo a corpo (dicembre 2026)
+
+Disegno: Figma, riquadri "Ambiente a corpo", https://www.figma.com/design/NA2jLZHTB3IuSTXLGJFrqN?node-id=15-1086
+
+- `LumpPriceCheck` confronta il prezzo unico con gli stessi lavori a listino. È solo interno: mai in PDF, WhatsApp o testo.
+- Misure dal rilievo, oppure m² della stanza scritti a mano: pareti e battiscopa si stimano (stanza quadrata, altezza 2,70)
+  e piastrelle, demolizioni e simili si contano solo a pavimento.
+- I lavori senza prezzo o misura sono nominati come "Non contati": con voci mancanti il risultato non è mai verde.
