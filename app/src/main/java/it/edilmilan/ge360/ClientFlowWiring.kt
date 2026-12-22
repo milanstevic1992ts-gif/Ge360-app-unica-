@@ -27,6 +27,9 @@ internal object ClientFlowWiring {
         ClientFlow.factsReader = ::facts
         ClientFlow.phoneReader = { context, id -> ClientStore(context).use { it.getByGe360Id(id)?.phone.orEmpty() } }
         ClientFlow.followUpSequenceWriter = ::saveSequence
+        ClientFlow.dealsReader = { context, clientId -> DealReader.deals(context, clientId) }
+        ClientFlow.dealSheet = { activity, deal, changed -> DealSheet.show(activity, deal, changed) }
+        ClientFlow.dealOpener = { activity, deal -> DealSheet.openStrategy(activity, deal) }
     }
 
     /**

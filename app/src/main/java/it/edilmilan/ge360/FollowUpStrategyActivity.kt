@@ -14,10 +14,8 @@ import it.edilmilan.ge360.agenda.AgendaReminderScheduler
 import it.edilmilan.ge360.agenda.AgendaStore
 import it.edilmilan.ge360.clienti.ClientFactualEventV1
 import it.edilmilan.ge360.clienti.ClientProfileSheet
-import it.edilmilan.ge360.clienti.ClientRecord
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.common.ClientFlow
-import it.edilmilan.ge360.core.common.ClientProfile
 import it.edilmilan.ge360.core.common.ClientReading
 import it.edilmilan.ge360.core.common.FollowUpStrategy
 import it.edilmilan.ge360.core.common.ui.BaseGeActivity
@@ -42,15 +40,12 @@ import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.core.common.ui.geSectionLabel
 import it.edilmilan.ge360.core.common.ui.geSignatureText
 import it.edilmilan.ge360.core.common.ui.geStatusRow
-import it.edilmilan.ge360.preventivi.EstimateLifecycleStore
-import it.edilmilan.ge360.preventivi.EstimateRecord
-import it.edilmilan.ge360.preventivi.EstimateRelationTypes
+import it.edilmilan.ge360.core.common.ui.tone
 import it.edilmilan.ge360.preventivi.EstimateStatuses
 import it.edilmilan.ge360.preventivi.EstimateStore
 import it.edilmilan.ge360.preventivi.LostEstimates
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
@@ -62,17 +57,10 @@ import java.util.UUID
  * Disegno: Figma, "P2·2 Strategia di sollecito".
  */
 class FollowUpStrategyActivity : BaseGeActivity() {
-    private val zone: ZoneId = ZoneId.of("Europe/Rome")
+    private val zone = DealReader.zone
     private val day = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ITALIAN)
 
-    private data class Snapshot(
-        val client: ClientRecord,
-        val estimate: EstimateRecord,
-        val facts: FollowUpStrategy.Facts,
-        val tasks: List<AgendaEntry>
-    )
-
-    private var snapshot: Snapshot? = null
+    private var snapshot: DealReader.Snapshot? = null
     private var variant = FollowUpStrategy.Variant.STANDARD
     private lateinit var body: LinearLayout
     private lateinit var message: EditText
@@ -92,7 +80,8 @@ class FollowUpStrategyActivity : BaseGeActivity() {
         val clientId = intent.getStringExtra(EXTRA_CLIENT_ID).orEmpty()
         body.removeAllViews()
         body.addView(geSignatureText("Lettura del cliente e del preventivo…", GeType.BODY_SM))
-        geLoad({ read(clientId) }) { result ->
+        val estimateId = intent.getStringExtra(EXTRA_ESTIMATE_ID).orEmpty()
+        geLoad({ DealReader.read(this, estimateId, clientId) }) { result ->
             if (!geIsAlive()) return@geLoad
             result.onSuccess { snap -> snapshot = snap; render(snap) }.onFailure {
                 body.removeAllViews()
@@ -101,40 +90,7 @@ class FollowUpStrategyActivity : BaseGeActivity() {
         }
     }
 
-    private fun read(clientId: String): Snapshot {
-        val client = ClientStore(this).use { it.getByGe360Id(clientId) } ?: error("Cliente non trovato")
-        val estimates = EstimateStore(this).use { store -> store.list().filter { it.clientGe360Id == clientId } }
-        val estimate = estimates.filter { it.status == EstimateStatuses.SENT }.maxByOrNull { it.updatedAt }
-            ?: error("Nessun preventivo inviato e in attesa per questo cliente")
-        val tasks = AgendaStore(this).list().filter { it.clientGe360Id == clientId && it.title.startsWith(ClientFlowWiring.FOLLOW_UP_PREFIX) }
-            .sortedBy { it.dueAt }
-        // Sent on: when its follow-ups were created; otherwise its last change.
-        val sentAt = tasks.minOfOrNull { it.createdAt } ?: estimate.updatedAt
-        val cheaper = runCatching {
-            EstimateLifecycleStore(this).use { lifecycle ->
-                val variants = lifecycle.children(lifecycle.rootEstimate(estimate.ge360Id)).filter { it.type == EstimateRelationTypes.VARIANT }
-                EstimateStore(this).use { store -> variants.mapNotNull { store.getByGe360Id(it.childGe360Id) } }
-                    .filter { it.finalTotal > 0 && it.finalTotal < estimate.finalTotal }
-                    .maxByOrNull { it.finalTotal } // the closest cheaper option, not the most stripped-down
-                    ?.let { it.title.ifBlank { it.number } to (estimate.finalTotal - it.finalTotal) }
-            }
-        }.getOrNull()
-        val facts = FollowUpStrategy.Facts(
-            firstName = client.firstName.trim(), fullName = client.fullName(),
-            estimateTitle = estimate.title, estimateNumber = estimate.number, total = estimate.finalTotal,
-            sentOn = Instant.ofEpochMilli(sentAt).atZone(zone).toLocalDate(),
-            profile = ClientProfile.decode(client.profile), cheaperVariant = cheaper,
-            seen = ClientStore(this).use { it.factualTimeline(clientId, 200) }.mapNotNull { event ->
-                ClientReading.decode(event.description, estimate.number)?.let {
-                    ClientReading.Seen(it, Instant.ofEpochMilli(event.occurredAt).atZone(zone).toLocalDate())
-                }
-            }.reversed(),
-            validUntil = Instant.ofEpochMilli(estimate.createdAt).atZone(zone).toLocalDate().plusDays(estimate.validityDays.toLong())
-        )
-        return Snapshot(client, estimate, facts, tasks)
-    }
-
-    private fun render(snap: Snapshot) {
+    private fun render(snap: DealReader.Snapshot) {
         body.removeAllViews()
         val today = LocalDate.now(zone)
         val plan = FollowUpStrategy.plan(snap.facts, today, variant)
@@ -143,6 +99,9 @@ class FollowUpStrategyActivity : BaseGeActivity() {
         body.addView(geSignatureText(snap.client.fullName(), GeType.TITLE, true))
         body.addView(geSignatureText(listOf(snap.estimate.title, FollowUpStrategy.euro(snap.estimate.finalTotal),
             if (days <= 0) "inviato oggi" else "inviato $days giorni fa").filter { it.isNotBlank() }.joinToString(" · "), GeType.BODY_SM))
+
+        body.addView(geSecondaryButton("Apri il preventivo") { DealSheet.openEstimate(this, snap.estimate.ge360Id) },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.SM) })
 
         // Mossa consigliata.
         val hero = geHeroCard()
@@ -162,12 +121,7 @@ class FollowUpStrategyActivity : BaseGeActivity() {
         val reading = plan.reading
         body.addView(geSectionLabel("Temperatura della trattativa"))
         body.addView(geStatusRow(reading.heat.label, reading.reasons.joinToString(" · ").ifBlank { "Segna che cosa ti dice: da lì si capisce" },
-            "", when (reading.heat) {
-                ClientReading.Heat.HOT -> GeTone.SUCCESS
-                ClientReading.Heat.WARM -> GeTone.ACCENT
-                ClientReading.Heat.COLD -> GeTone.DANGER
-                ClientReading.Heat.UNKNOWN -> GeTone.NEUTRAL
-            }))
+            "", reading.heat.tone()))
         body.addView(geStatusRow("Cosa lo frena: " + reading.doubt.label, "Obiettivo: " + plan.goal, "", GeTone.INFO),
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.SM) })
         body.addView(geSignatureText("Da evitare. " + ClientReading.avoid(reading.doubt), GeType.BODY_SM, true).apply {
@@ -175,7 +129,7 @@ class FollowUpStrategyActivity : BaseGeActivity() {
         })
         body.addView(geSectionLabel("Cosa ti ha detto o fatto?"))
         body.addView(geFilterRow(ClientReading.Signal.values().map { it.label }, "") { label ->
-            recordSignal(snap, ClientReading.Signal.values().first { it.label == label })
+            DealSheet.signal(this, snap, ClientReading.Signal.values().first { it.label == label }) { load() }
         })
 
         // Messaggio pronto.
@@ -260,65 +214,10 @@ class FollowUpStrategyActivity : BaseGeActivity() {
         body.addView(geSignatureText("Se rifiuta ti chiedo il motivo: serve a migliorare i prossimi preventivi.", GeType.BODY_SM))
     }
 
-    /**
-     * Un segnale cambia la mossa e la data: il ricontatto aperto si sposta al giorno
-     * giusto per quel segnale, quelli dopo restano almeno una settimana piu' in la'.
-     */
-    private fun recordSignal(snap: Snapshot, signal: ClientReading.Signal) {
-        val today = LocalDate.now(zone)
-        val next = ClientReading.nextContact(signal, today)
-        geBottomSheet(signal.label, "Lo segno nella storia di ${snap.client.firstName.trim().ifBlank { "questo cliente" }}.") { box, sheet ->
-            val note = geInput("Che cosa ha detto? (facoltativo)", singleLine = false)
-            box.addView(note)
-            box.addView(geSignatureText("Prossimo contatto: " + if (next == today) "oggi" else next.format(day), GeType.BODY, true).apply {
-                setPadding(0, dp(GeSpace.MD), 0, 0)
-            })
-            box.addView(geActionBar(
-                geSecondaryButton("Annulla") { sheet.dismiss() },
-                gePrimaryButton("Salva") {
-                    geLoad({
-                        ClientStore(this).use { store ->
-                            store.addFactualEvent(ClientFactualEventV1(UUID.randomUUID().toString(), snap.client.ge360Id, null, "Follow-up",
-                                ClientReading.encode(signal, snap.estimate.number, note.text.toString().take(1500)), "Manuale",
-                                occurredAt = System.currentTimeMillis()))
-                        }
-                        reschedule(snap, next)
-                    }) { result ->
-                        if (!geIsAlive()) return@geLoad
-                        result.onSuccess { sheet.dismiss(); toast("Segnato: mossa e messaggio aggiornati"); load() }
-                            .onFailure { toast("Non salvato: " + (it.message ?: "riprova")) }
-                    }
-                }
-            ))
-        }.show()
-    }
+    private fun currentTask(snap: DealReader.Snapshot): AgendaEntry? =
+        DealReader.openTask(snap)
 
-    private fun reschedule(snap: Snapshot, next: LocalDate) {
-        val agenda = AgendaStore(this)
-        val now = System.currentTimeMillis()
-        // Un promemoria per oggi alle 9 gia' passate non suonerebbe: si mette tra un'ora.
-        fun at(date: LocalDate) = maxOf(date.atTime(9, 0).atZone(zone).toInstant().toEpochMilli(), now + 3_600_000L)
-        val body = listOf("Preventivo " + snap.estimate.number, snap.estimate.title).filter { it.isNotBlank() }.joinToString(" · ")
-        val open = agenda.list().filter { it.clientGe360Id == snap.client.ge360Id && !it.completed &&
-            it.title.startsWith(ClientFlowWiring.FOLLOW_UP_PREFIX) &&
-            it.body.substringBefore(" · ").trim() == "Preventivo ${snap.estimate.number}" }.sortedBy { it.dueAt }
-        if (open.isEmpty()) agenda.save(AgendaEntry(kind = AgendaEntry.TASK,
-            title = ClientFlowWiring.FOLLOW_UP_PREFIX + snap.client.fullName() + " · prossima mossa", body = body, dueAt = at(next),
-            reminderEnabled = true, priority = AgendaEntry.HIGH, scope = AgendaEntry.WORK, clientGe360Id = snap.client.ge360Id))
-        var floor = next
-        open.forEachIndexed { index, task ->
-            val planned = Instant.ofEpochMilli(task.dueAt).atZone(zone).toLocalDate()
-            val date = if (index == 0) next else FollowUpStrategy.weekday(maxOf(planned, floor.plusDays(7)))
-            floor = date
-            if (index == 0 || date != planned) agenda.save(task.copy(dueAt = at(date), alertedDueAt = 0L, updatedAt = now))
-        }
-        AgendaReminderScheduler.reschedule(this)
-    }
-
-    private fun currentTask(snap: Snapshot): AgendaEntry? =
-        snap.tasks.filter { !it.completed }.minByOrNull { it.dueAt }
-
-    private fun sendWhatsApp(number: String, snap: Snapshot, plan: FollowUpStrategy.Plan) {
+    private fun sendWhatsApp(number: String, snap: DealReader.Snapshot, plan: FollowUpStrategy.Plan) {
         val text = message.text.toString().trim()
         if (text.isBlank()) { toast("Scrivi il messaggio"); return }
         val opened = runCatching {
@@ -337,7 +236,7 @@ class FollowUpStrategyActivity : BaseGeActivity() {
         }) { if (geIsAlive()) load() }
     }
 
-    private fun postpone(snap: Snapshot, days: Long) {
+    private fun postpone(snap: DealReader.Snapshot, days: Long) {
         val task = currentTask(snap) ?: run { toast("Nessun ricontatto aperto"); return }
         val next = LocalDate.now(zone).plusDays(days)
         geLoad({
@@ -352,7 +251,7 @@ class FollowUpStrategyActivity : BaseGeActivity() {
         }
     }
 
-    private fun rejected(snap: Snapshot) {
+    private fun rejected(snap: DealReader.Snapshot) {
         val reasons = LostEstimates.REASONS
         var reason = reasons.first()
         geBottomSheet("Preventivo rifiutato", "Perché? Serve a migliorare i prossimi preventivi.") { box, sheet ->
@@ -386,7 +285,7 @@ class FollowUpStrategyActivity : BaseGeActivity() {
         }.show()
     }
 
-    private fun rewriteWithAi(snap: Snapshot, today: LocalDate) {
+    private fun rewriteWithAi(snap: DealReader.Snapshot, today: LocalDate) {
         val plan = FollowUpStrategy.plan(snap.facts, today, variant)
         aiStatus.text = "Qwen sta scrivendo…"
         geLoad({ FollowUpAi.rewrite(this, snap.facts, plan) }) { result ->
@@ -407,5 +306,7 @@ class FollowUpStrategyActivity : BaseGeActivity() {
 
     companion object {
         const val EXTRA_CLIENT_ID = "it.edilmilan.ge360.extra.FOLLOW_UP_CLIENT_ID"
+        /** Il preventivo giusto quando il cliente ne ha piu' d'uno in attesa. */
+        const val EXTRA_ESTIMATE_ID = "it.edilmilan.ge360.extra.FOLLOW_UP_ESTIMATE_ID"
     }
 }

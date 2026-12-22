@@ -33,6 +33,12 @@ class HomeIntelligenceTest {
         assertTrue(result.detail.contains("1 senza data"))
     }
 
+    @Test fun arrangeHappensBeforeTheCutToThree() {
+        val rows = listOf("a", "b", "c", "hot").map { item(it) }
+        val result = HomeIntelligence.priority(plan(today = rows), false) { list -> list.sortedByDescending { it.key == "hot" } }
+        assertEquals(listOf("hot", "a", "b"), result.items.map { it.key })
+    }
+
     @Test fun timerLinkedJobRankedWithoutGuessing() {
         val a = JobsiteRecord(ge360Id = "a", updatedAt = 200)
         val b = JobsiteRecord(ge360Id = "b", updatedAt = 100)

@@ -92,7 +92,9 @@ fun Context.geActionTile(title: String, detail: String, iconRes: Int? = null,
 
 /** Row with a readable name, calculation/context and amount. Overflow remains a distinct action. */
 fun Context.geWorkRow(title: String, detail: String, amount: String, actionLabel: String,
-                       actionDescription: String, onAction: (() -> Unit)?): View =
+                       actionDescription: String,
+                       /** Facoltativo, a sinistra: per esempio il pallino della temperatura. */
+                       leading: View? = null, onAction: (() -> Unit)?): View =
     LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(0, dp(GeSpace.XS), 0, dp(GeSpace.XS))
@@ -101,7 +103,8 @@ fun Context.geWorkRow(title: String, detail: String, amount: String, actionLabel
             addView(LinearLayout(this@geWorkRow).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(GeSpace.MD), dp(GeSpace.MD), dp(GeSpace.SM), dp(GeSpace.MD))
+                setPadding(if (leading == null) dp(GeSpace.MD) else 0, dp(GeSpace.MD), dp(GeSpace.SM), dp(GeSpace.MD))
+                if (leading != null) addView(leading, LinearLayout.LayoutParams(dp(GeTouch.MINIMUM), dp(GeTouch.MINIMUM)))
                 addView(LinearLayout(this@geWorkRow).apply {
                     orientation = LinearLayout.VERTICAL
                     addView(geSignatureText(title, GeType.H3, true))

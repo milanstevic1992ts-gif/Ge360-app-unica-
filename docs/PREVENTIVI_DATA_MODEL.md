@@ -308,3 +308,16 @@ Disegno: Figma, riquadri "Ambiente a corpo", https://www.figma.com/design/NA2jLZ
 - `FollowUpStrategy`: un messaggio = un dubbio, un obiettivo, una domanda. Lunghezza e tono dallo stile del cliente.
   Mai sconti, urgenze o validità non vere; lo stesso controllo vale per i testi di Qwen. La nota libera non va mai a Qwen.
 - Disegno: Figma, "Strategia di sollecito · Lettura del cliente", https://www.figma.com/design/NA2jLZHTB3IuSTXLGJFrqN?node-id=16-1104
+
+## Temperatura in Preventivi (dicembre 2026)
+
+Disegno: Figma, "Preventivi · Da chiudere", https://www.figma.com/design/NA2jLZHTB3IuSTXLGJFrqN?node-id=17-1134
+e "Pannello · Temperatura", https://www.figma.com/design/NA2jLZHTB3IuSTXLGJFrqN?node-id=17-1238
+
+- Solo i preventivi **Inviati** hanno il pallino. Tocco sul pallino: temperatura, perché, prossima mossa, segnali.
+  Tocco sulla riga: strategia (in "Tutti i preventivi" la riga continua ad aprire il preventivo).
+- `DealReader` è l'unico punto che legge la trattativa: Preventivi, archivio, scheda cliente, Oggi e strategia dicono la stessa cosa.
+- `DealBoard`: ordine Calda, Tiepida, Da capire, Fredda; a pari temperatura prima chi va sentito prima, poi l'importo.
+  Il giorno della mossa lo decide il ricontatto aperto in agenda; se sono tutti fatti si legge "Aspetta la risposta".
+- Preventivo senza cliente collegato: "Da capire · Collega il cliente", mai una temperatura inventata.
+- Quando si crea il cantiere, i dubbi segnati diventano "Attenzioni: …" nelle note del cantiere (`DealBoard.jobsiteCare`).

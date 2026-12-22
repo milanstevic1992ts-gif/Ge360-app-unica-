@@ -9,6 +9,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import it.edilmilan.ge360.agenda.AgendaEntry
+import it.edilmilan.ge360.clienti.ClientStore
+import it.edilmilan.ge360.core.common.DealBoard
 import it.edilmilan.ge360.agenda.AgendaReminderScheduler
 import it.edilmilan.ge360.agenda.AgendaStore
 import it.edilmilan.ge360.cantieri.JobsiteRecord
@@ -369,7 +371,10 @@ class EstimateAcceptedActivity : BaseGeActivity() {
                     record.startDate = startDay.toString()
                     record.targetEndDate = plan.end.toString()
                     val extra = listOfNotNull("Da preventivo " + fresh.number,
-                        crew.takeIf { it.isNotEmpty() }?.let { "Squadra prevista: " + it.joinToString(", ") })
+                        crew.takeIf { it.isNotEmpty() }?.let { "Squadra prevista: " + it.joinToString(", ") },
+                        // I dubbi della trattativa diventano attenzioni in cantiere.
+                        runCatching { ClientStore(this).use { DealReader.seen(it, fresh.clientGe360Id, fresh.number) } }.getOrNull()
+                            ?.let { seen -> DealBoard.jobsiteCare(seen.map { it.signal }) }?.takeIf { it.isNotBlank() })
                         .joinToString(" · ")
                     record.notes = listOf(record.notes.trim(), extra).filter { it.isNotBlank() }.joinToString("\n")
                     jobs.save(record)

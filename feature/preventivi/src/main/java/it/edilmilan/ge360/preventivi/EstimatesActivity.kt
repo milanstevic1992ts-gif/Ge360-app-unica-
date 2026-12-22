@@ -36,7 +36,10 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
+import it.edilmilan.ge360.core.common.ClientFlow
+import it.edilmilan.ge360.core.common.DealBoard
 import it.edilmilan.ge360.core.common.Ge360Contracts
+import it.edilmilan.ge360.core.common.ui.geHeatDot
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.common.ui.buildScreenHeaderWithSubtitle
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
@@ -80,7 +83,9 @@ class EstimatesActivity : AppCompatActivity() {
     private val requestedJobId by lazy { intent.getStringExtra(Ge360Contracts.EXTRA_JOBSITE_ID).orEmpty() }
     private var filter = "Tutti"
     private var archiveRows: List<EstimateArchiveRow> = emptyList()
-    private val archiveLoader = GeReadLoader<List<EstimateArchiveRow>>()
+    private val archiveLoader = GeReadLoader<Pair<List<EstimateArchiveRow>, Map<String, DealBoard.Deal>>>()
+    /** Solo gli inviati hanno una temperatura: bozze, accettati e persi non hanno il pallino. */
+    private var archiveDeals: Map<String, DealBoard.Deal> = emptyMap()
     private lateinit var archiveEmpty: TextView
     private var archiveReady = false
     private var replaceOnImport = false
@@ -262,11 +267,13 @@ class EstimatesActivity : AppCompatActivity() {
         statusText.text = "Aggiornamento preventivi…"
         archiveLoader.submit(work = {
             val reader = EstimateStore(app)
-            try { reader.archiveRows(requestedJobId) } finally { reader.close() }
+            val rows = try { reader.archiveRows(requestedJobId) } finally { reader.close() }
+            rows to ClientFlow.deals(app).orEmpty().associateBy { it.estimateGe360Id }
         }) { result ->
             if (isFinishing || isDestroyed) return@submit
             result.onSuccess {
-                archiveRows = it
+                archiveRows = it.first
+                archiveDeals = it.second
                 archiveReady = true
                 renderArchive()
             }.onFailure {
@@ -3337,15 +3344,20 @@ class EstimatesActivity : AppCompatActivity() {
             val name = row.title.ifBlank { row.workType.ifBlank { "Preventivo" } }
             val detail = listOf(row.clientName.ifBlank { "Senza cliente" }, row.number, row.status,
                 row.jobsiteTitle).filter { it.isNotBlank() }.joinToString(" · ")
-            return geWorkRow(name, detail, euro(row.total), "⋮", "Opzioni ${row.number}") {
-                openArchiveRow(row, true)
-            }
+            val deal = archiveDeals[row.uuid]
+            val heat = deal?.let { "Trattativa " + it.heat.label.lowercase() }
+            return geWorkRow(name, listOfNotNull(heat, detail).joinToString(" · "), euro(row.total), "⋮", "Opzioni ${row.number}",
+                onAction = { openArchiveRow(row, true) },
+                // Non prende il focus: altrimenti la lista non riceverebbe piu' il tocco sulla riga.
+                leading = deal?.let { d -> geHeatDot(d.heat, d.title()) {
+                    ClientFlow.dealSheet?.invoke(this@EstimatesActivity, d) { refresh() }
+                }.apply { isFocusable = false } })
         }
     }
 
     private fun quickWorkCard(name: String, detail: String, amount: String, actionLabel: String,
                               actionDescription: String, onAction: (() -> Unit)?): View =
-        geWorkRow(name, detail, amount, actionLabel, actionDescription, onAction)
+        geWorkRow(name, detail, amount, actionLabel, actionDescription, onAction = onAction)
 
     /**
      * Riga spuntabile (Figma "PV·1"): casella, nome, dettaglio, prezzo proposto.

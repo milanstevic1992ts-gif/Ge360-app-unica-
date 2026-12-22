@@ -1,7 +1,12 @@
 package it.edilmilan.ge360.clienti
 
 import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ClientFlow
+import it.edilmilan.ge360.core.common.DealBoard
+import it.edilmilan.ge360.core.common.FollowUpStrategy
 import it.edilmilan.ge360.core.common.JobsiteFlow
+import it.edilmilan.ge360.core.common.ui.geDealRow
+import it.edilmilan.ge360.core.common.ui.geLoad
 import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
 import android.Manifest
 import androidx.appcompat.app.AlertDialog
@@ -257,6 +262,22 @@ class ClientsActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun loadDeals(box: LinearLayout, clientGe360Id: String) {
+        if (clientGe360Id.isBlank()) return
+        geLoad({ ClientFlow.deals(this, clientGe360Id).orEmpty() }) { result ->
+            val deals = result.getOrDefault(emptyList())
+            box.removeAllViews()
+            if (deals.isEmpty()) return@geLoad
+            box.addView(geFieldLabel(if (deals.size == 1) "Trattativa in corso" else "Trattative in corso"))
+            val today = java.time.LocalDate.now(java.time.ZoneId.of("Europe/Rome"))
+            deals.forEach { deal ->
+                box.addView(geDealRow(deal.work.ifBlank { deal.number }, DealBoard.detail(deal, today), FollowUpStrategy.euro(deal.total), deal.heat,
+                    onDot = { ClientFlow.dealSheet?.invoke(this, deal) { loadDeals(box, clientGe360Id) } },
+                    onClick = { ClientFlow.dealOpener?.invoke(this, deal) }))
+            }
+        }
+    }
+
     private fun showClientDetail(clientId: Long) {
         val client = store.get(clientId) ?: return
         val body = LinearLayout(this).apply {
@@ -290,6 +311,10 @@ class ClientsActivity : AppCompatActivity() {
                 }
             }
         })
+        // La temperatura della trattativa, diversa da quella della relazione qui sotto (scelta a mano).
+        val deals = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(deals)
+        loadDeals(deals, client.ge360Id)
         body.addView(TextView(this).apply {
             text = "${client.relationshipPhase} · polso relazione ${client.pulse}/100"
             textSize = 13f

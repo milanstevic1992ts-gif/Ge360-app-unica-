@@ -23,7 +23,13 @@ import it.edilmilan.ge360.backup.BackupActivity
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.centrocantiere.JobsiteTodoPolicy
 import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
+import java.time.LocalDate
+import it.edilmilan.ge360.core.common.DealBoard
+import it.edilmilan.ge360.core.common.ui.geDealRow
 import it.edilmilan.ge360.core.common.ui.geFilterRow
+import it.edilmilan.ge360.core.common.ui.geLoad
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
+import it.edilmilan.ge360.core.common.ui.geSignatureText
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.cantieri.JobsitesActivity
 import it.edilmilan.ge360.clienti.ClientsActivity
@@ -50,7 +56,6 @@ import it.edilmilan.ge360.planimetrie.FloorPlanEditorActivity
 import it.edilmilan.ge360.planimetrie.FloorPlanStore
 import it.edilmilan.ge360.planimetrie.FloorPlansActivity
 import it.edilmilan.ge360.preventivi.EstimateDashboard
-import it.edilmilan.ge360.preventivi.EstimateLifecycleUi
 import it.edilmilan.ge360.preventivi.EstimateStore
 import it.edilmilan.ge360.preventivi.EstimatesActivity
 import it.edilmilan.ge360.preventivi.SimpleEstimateActivity
@@ -226,62 +231,94 @@ class MainSectionFragment : Fragment() {
             secondaryButton("Tutti i preventivi") { open(EstimatesActivity::class.java) }
             return
         }
-        val summary = EstimateDashboard.summarize(rows, System.currentTimeMillis())
+        // Le trattative hanno la loro lista: qui servono solo i preventivi ancora da finire.
+        val summary = EstimateDashboard.summarize(rows, System.currentTimeMillis(), limit = Int.MAX_VALUE)
+        val unfinished = summary.followUps.filter { it.badge != EstimateDashboard.Badge.CALL && it.badge != EstimateDashboard.Badge.SENT }
 
         tileRow(
+            estimateTile("In attesa", summary.waiting.toString(), "valgono ${SimpleEstimatePricing.money(summary.waitingValue)}",
+                Ge360Brand.Surface, Ge360Brand.TextSecondary),
             estimateTile("Da finire", summary.toFinish.toString(),
                 if (summary.toFinishWithPrices > 0) "${summary.toFinishWithPrices} con voci incomplete" else "bozze da completare",
-                Ge360Brand.Surface, Ge360Brand.TextSecondary),
-            estimateTile("In attesa", summary.waiting.toString(), "valgono ${SimpleEstimatePricing.money(summary.waitingValue)}",
                 Ge360Brand.Surface, Ge360Brand.TextSecondary)
         )
-        tileRow(
-            estimateTile("Accettati", summary.accepted.toString(), SimpleEstimatePricing.money(summary.acceptedValue),
-                Ge360Brand.SuccessSoft, Ge360Brand.Success),
-            estimateTile("Da richiamare", summary.toCall.toString(),
-                "inviati da più di ${EstimateDashboard.CALL_AFTER_DAYS} giorni",
-                if (summary.toCall > 0) Ge360Brand.WarningSoft else Ge360Brand.Surface,
-                if (summary.toCall > 0) Ge360Brand.Warning else Ge360Brand.TextSecondary)
-        )
+        val today = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL }
+        fun todayTile(count: Int?) {
+            today.removeAllViews()
+            tileRow(
+                estimateTile("Accettati", summary.accepted.toString(), SimpleEstimatePricing.money(summary.acceptedValue),
+                    Ge360Brand.SuccessSoft, Ge360Brand.Success),
+                estimateTile("Da sentire oggi", count?.toString() ?: "–", "tra quelli in attesa",
+                    if ((count ?: 0) > 0) Ge360Brand.WarningSoft else Ge360Brand.Surface,
+                    if ((count ?: 0) > 0) Ge360Brand.Warning else Ge360Brand.TextSecondary),
+                into = today)
+        }
+        todayTile(if (summary.waiting == 0) 0 else null)
+        content.addView(today)
 
-        sectionTitle("Da seguire")
-        if (summary.followUps.isEmpty()) {
-            if (rows.isEmpty()) emptyState("Nessun preventivo", "Tocca «Nuovo preventivo» per prepararne uno.")
-            else emptyState("Niente da seguire", "Bozze e preventivi in attesa di risposta compariranno qui.")
-        } else {
-            val now = System.currentTimeMillis()
-            summary.followUps.forEach { follow ->
+        if (rows.isEmpty()) emptyState("Nessun preventivo", "Tocca «Nuovo preventivo» per prepararne uno.")
+        if (summary.waiting > 0) {
+            sectionTitle("Da chiudere")
+            val box = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL }
+            box.addView(requireContext().geSignatureText("Lettura delle trattative…", GeType.BODY_SM))
+            content.addView(box)
+            loadDeals(box, ::todayTile)
+        }
+        if (unfinished.isNotEmpty()) {
+            sectionTitle("Da finire")
+            unfinished.take(MAX_UNFINISHED).forEach { follow ->
                 val row = follow.row
-                val detail = buildList {
-                    add(row.displayWork())
-                    add(SimpleEstimatePricing.money(row.finalTotal))
-                    if (follow.badge == EstimateDashboard.Badge.CALL) add("da ${EstimateDashboard.daysSince(row.updatedAt, now)} giorni")
-                }.joinToString(" · ")
                 val (fill, ink) = when (follow.badge) {
-                    EstimateDashboard.Badge.CALL, EstimateDashboard.Badge.PRICES -> Ge360Brand.WarningSoft to Ge360Brand.Warning
+                    EstimateDashboard.Badge.PRICES -> Ge360Brand.WarningSoft to Ge360Brand.Warning
                     EstimateDashboard.Badge.READY -> Ge360Brand.SuccessSoft to Ge360Brand.Success
-                    EstimateDashboard.Badge.SENT -> BLUE_SOFT to Ge360Brand.TechnicalBlue
-                    EstimateDashboard.Badge.DRAFT -> Ge360Brand.SurfaceWarm to Ge360Brand.TextSecondary
+                    else -> Ge360Brand.SurfaceWarm to Ge360Brand.TextSecondary
                 }
-                listCard(row.displayClient(), detail, follow.badge.label, fill, ink) {
+                listCard(row.displayClient(), row.displayWork() + " · " + SimpleEstimatePricing.money(row.finalTotal),
+                    follow.badge.label, fill, ink) {
                     startActivity(SimpleEstimateActivity.newIntent(requireContext(), estimateId = row.ge360Id))
                 }
-                // Gia' inviato: la risposta del cliente si segna da qui.
-                if (follow.badge == EstimateDashboard.Badge.CALL || follow.badge == EstimateDashboard.Badge.SENT)
-                    secondaryButton(EstimateLifecycleUi.ACCEPT_LABEL + " · scegli l'inizio") {
-                        EstimateLifecycleUi.openAccepted(requireContext(), row.ge360Id)
-                    }
+            }
+            if (unfinished.size > MAX_UNFINISHED) secondaryButton("Altri ${unfinished.size - MAX_UNFINISHED} da finire") {
+                open(EstimatesActivity::class.java)
             }
         }
         secondaryButton("Tutti i preventivi") { open(EstimatesActivity::class.java) }
         secondaryButton("Non acquisiti") { open(LostEstimatesActivity::class.java) }
     }
 
-    private fun tileRow(left: View, right: View) {
+    /** Trattative dalla piu' calda: tocco sul pallino = temperatura, tocco sulla riga = strategia. */
+    private fun loadDeals(box: LinearLayout, onToday: (Int?) -> Unit) {
+        val host = activity ?: return
+        host.geLoad({ DealReader.deals(host.applicationContext) }) { result ->
+            // Intanto si puo' aver cambiato sezione: la lista vecchia non si tocca piu'.
+            if (!isAdded || box.parent == null) return@geLoad
+            box.removeAllViews()
+            result.onSuccess { deals ->
+                val now = LocalDate.now(DealReader.zone)
+                onToday(deals.count { it.dueToday(now) })
+                fun add(list: List<DealBoard.Deal>) = list.forEach { deal ->
+                    box.addView(host.geDealRow(deal.title(), DealBoard.detail(deal, now), SimpleEstimatePricing.money(deal.total), deal.heat,
+                        onDot = { DealSheet.show(host, deal) { if (isAdded) render() } },
+                        onClick = { DealSheet.openStrategy(host, deal) }))
+                }
+                add(deals.take(MAX_DEALS))
+                val rest = deals.drop(MAX_DEALS)
+                if (rest.isNotEmpty()) {
+                    lateinit var more: View
+                    more = host.geSecondaryButton("Altre ${rest.size} trattative") { box.removeView(more); add(rest) }
+                    box.addView(more)
+                }
+            }.onFailure {
+                box.addView(host.geSignatureText("Trattative non disponibili: le trovi in «Tutti i preventivi».", GeType.BODY))
+            }
+        }
+    }
+
+    private fun tileRow(left: View, right: View, into: LinearLayout = content) {
         val row = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) })
         row.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(5) })
-        content.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        into.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { bottomMargin = dp(10) })
     }
 
@@ -705,6 +742,8 @@ class MainSectionFragment : Fragment() {
         const val SECTION_FLOORPLANS = "rilievi"
         const val SECTION_MORE = "altro"
         private const val ARG_SECTION = "section"
+        private const val MAX_DEALS = 8
+        private const val MAX_UNFINISHED = 5
         private val BLUE_SOFT = 0xFFEEF5FF.toInt()
 
         fun newInstance(section: String) = MainSectionFragment().apply {

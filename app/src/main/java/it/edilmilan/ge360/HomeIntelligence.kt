@@ -10,11 +10,13 @@ internal object HomeIntelligence {
     data class Priority(val title: String, val items: List<AgendaDayItem>, val detail: String)
     data class Work(val title: String, val detail: String, val jobs: List<JobsiteRecord>)
 
-    fun priority(snapshot: AgendaDaySnapshot, incomplete: Boolean): Priority {
+    fun priority(snapshot: AgendaDaySnapshot, incomplete: Boolean,
+                 /** Riordino prima del taglio a tre voci (i ricontatti dal piu' caldo). */
+                 arrange: (List<AgendaDayItem>) -> List<AgendaDayItem> = { it }): Priority {
         val undatedReminders = snapshot.unplanned.filter {
             it.urgent || it.source?.subtitle?.startsWith("Promemoria") == true
         }
-        val candidates = (snapshot.overdue + snapshot.today + undatedReminders).distinctBy { it.key }
+        val candidates = arrange((snapshot.overdue + snapshot.today + undatedReminders).distinctBy { it.key })
         val title = when {
             snapshot.overdue.isNotEmpty() -> "${snapshot.overdue.size} in arretrato"
             snapshot.today.isNotEmpty() -> "${snapshot.today.size} da fare oggi"

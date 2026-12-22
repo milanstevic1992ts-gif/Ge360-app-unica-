@@ -31,6 +31,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.fragment.app.Fragment
 import com.google.android.material.card.MaterialCardView
+import it.edilmilan.ge360.core.common.DealBoard
+import it.edilmilan.ge360.agenda.AgendaDayItem
+import it.edilmilan.ge360.agenda.AgendaEntry
 import it.edilmilan.ge360.agenda.AgendaActivity
 import it.edilmilan.ge360.agenda.AgendaDayPlan
 import it.edilmilan.ge360.agenda.AgendaDaySnapshot
@@ -170,7 +173,9 @@ class TodayFragment : Fragment() {
         val pays: List<PayReminders.Due>?,
         val inbox: ExpenseInbox.Summary?,
         /** Passo 6: auguri da inviare oggi e anteprima del lunedi'. Null = non verificati. */
-        val greetings: GreetingsReader.Summary?
+        val greetings: GreetingsReader.Summary?,
+        /** Trattative aperte per numero di preventivo: ordinano i ricontatti del giorno. */
+        val deals: Map<String, DealBoard.Deal>
     )
 
     override fun onCreateView(
@@ -937,13 +942,16 @@ class TodayFragment : Fragment() {
             val inbox = runCatching { ExpenseInbox.read(app) }.getOrNull()
             val greetings = runCatching { GreetingsReader.summary(app) }
                 .onFailure { warnings += "Auguri non verificati" }.getOrNull()
-            HomeSnapshot(plan, operations, warnings.distinct(), jobs, timers, assignments, pays, inbox, greetings)
+            // Si leggono solo se oggi c'e' qualcuno da risentire.
+            val deals = if ((plan.overdue + plan.today).none { followUp(it) != null }) emptyMap()
+                else runCatching { DealReader.deals(app).associateBy { it.number.trim() } }.getOrDefault(emptyMap())
+            HomeSnapshot(plan, operations, warnings.distinct(), jobs, timers, assignments, pays, inbox, greetings, deals)
         }) { outcome ->
             if (!isAdded || view == null) return@submit
             outcome.onSuccess { snapshot ->
                 operationsRead = snapshot.operations
                 renderOperations()
-                renderDay(snapshot.plan, snapshot.warnings, snapshot.pays, snapshot.inbox, snapshot.greetings)
+                renderDay(snapshot.plan, snapshot.warnings, snapshot.pays, snapshot.inbox, snapshot.greetings, snapshot.deals)
                 renderWork(snapshot.jobs, snapshot.timers)
                 if (dashboard.showTeam) renderTeam(snapshot.assignments)
             }.onFailure {
@@ -956,11 +964,19 @@ class TodayFragment : Fragment() {
         }
     }
 
+    /** Il ricontatto di un cliente, null per tutto il resto dell'agenda. */
+    private fun followUp(item: AgendaDayItem): AgendaEntry? = item.entry?.takeIf {
+        it.clientGe360Id.isNotBlank() && it.title.startsWith(ClientFlowWiring.FOLLOW_UP_PREFIX) }
+
     private fun renderDay(snapshot: AgendaDaySnapshot, warnings: List<String>,
                           pays: List<PayReminders.Due>?, inbox: ExpenseInbox.Summary?,
-                          greetings: GreetingsReader.Summary?) {
+                          greetings: GreetingsReader.Summary?, deals: Map<String, DealBoard.Deal>) {
         val context = requireContext()
-        val priority = HomeIntelligence.priority(snapshot, warnings.isNotEmpty())
+        fun dealOf(item: AgendaDayItem) = followUp(item)?.let { entry ->
+            deals[DealReader.numberOf(entry)]?.takeIf { it.clientGe360Id == entry.clientGe360Id } }
+        val priority = HomeIntelligence.priority(snapshot, warnings.isNotEmpty()) { items ->
+            DealBoard.hottestFirst(items) { dealOf(it)?.heat }
+        }
         val money = TodayList.moneyRows(pays.orEmpty(), inbox)
         dayTitle.text = TodayList.title(priority.title, money.size)
         dayTitle.setTextColor(if (snapshot.overdue.isNotEmpty() || money.any { it.urgent }) Ge360Brand.Danger else Ge360Brand.Text)
@@ -987,7 +1003,7 @@ class TodayFragment : Fragment() {
             }
             dayBody.addView(context.geStatusRow(
                 HomeAuditPolicy.priorityTitle(item.title, item.entry?.scope),
-                label + if (item.description.isBlank()) "" else " · " + item.description,
+                label + (dealOf(item)?.let { " · " + it.heat.label } ?: "") + if (item.description.isBlank()) "" else " · " + item.description,
                 tone = when {
                     overdue -> GeTone.DANGER
                     item in snapshot.today -> GeTone.INFO
@@ -995,10 +1011,10 @@ class TodayFragment : Fragment() {
                 }
             ) {
                 // Passo 2: un ricontatto apre la strategia del cliente, con il messaggio pronto.
-                val entry = item.entry
-                if (entry != null && entry.clientGe360Id.isNotBlank() && entry.title.startsWith(ClientFlowWiring.FOLLOW_UP_PREFIX))
-                    startActivity(Intent(context, FollowUpStrategyActivity::class.java)
-                        .putExtra(FollowUpStrategyActivity.EXTRA_CLIENT_ID, entry.clientGe360Id))
+                val entry = followUp(item)
+                if (entry != null) startActivity(Intent(context, FollowUpStrategyActivity::class.java)
+                    .putExtra(FollowUpStrategyActivity.EXTRA_CLIENT_ID, entry.clientGe360Id)
+                    .putExtra(FollowUpStrategyActivity.EXTRA_ESTIMATE_ID, dealOf(item)?.estimateGe360Id.orEmpty()))
                 else startActivity(Intent(context, OperationalDayActivity::class.java))
             })
         }

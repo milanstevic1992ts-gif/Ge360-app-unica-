@@ -1,5 +1,6 @@
 package it.edilmilan.ge360.core.common
 
+import android.app.Activity
 import android.content.Context
 import java.time.Instant
 import java.time.LocalDate
@@ -63,6 +64,16 @@ object ClientFlow {
     @Volatile var phoneReader: ((Context, String) -> String)? = null
     /** Mette in agenda 1° e 2° ricontatto e chiusura; restituisce le date. */
     @Volatile var followUpSequenceWriter: ((Context, SentEstimate) -> List<java.time.LocalDate>)? = null
+
+    /** Trattative aperte (preventivi inviati), dalla piu' calda; con un cliente solo le sue. */
+    @Volatile var dealsReader: ((Context, String) -> List<DealBoard.Deal>)? = null
+    /** Pannello della temperatura; l'ultimo argomento viene chiamato quando qualcosa cambia. */
+    @Volatile var dealSheet: ((Activity, DealBoard.Deal, () -> Unit) -> Unit)? = null
+    @Volatile var dealOpener: ((Activity, DealBoard.Deal) -> Unit)? = null
+
+    /** Null = non leggibile, diverso da "nessuna trattativa". */
+    fun deals(context: Context, clientGe360Id: String = ""): List<DealBoard.Deal>? =
+        runCatching { dealsReader?.invoke(context.applicationContext, clientGe360Id) }.getOrNull()
 
     fun saveFollowUpSequence(context: Context, sent: SentEstimate): List<java.time.LocalDate> =
         (followUpSequenceWriter ?: error("Agenda non disponibile in questa build")).invoke(context.applicationContext, sent)
