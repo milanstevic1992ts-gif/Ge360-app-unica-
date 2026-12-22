@@ -35,10 +35,18 @@ internal object DataHubProtocol {
         return wanted.filter { it in declared }.toSet()
     }
     private val LATER_MODULES = setOf("compensi", "agenda", "fisco_registro")
+    /** Declared by servers that accept only one write for each revision. */
+    fun appliesOnce(capabilities: JSONObject?): Boolean {
+        val rows = capabilities?.optJSONArray("features") ?: return false
+        return (0 until rows.length()).any { rows.opt(it) == "sync.compare-and-set-v1" }
+    }
+
+    /** Small requests: on a weak mobile link one failure must not void every module. */
+    private const val MAX_BATCH = 4
     fun pushBatches(names: Collection<String>): List<List<String>> {
         require(names.distinct().size == names.size)
         val isolated = setOf("compensi", "agenda", "fisco_registro")
-        return listOf(names.filterNot { it in isolated }, names.filter { it == "compensi" },
+        return names.filterNot { it in isolated }.chunked(MAX_BATCH) + listOf(names.filter { it == "compensi" },
             names.filter { it == "agenda" }, names.filter { it == "fisco_registro" }).filter { it.isNotEmpty() }
     }
 

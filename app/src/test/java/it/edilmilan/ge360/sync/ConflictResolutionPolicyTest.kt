@@ -53,6 +53,31 @@ class ConflictResolutionPolicyTest {
         assertTrue(ConflictResolutionPolicy.mayRetryUncertain(SyncQueueEntry(a, 1)))
         assertTrue(ConflictResolutionPolicy.mayRetryUncertain(null))
     }
+    @Test fun retryAfterLostReplyNeedsAServerThatAppliesOnce() {
+        val lost = SyncQueueEntry(a, 1).markAttempt(2, b)
+        assertTrue(ConflictResolutionPolicy.mayRetryUncertain(lost, serverAppliesOnce = true))
+        assertFalse(ConflictResolutionPolicy.mayRetryUncertain(lost, serverAppliesOnce = false))
+    }
+    @Test fun storedAttemptIsRecognisedEvenAfterANewEdit() {
+        val lost = SyncQueueEntry(a, 1).markAttempt(2, b)
+        val proof = ConflictResolutionPolicy.encodeProof(lost, c)
+        fun proven(known: Int? = 2, base: String? = b, rev: Int = 3, remote: String = c, p: String? = proof) =
+            ConflictResolutionPolicy.provenCommitted(lost.copy(fingerprint = b), known, base, rev, remote, p)
+        assertTrue(proven())
+        assertFalse(proven(rev = 4))
+        assertFalse(proven(rev = 2))
+        assertFalse(proven(remote = a))
+        assertFalse(proven(known = 1))
+        assertFalse(proven(base = a))
+        assertFalse(proven(p = null))
+        assertFalse(ConflictResolutionPolicy.provenCommitted(lost.clearAttempt(), 2, b, 3, c, proof))
+    }
+    @Test fun firstSendWithLostReplyIsRecognised() {
+        val lost = SyncQueueEntry(a, 1).markAttempt(0, "")
+        val proof = ConflictResolutionPolicy.encodeProof(lost, c)
+        assertTrue(ConflictResolutionPolicy.provenCommitted(lost, null, null, 1, c, proof))
+        assertFalse(ConflictResolutionPolicy.provenCommitted(lost, 1, c, 1, c, proof))
+    }
     @Test fun checksumProofIsBoundToOriginalAttempt() {
         val entry = SyncQueueEntry(a, 1).markAttempt(2, b).copy(fingerprint = c)
         val proof = ConflictResolutionPolicy.encodeProof(entry, c)

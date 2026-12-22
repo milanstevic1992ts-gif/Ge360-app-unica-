@@ -1,6 +1,8 @@
 package it.edilmilan.ge360
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -55,6 +57,8 @@ class Ge360Application : Application() {
             }
         }
 
+        syncOnOpenAndLeave()
+
         // Fase 8: il controllo proattivo parte dopo il bootstrap, mai prima della prima UI.
         // WorkManager esegue soltanto letture del feed Jarvis e notifiche locali.
         Handler(Looper.getMainLooper()).postDelayed({
@@ -69,6 +73,29 @@ class Ge360Application : Application() {
                 }
             }
         }, 2_500L)
+    }
+
+    /** Le modifiche partono quando si apre l'app e quando la si lascia, non solo a intervalli. */
+    private fun syncOnOpenAndLeave() {
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            private var visible = 0
+            override fun onActivityStarted(activity: Activity) { if (visible++ == 0) sync(true) }
+            override fun onActivityStopped(activity: Activity) {
+                visible = (visible - 1).coerceAtLeast(0)
+                if (visible == 0 && !activity.isChangingConfigurations) sync(false)
+            }
+            private fun sync(opening: Boolean) {
+                val app = applicationContext
+                kotlin.concurrent.thread(name = "ge360-sync-soon", isDaemon = true) {
+                    runCatching { if (!RestoreRecoveryState.hasPending(app)) DataHubAutoSync.syncSoon(app, opening) }
+                }
+            }
+            override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
     }
 
     /**

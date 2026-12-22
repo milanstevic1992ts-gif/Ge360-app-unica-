@@ -24,6 +24,19 @@ class DataHubProtocolTest {
         assertTrue(DataHubProtocol.pushBatches(emptyList()).isEmpty())
     }
 
+    @Test fun batchesStaySmallAndKeepEveryModule() {
+        val names = (1..18).map { "m$it" } + "agenda"
+        val batches = DataHubProtocol.pushBatches(names)
+        assertTrue(batches.all { it.size <= 4 })
+        assertEquals(names, batches.flatten())
+        assertEquals(listOf("agenda"), batches.last())
+    }
+    @Test fun onlyDeclaredServersAllowAutomaticRetry() {
+        fun caps(vararg f: String) = JSONObject().put("features", JSONArray(f.toList()))
+        assertTrue(DataHubProtocol.appliesOnce(caps("sync.push", "sync.compare-and-set-v1")))
+        assertFalse(DataHubProtocol.appliesOnce(caps("sync.push")))
+        assertFalse(DataHubProtocol.appliesOnce(null))
+    }
     @Test fun olderServersNeverReceiveTheFiscalRegister() {
         assertEquals(setOf("clienti"), DataHubProtocol.supported(null, listOf("clienti", "fisco_registro")))
         val declared = JSONObject().put("syncModules", JSONArray(listOf("clienti")))

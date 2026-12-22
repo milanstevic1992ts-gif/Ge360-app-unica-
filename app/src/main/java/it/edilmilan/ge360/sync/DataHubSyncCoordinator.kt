@@ -355,7 +355,8 @@ object DataHubSyncCoordinator {
     private const val MIN_INTERVAL_MS = 15_000L
     private const val STATE_TIMEOUT_MS = 10_000
     private const val MODULE_TIMEOUT_MS = 30_000
-    private const val PUSH_TIMEOUT_MS = 30_000
+    private const val PUSH_TIMEOUT_MS = 60_000
+    private const val WAKE_PAUSE_MS = 2_000L
     private val running = AtomicBoolean(false)
     @Volatile private var lastAttemptElapsed: Long? = null
     // A failed synchronous preferences commit may still mutate the in-memory
@@ -482,10 +483,14 @@ object DataHubSyncCoordinator {
             pending = pendingCount(context))
         val endpoint = config.baseUrl.trimEnd('/')
         val storedEndpoint = prefs.getString(KEY_SERVER_URL, null)
+        val http = JsonHttpClient()
         if (storedEndpoint != null && storedEndpoint != endpoint) {
-            return SyncSummary(true, 0, 0, 1, 0,
-                "Endpoint Data Hub cambiato: coda conservata, riconciliazione necessaria",
+            val remote = try { readState(http, config) } catch (error: Exception) { return stateFailure(context, error) }
+            if (!DataHubSyncSafety.sameServer(confirmedStates(prefs), remote)) return SyncSummary(true, 0, 0, 1, 0,
+                "Indirizzo Data Hub cambiato e archivio diverso: coda conservata, riconciliazione necessaria",
                 pending = pendingCount(context))
+            if (!persist(prefs.edit().putString(KEY_SERVER_URL, endpoint))) return SyncSummary(true, 0, 0, 0, 1,
+                "Nuovo indirizzo non salvato: invio sospeso", pending = pendingCount(context))
         }
 
         // Capture local changes BEFORE contacting the server. No network is
@@ -512,21 +517,15 @@ object DataHubSyncCoordinator {
         // Unknown/retired module intents must never disappear silently.
         val retired = prefs.all.keys.filter { it.startsWith(KEY_PENDING) }
             .map { it.removePrefix(KEY_PENDING) }.filter { it !in fingerprints }
-        val http = JsonHttpClient()
-        val server = try {
-            DataHubProtocol.state(http.request(config, "/api/v1/sync/state",
-                timeoutMs = STATE_TIMEOUT_MS, followRedirects = false).jsonObject())
-        } catch (error: Exception) {
-            val offline = error is IOException && error !is BridgeHttpException
-            return SyncSummary(true, 0, 0, 0, if (offline) 0 else 1,
-                "Data Hub: ${failureMessage(error, false)} · ${pendingCount(context)} moduli in coda",
-                pending = pendingCount(context), offline = offline)
-        }
+        val server = try { readState(http, config) } catch (error: Exception) { return stateFailure(context, error) }
 
         // Ask what this server accepts: one unknown module would reject the whole request.
-        val supported = DataHubProtocol.supported(
-            runCatching { http.request(config, "/api/v1/capabilities", timeoutMs = STATE_TIMEOUT_MS,
-                followRedirects = false).jsonObject() }.getOrNull(), fingerprints.keys)
+        val capabilities = runCatching { http.request(config, "/api/v1/capabilities", timeoutMs = STATE_TIMEOUT_MS,
+            followRedirects = false).jsonObject() }.getOrNull()
+        val supported = DataHubProtocol.supported(capabilities, fingerprints.keys)
+        val appliesOnce = DataHubProtocol.appliesOnce(capabilities)
+        if (!settleLostReplies(prefs, queue, fingerprints, server)) return SyncSummary(true, 0, 0, 0, 1,
+            "Conferme recuperate ma non salvate: riavvia GE360", pending = pendingCount(context))
         val unsupported = fingerprints.keys.filter { it !in supported && it !in server }.sorted()
 
         val ready = linkedMapOf<String, JSONObject>()
@@ -557,7 +556,7 @@ object DataHubSyncCoordinator {
                 conflictNames += name
             } else if (entry == null) {
                 unchanged++
-            } else if (!ConflictResolutionPolicy.mayRetryUncertain(entry)) {
+            } else if (!ConflictResolutionPolicy.mayRetryUncertain(entry, appliesOnce)) {
                 // Reading the old state is not proof that the previous POST
                 // finished. Preserve its evidence rather than send a new write.
                 uncertain++
@@ -589,6 +588,13 @@ object DataHubSyncCoordinator {
                 // will know the exact pre-attempt server state.
                 val marking = prefs.edit()
                 val beforeAttempt = names.associateWith { queue.getValue(it) }
+                val proofBefore = names.associateWith { prefs.getString(KEY_ATTEMPT_PROOF + it, null) }
+                // A definite refusal says nothing about an older lost reply: keep that older evidence.
+                fun restoreProof(editor: android.content.SharedPreferences.Editor, name: String, uncertain: Boolean) {
+                    val older = proofBefore.getValue(name)
+                    if (uncertain && older != null) editor.putString(KEY_ATTEMPT_PROOF + name, older)
+                    else editor.remove(KEY_ATTEMPT_PROOF + name)
+                }
                 names.forEach { name ->
                     val entry = queue.getValue(name).markAttempt(bases.getValue(name), server[name]?.checksum.orEmpty())
                     queue[name] = entry
@@ -615,7 +621,7 @@ object DataHubSyncCoordinator {
                         names.forEach { name ->
                             val remaining = queue.getValue(name).afterRejectedRetry(beforeAttempt.getValue(name))
                             rejected.putString(KEY_PENDING + name, remaining.encode())
-                            if (!remaining.uncertain) rejected.remove(KEY_ATTEMPT_PROOF + name)
+                            restoreProof(rejected, name, remaining.uncertain)
                         }
                         if (!persist(rejected)) issues += "Stato rifiuto non salvato"
                     } else {
@@ -635,7 +641,7 @@ object DataHubSyncCoordinator {
                 acks.filterNot { it.accepted }.forEach {
                     val remaining = queue.getValue(it.name).afterRejectedRetry(beforeAttempt.getValue(it.name))
                     editor.putString(KEY_PENDING + it.name, remaining.encode())
-                    if (!remaining.uncertain) editor.remove(KEY_ATTEMPT_PROOF + it.name)
+                    restoreProof(editor, it.name, remaining.uncertain)
                 }
                 if (persist(editor)) {
                     pushed += accepted.count { it.status != "unchanged" }
@@ -670,6 +676,54 @@ object DataHubSyncCoordinator {
             if (issues.isNotEmpty()) append(" · ${issues.joinToString("; ")}")
         }
         return SyncSummary(true, pushed, unchanged, conflictNames.size, failed, message, uncertain, pending = pending)
+    }
+
+    /** The first packet after a pause also has to wake the VPN: one more read-only attempt. */
+    private fun readState(http: JsonHttpClient,
+                          config: it.edilmilan.ge360.core.bridge.BridgeServiceConfig): Map<String, DataHubProtocol.State> {
+        fun read() = DataHubProtocol.state(http.request(config, "/api/v1/sync/state",
+            timeoutMs = STATE_TIMEOUT_MS, followRedirects = false).jsonObject())
+        return try { read() } catch (error: IOException) {
+            if (error is BridgeHttpException && !error.isServerError) throw error
+            Thread.sleep(WAKE_PAUSE_MS)
+            read()
+        }
+    }
+
+    private fun stateFailure(context: Context, error: Exception): SyncSummary {
+        val offline = error is IOException && (error !is BridgeHttpException || error.isServerError)
+        val pending = pendingCount(context)
+        return SyncSummary(true, 0, 0, 0, if (offline) 0 else 1,
+            "Data Hub: ${failureMessage(error, false)} · $pending moduli in coda", pending = pending, offline = offline)
+    }
+
+    /** Revisions the server confirmed to this phone; modules with an unknown outcome are left out. */
+    private fun confirmedStates(prefs: android.content.SharedPreferences): Map<String, DataHubProtocol.State> =
+        prefs.all.keys.filter { it.startsWith(KEY_REV_PREFIX) && it != KEY_SERVER_URL }.map { it.removePrefix(KEY_REV_PREFIX) }
+            .filter { prefs.getString(KEY_PENDING + it, null)?.let(SyncQueueEntry.Companion::decode)?.uncertain != true }
+            .associateWith { DataHubProtocol.State(prefs.getInt(KEY_REV_PREFIX + it, 0),
+                prefs.getString(KEY_CHECKSUM_PREFIX + it, null).orEmpty()) }
+
+    /** Adopts the attempts the server did store. The business databases are not touched. */
+    private fun settleLostReplies(prefs: android.content.SharedPreferences, queue: MutableMap<String, SyncQueueEntry>,
+                                  fingerprints: Map<String, String>, server: Map<String, DataHubProtocol.State>): Boolean {
+        val editor = prefs.edit()
+        var settled = 0
+        queue.toMap().forEach { (name, entry) ->
+            val remote = server[name] ?: return@forEach
+            val knownKey = KEY_REV_PREFIX + name
+            val known = if (prefs.contains(knownKey)) prefs.getInt(knownKey, 0) else null
+            if (!ConflictResolutionPolicy.provenCommitted(entry, known, prefs.getString(KEY_CHECKSUM_PREFIX + name, null),
+                    remote.revision, remote.checksum, prefs.getString(KEY_ATTEMPT_PROOF + name, null))) return@forEach
+            val sent = requireNotNull(entry.attemptedFingerprint)
+            editor.putInt(knownKey, remote.revision).putString(KEY_CHECKSUM_PREFIX + name, remote.checksum)
+                .putString(KEY_LOCAL_HASH + name, sent).remove(KEY_ATTEMPT_PROOF + name)
+            val remaining = SyncQueueEntry.capture(entry.clearAttempt(), sent, fingerprints.getValue(name), System.currentTimeMillis())
+            if (remaining == null) { queue.remove(name); editor.remove(KEY_PENDING + name) }
+            else { queue[name] = remaining; editor.putString(KEY_PENDING + name, remaining.encode()) }
+            settled++
+        }
+        return settled == 0 || persist(editor)
     }
 
     private fun collectSnapshots(context: Context): List<ModuleSnapshot> {

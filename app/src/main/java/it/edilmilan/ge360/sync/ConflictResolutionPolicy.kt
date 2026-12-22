@@ -59,5 +59,20 @@ internal object ConflictResolutionPolicy {
             !knownChecksum.isNullOrBlank() && confirmedLocal != null &&
             remoteRevision > known && localFingerprint == remoteFingerprint
 
-    fun mayRetryUncertain(entry: SyncQueueEntry?): Boolean = entry?.uncertain != true
+    /**
+     * An unconfirmed attempt may be sent again only to a server that applies each revision once:
+     * if the first request lands late, one of the two receives a conflict and nothing is lost.
+     */
+    fun mayRetryUncertain(entry: SyncQueueEntry?, serverAppliesOnce: Boolean = false): Boolean =
+        entry?.uncertain != true || serverAppliesOnce
+
+    /** The reply was lost but the server holds exactly the bytes of that attempt. */
+    fun provenCommitted(entry: SyncQueueEntry?, known: Int?, knownChecksum: String?,
+                        remoteRevision: Int, remoteChecksum: String, proof: String?): Boolean {
+        val base = entry?.attemptedBase ?: return false
+        val baselineFits = if (base == 0) (known ?: 0) == 0 && knownChecksum.isNullOrEmpty()
+            else known == base && knownChecksum == entry.attemptedServerChecksum
+        return baselineFits && remoteRevision.toLong() == base.toLong() + 1L &&
+            proofMatches(entry, proof, remoteChecksum)
+    }
 }

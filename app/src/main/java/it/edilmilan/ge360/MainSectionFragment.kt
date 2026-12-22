@@ -454,7 +454,7 @@ class MainSectionFragment : Fragment() {
             val active = DataHubAutoSync.enabled(app)
             androidx.appcompat.app.AlertDialog.Builder(requireContext())
                 .setTitle(if (active) "Automatica: attiva" else "Automatica: spenta")
-                .setMessage("Circa ogni ora GE360 invia le modifiche al tuo server. Foto e documenti partono solo " +
+                .setMessage("GE360 invia le modifiche al tuo server quando apri o lasci l'app e circa ogni 15 minuti. Se la linea cade riprova da solo. Foto e documenti partono solo " +
                     "con una rete senza limiti di dati, di solito il Wi-Fi. Gli impegni privati restano sul telefono.\n\n" +
                     DataHubSyncCoordinator.lastStatus(app).ifBlank { "Nessuna sincronizzazione registrata." } + "\n" +
                     DataHubFileSync.lastStatus(app))
