@@ -372,3 +372,6 @@ Disegno: Figma, "GE360 App Unica - Motore cliente", https://www.figma.com/design
 - Una contestazione si chiude solo con «Segna risolta» (`Reaction.RESOLVED`). Finche' e' aperta, o se il cliente e' teso, gli auguri lo saltano.
 - `job milestones.requested_at` (database cantieri versione 4): quando e' stato chiesto il pagamento. `AgendaEntry.lastCompletedAt`: quando e' stata fatta un'attivita'.
 - `ClientBackupManager.performSoon` copia i clienti subito dopo ogni contatto segnato.
+- Oggi, dall'alto: timer, «Da segnare» (`ClientCheckIn.toLog`: appuntamenti con un cliente finiti da meno di 3 giorni e non ancora segnati), fasi, clienti da seguire con «Segna su un altro cliente», Registra, Da fare oggi.
+- Le promesse ai clienti scadute o di oggi non si tagliano mai in «Da fare oggi» e aprono la scheda, dove si chiudono con «Fatto».
+- La copia dei clienti parte anche dall'impressione di «Chiudi la giornata» e dai segnali del preventivo.

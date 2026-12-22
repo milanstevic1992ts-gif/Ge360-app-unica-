@@ -8,6 +8,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
 import it.edilmilan.ge360.agenda.AgendaEntry
+import it.edilmilan.ge360.agenda.AgendaReminderScheduler
 import it.edilmilan.ge360.agenda.AgendaStore
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.clienti.ClientProfileSheet
@@ -175,7 +176,7 @@ class ClientStoryActivity : BaseGeActivity() {
         }, geButtonParams())
         if (!story.complete) body.addView(geSignatureText("Alcuni archivi non si leggono: qui può mancare qualcosa.", GeType.BODY_SM, true), geButtonParams())
         when (page) {
-            NOW -> { contacts(story); arrivedFrom(story); choose(story); outlook(story); now(story); trading(story) }
+            NOW -> { contacts(story); arrivedFrom(story); promises(story); choose(story); outlook(story); now(story); trading(story) }
             TREND -> { choose(story); trend(story) }
             ADVICE -> { choose(story); advice(story); mind(story) }
             else -> history(story)
@@ -224,6 +225,33 @@ class ClientStoryActivity : BaseGeActivity() {
             body.addView(geSectionLabel("Probabilità che accetti"))
             body.addView(geStatusRow(it.title(), it.because(), "", if (it.enough) GeTone.INFO else GeTone.NEUTRAL))
         }
+    }
+
+    /** Le promesse ancora da mantenere: da qui si chiudono, e contano fra quelle mantenute. */
+    private fun promises(story: ClientStoryReader.Story) {
+        val open = story.person.promises.filter { it.doneOn == null }.sortedBy { it.due }
+        if (open.isEmpty()) return
+        body.addView(geSectionLabel("Gli hai promesso"))
+        open.forEach { promise ->
+            val late = promise.due.isBefore(today())
+            body.addView(geStatusRow(promise.text.replaceFirstChar { it.uppercase() },
+                (if (late) "Era per il " else "Entro il ") + promise.due.format(LONG), "Fatto?", if (late) GeTone.DANGER else GeTone.INFO) { keep(promise) })
+        }
+    }
+
+    private fun keep(promise: ClientOutlook.Promise) {
+        geBottomSheet(promise.text.replaceFirstChar { it.uppercase() }, "Promessa per il " + promise.due.format(LONG)) { box, sheet ->
+            var saving = false
+            box.addView(gePrimaryButton("Fatto") {
+                if (!saving) {
+                    saving = true
+                    geLoad({ AgendaStore(applicationContext).setCompleted(promise.id, true); AgendaReminderScheduler.reschedule(applicationContext) }) { result ->
+                        saving = false
+                        result.onSuccess { sheet.dismiss(); toast("Promessa mantenuta"); load() }.onFailure { toast("Non salvato: " + (it.message ?: "riprova")) }
+                    }
+                }
+            }, geButtonParams())
+        }.show()
     }
 
     /** Una contestazione resta aperta finche' non lo dici tu, con come l'hai sistemata. */

@@ -31,6 +31,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.fragment.app.Fragment
 import com.google.android.material.card.MaterialCardView
+import it.edilmilan.ge360.clienti.ClientCheckInSheet
+import it.edilmilan.ge360.clienti.ClientStore
+import it.edilmilan.ge360.core.common.ClientJourneyPolicy
 import it.edilmilan.ge360.core.common.ClientOutlook
 import it.edilmilan.ge360.core.common.DealBoard
 import it.edilmilan.ge360.agenda.AgendaDayItem
@@ -147,6 +150,8 @@ class TodayFragment : Fragment() {
     private val clientLoader = GeReadLoader<ClientOutlookReader.Alerts>()
     private lateinit var siteDayBody: LinearLayout
     private lateinit var clientsBody: LinearLayout
+    private lateinit var toLogBody: LinearLayout
+    private val toLogLoader = GeReadLoader<List<ClientOutlookReader.ToLog>>()
 
     private data class SiteDayToday(
         val today: List<SiteDayPlanner.PhaseDay>,
@@ -208,17 +213,21 @@ class TodayFragment : Fragment() {
         hero.show("Adesso", "Lettura timer…")
         hero.setAction("Ore e timer") { startActivity(SmartNavigation.intent(context, SmartNavigation.Route.HOURS)) }
         body.addView(hero.root)
+        // 2a. Un incontro appena finito: si segna subito, finche' te lo ricordi.
+        toLogBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(toLogBody)
         // 2b. Passo 3: la fase di oggi per ogni cantiere e il carico di domani.
         siteDayBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         body.addView(siteDayBody)
+        // 2c. I clienti con un rischio aperto, e «Segna su un altro cliente» sempre a portata di mano.
+        clientsBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        clientsBody.addView(checkInButton(context))
+        body.addView(clientsBody)
         // 3. I quattro gesti di ogni giorno, scelti in Personalizza.
         shortcutsBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         body.addView(shortcutsBody)
         // 4. Una sola lista di cose da fare.
         body.addView(buildDayCard(context))
-        // 4b. I clienti con un rischio aperto; vuota e invisibile se va tutto bene.
-        clientsBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(clientsBody)
         // 5. Lavorazioni per cantiere.
         body.addView(buildOperationsCard(context))
         // Cantiere per cantiere: avanzamento, scadenze, da portare e da comprare.
@@ -268,6 +277,7 @@ class TodayFragment : Fragment() {
         loader.cancel()
         siteDayLoader.cancel()
         clientLoader.cancel()
+        toLogLoader.cancel()
         insights?.cancel()
         super.onStop()
     }
@@ -304,12 +314,19 @@ class TodayFragment : Fragment() {
     /** Extra senza conferma, contestazioni, ritardi e pagamenti: gli stessi avvisi della scheda cliente. */
     private fun loadClientAlerts() {
         val app = requireContext().applicationContext
+        toLogLoader.submit(delayMs = 150, work = { ClientOutlookReader.toLog(app) }) { result ->
+            // Se l'agenda non si legge lo dice gia' «Da fare oggi».
+            if (isAdded && view != null) renderToLog(result.getOrDefault(emptyList()))
+        }
         clientLoader.submit(delayMs = 260, work = { ClientOutlookReader.alerts(app) }) { result ->
             if (!isAdded || view == null) return@submit
             val context = context ?: return@submit
             clientsBody.removeAllViews()
             val alerts = result.getOrNull()
-            if (alerts != null && alerts.complete && alerts.rows.isEmpty()) return@submit
+            if (alerts != null && alerts.complete && alerts.rows.isEmpty()) {
+                clientsBody.addView(checkInButton(context))
+                return@submit
+            }
             clientsBody.addView(context.geSectionLabel("Clienti da seguire"))
             alerts?.rows.orEmpty().forEach { row ->
                 clientsBody.addView(context.geStatusRow(row.name + " · " + row.risk.title, row.risk.because, "",
@@ -321,7 +338,52 @@ class TodayFragment : Fragment() {
                 alerts?.others?.takeIf { it > 0 }?.let { if (it == 1) "E un altro cliente." else "E altri $it clienti." },
                 if (alerts == null || !alerts.complete) "Qualche dato non si legge: può mancare un avviso." else null).joinToString(" ")
             if (note.isNotEmpty()) clientsBody.addView(context.geSignatureText(note, GeType.BODY_SM))
+            clientsBody.addView(checkInButton(context))
         }
+    }
+
+    private fun renderToLog(rows: List<ClientOutlookReader.ToLog>) {
+        val context = context ?: return
+        toLogBody.removeAllViews()
+        rows.take(MAX_TO_LOG).forEach { row ->
+            toLogBody.addView(card(context) {
+                addView(context.ge360Eyebrow("Da segnare"))
+                addView(context.geSignatureText(row.meeting.title + if (row.name in row.meeting.title) "" else " · " + row.name, GeType.H3, true))
+                addView(context.geSignatureText("Finito " + ClientJourneyPolicy.whenLabel(row.meeting.end, DealReader.zone), GeType.BODY_SM))
+                addView(context.geActionBar(
+                    context.geSecondaryButton("Non serve") {
+                        ClientOutlookReader.skip(context, row.meeting.id)
+                        loadClientAlerts()
+                    },
+                    context.gePrimaryButton("Segna com'è andata") { checkIn(row.meeting.clientId) }))
+            })
+        }
+    }
+
+    private fun checkInButton(context: Context): View = context.geSecondaryButton("Segna su un altro cliente") { chooseClient() }.apply {
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = context.dp(GeSpace.SM) }
+    }
+
+    private fun chooseClient() {
+        val host = activity ?: return
+        val app = host.applicationContext
+        host.geLoad(work = { ClientStore(app).use { it.search() }.filter { it.ge360Id.isNotBlank() } }) { result ->
+            if (!isAdded || view == null) return@geLoad
+            result.onSuccess { clients ->
+                if (clients.isEmpty()) Toast.makeText(app, "Nessun cliente in archivio", Toast.LENGTH_LONG).show()
+                // Il telefono distingue due clienti con lo stesso nome.
+                else host.geSearchChoice("Quale cliente?", clients.map { listOf(it.fullName(), it.phone).filter { part -> part.isNotBlank() }.joinToString(" · ") }) {
+                    checkIn(clients[it].ge360Id)
+                }
+            }.onFailure { Toast.makeText(app, "Clienti non leggibili: riprova", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    private fun checkIn(clientId: String) {
+        val host = activity ?: return
+        // Una promessa appena fatta entra anche in «Da fare oggi».
+        ClientCheckInSheet.show(host, clientId) { if (isAdded && view != null) { loadClientAlerts(); loadDay() } }
     }
 
     private fun renderSiteDay(data: SiteDayToday?) {
@@ -1005,9 +1067,9 @@ class TodayFragment : Fragment() {
         val context = requireContext()
         fun dealOf(item: AgendaDayItem) = followUp(item)?.let { entry ->
             deals[DealReader.numberOf(entry)]?.takeIf { it.clientGe360Id == entry.clientGe360Id } }
-        val priority = HomeIntelligence.priority(snapshot, warnings.isNotEmpty()) { items ->
-            DealBoard.hottestFirst(items) { dealOf(it)?.heat }
-        }
+        val priority = HomeIntelligence.priority(snapshot, warnings.isNotEmpty(),
+            arrange = { items -> DealBoard.hottestFirst(items) { dealOf(it)?.heat } },
+            always = { ClientOutlookReader.isPromise(it.entry) })
         val money = TodayList.moneyRows(pays.orEmpty(), inbox)
         dayTitle.text = TodayList.title(priority.title, money.size)
         dayTitle.setTextColor(if (snapshot.overdue.isNotEmpty() || money.any { it.urgent }) Ge360Brand.Danger else Ge360Brand.Text)
@@ -1046,6 +1108,7 @@ class TodayFragment : Fragment() {
                 if (entry != null) startActivity(Intent(context, FollowUpStrategyActivity::class.java)
                     .putExtra(FollowUpStrategyActivity.EXTRA_CLIENT_ID, entry.clientGe360Id)
                     .putExtra(FollowUpStrategyActivity.EXTRA_ESTIMATE_ID, dealOf(item)?.estimateGe360Id.orEmpty()))
+                else if (ClientOutlookReader.isPromise(item.entry)) ClientStoryActivity.open(context, item.entry?.clientGe360Id.orEmpty())
                 else startActivity(Intent(context, OperationalDayActivity::class.java))
             })
         }
@@ -1267,5 +1330,6 @@ class TodayFragment : Fragment() {
     private companion object {
         /** The hero clock shows minutes: refreshing twice a minute is enough. */
         const val TICK_MS = 30_000L
+        const val MAX_TO_LOG = 2
     }
 }

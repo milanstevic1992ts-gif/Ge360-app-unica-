@@ -4,6 +4,7 @@ import android.content.Context
 import it.edilmilan.ge360.agenda.AgendaEntry
 import it.edilmilan.ge360.agenda.AgendaReminderScheduler
 import it.edilmilan.ge360.agenda.AgendaStore
+import it.edilmilan.ge360.clienti.ClientBackupManager
 import it.edilmilan.ge360.clienti.ClientFactualEventV1
 import it.edilmilan.ge360.clienti.ClientRecord
 import it.edilmilan.ge360.clienti.ClientStore
@@ -116,6 +117,7 @@ internal object DealReader {
             store.addFactualEvent(ClientFactualEventV1(UUID.randomUUID().toString(), snap.client.ge360Id, null, "Follow-up",
                 ClientReading.encode(signal, snap.estimate.number, note.take(1500)), "Manuale", occurredAt = System.currentTimeMillis()))
         }
+        ClientBackupManager.performSoon(context)
         reschedule(context, snap, next)
     }
 

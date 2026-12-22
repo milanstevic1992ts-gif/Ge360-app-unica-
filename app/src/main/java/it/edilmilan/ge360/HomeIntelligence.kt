@@ -11,6 +11,8 @@ internal object HomeIntelligence {
     data class Work(val title: String, val detail: String, val jobs: List<JobsiteRecord>)
 
     fun priority(snapshot: AgendaDaySnapshot, incomplete: Boolean,
+                 /** Voci scadute che non si tagliano mai: una promessa a un cliente non sta dietro a «+ altre». */
+                 always: (AgendaDayItem) -> Boolean = { false },
                  /** Riordino prima del taglio a tre voci (i ricontatti dal piu' caldo). */
                  arrange: (List<AgendaDayItem>) -> List<AgendaDayItem> = { it }): Priority {
         val undatedReminders = snapshot.unplanned.filter {
@@ -24,7 +26,8 @@ internal object HomeIntelligence {
             incomplete -> "Impegni non verificati"
             else -> "Niente in scadenza oggi"
         }
-        val shown = candidates.take(3)
+        val kept = candidates.filter { always(it) && (it in snapshot.overdue || it in snapshot.today) }
+        val shown = kept + (candidates - kept.toSet()).take((3 - kept.size).coerceAtLeast(0))
         val detail = buildList {
             if (shown.isEmpty()) add(if (incomplete) "Alcune fonti non sono disponibili." else "Nessuna scadenza odierna registrata.")
             if (candidates.size > shown.size) add("+ altre ${candidates.size - shown.size} priorità")

@@ -39,6 +39,15 @@ class HomeIntelligenceTest {
         assertEquals(listOf("hot", "a", "b"), result.items.map { it.key })
     }
 
+    @Test fun aPromiseIsNeverCut() {
+        val rows = listOf("a", "b", "c", "promise1", "promise2").map { item(it) }
+        val result = HomeIntelligence.priority(plan(overdue = rows), false, always = { it.key.startsWith("promise") })
+        assertEquals(listOf("promise1", "promise2", "a"), result.items.map { it.key })
+        assertTrue(result.detail.contains("+ altre 2"))
+        val many = HomeIntelligence.priority(plan(today = rows), false, always = { true })
+        assertEquals(5, many.items.size)
+    }
+
     @Test fun timerLinkedJobRankedWithoutGuessing() {
         val a = JobsiteRecord(ge360Id = "a", updatedAt = 200)
         val b = JobsiteRecord(ge360Id = "b", updatedAt = 100)

@@ -2,6 +2,7 @@ package it.edilmilan.ge360
 
 import android.content.Context
 import it.edilmilan.ge360.agenda.AgendaEntry
+import it.edilmilan.ge360.agenda.AgendaStore
 import it.edilmilan.ge360.cantieri.JobsiteMilestone
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
@@ -9,6 +10,7 @@ import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
 import it.edilmilan.ge360.clienti.ClientFactualEventV1
 import it.edilmilan.ge360.clienti.ClientRecord
 import it.edilmilan.ge360.clienti.ClientStore
+import it.edilmilan.ge360.core.common.ClientCheckIn
 import it.edilmilan.ge360.core.common.ClientMind
 import it.edilmilan.ge360.core.common.ClientOutlook
 import it.edilmilan.ge360.core.common.ClientProfile
@@ -39,6 +41,41 @@ internal object ClientOutlookReader {
         return ClientOutlook.Person(ClientProfile.decode(client.profile), mind, ClientMind.mood(reactions.map { it.second }),
             touched.maxOrNull(), ClientOutlook.contestedAt(reactions)?.let(::date)) to touched.size
     }
+
+    /** Una promessa a un cliente: Oggi la mostra sempre e apre la sua scheda. */
+    fun isPromise(entry: AgendaEntry?): Boolean =
+        entry != null && entry.clientGe360Id.isNotBlank() && entry.title.startsWith(PROMISE_PREFIX)
+
+    data class ToLog(val meeting: ClientCheckIn.Meeting, val name: String)
+
+    /** Appuntamenti finiti con un cliente e non ancora segnati. */
+    fun toLog(context: Context): List<ToLog> {
+        val now = System.currentTimeMillis()
+        val meetings = AgendaStore(context).list().filter { it.kind == AgendaEntry.EVENT && it.clientGe360Id.isNotBlank() && it.dueAt in 1..now }
+            .map { ClientCheckIn.Meeting(it.id, it.clientGe360Id, it.title, it.dueAt, it.dueAt + maxOf(it.durationMinutes, 0) * 60_000L) }
+        val skipped = skips(context).getStringSet(SKIPPED, emptySet()).orEmpty()
+        // Prima il filtro sulle date, cosi' si leggono solo i clienti che servono.
+        val recent = ClientCheckIn.toLog(meetings, emptyMap(), skipped, now)
+        if (recent.isEmpty()) return emptyList()
+        return ClientStore(context).use { clients ->
+            val reactions = clients.reactions()
+            recent.mapNotNull { meeting ->
+                val client = clients.getByGe360Id(meeting.clientId) ?: return@mapNotNull null
+                val last = (clients.factualTimeline(meeting.clientId, 50).filter { it.kind in CONTACT_KINDS }.map { it.occurredAt } +
+                    reactions[client.id].orEmpty().map { it.first }).maxOrNull() ?: 0L
+                ToLog(meeting, client.fullName()).takeIf { ClientCheckIn.toLog(listOf(meeting), mapOf(meeting.clientId to last), skipped, now).isNotEmpty() }
+            }
+        }
+    }
+
+    /** «Non serve»: resta solo l'elenco degli ultimi, sono identificativi di agenda. */
+    fun skip(context: Context, meetingId: String) {
+        val prefs = skips(context)
+        prefs.edit().putStringSet(SKIPPED, (prefs.getStringSet(SKIPPED, emptySet()).orEmpty().toList().takeLast(50) + meetingId).toSet()).apply()
+    }
+
+    private fun skips(context: Context) = context.getSharedPreferences("ge360_client_to_log", Context.MODE_PRIVATE)
+    private const val SKIPPED = "skipped"
 
     data class Alert(val clientId: String, val jobId: String, val name: String, val risk: ClientOutlook.Risk)
     /** [others] clienti oltre a quelli mostrati; [complete] falso se qualche cantiere non si legge. */
@@ -96,7 +133,7 @@ internal object ClientOutlookReader {
 
     fun promises(agenda: List<AgendaEntry>): List<ClientOutlook.Promise> =
         agenda.filter { it.kind == AgendaEntry.TASK && it.title.startsWith(PROMISE_PREFIX) && it.dueAt > 0 }.map {
-            ClientOutlook.Promise(it.title.substringAfter(": "), date(it.dueAt), if (it.completed) date(it.lastCompletedAt.takeIf { at -> at > 0 } ?: it.updatedAt) else null)
+            ClientOutlook.Promise(it.title.substringAfter(": "), date(it.dueAt), if (it.completed) date(it.lastCompletedAt.takeIf { at -> at > 0 } ?: it.updatedAt) else null, it.id)
         }
 
     /** Come sono finiti gli altri preventivi dello stesso tipo. Varianti ed extra non sono nuove vendite. */

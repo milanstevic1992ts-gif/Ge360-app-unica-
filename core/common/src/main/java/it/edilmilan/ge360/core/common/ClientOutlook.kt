@@ -28,7 +28,7 @@ object ClientOutlook {
         val extras: List<Extra> = emptyList(), val payments: List<Payment> = emptyList(),
         val total: Long? = null, val paid: Long = 0, val margin: Long? = null
     )
-    data class Promise(val text: String, val due: LocalDate, val doneOn: LocalDate?)
+    data class Promise(val text: String, val due: LocalDate, val doneOn: LocalDate?, /** Voce di agenda. */ val id: String = "")
     data class Person(
         val profile: ClientProfile = ClientProfile(), val mind: List<ClientMind.Seen> = emptyList(),
         val mood: ClientMind.Mood = ClientMind.Mood.UNKNOWN, val lastContact: LocalDate? = null,

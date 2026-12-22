@@ -4,6 +4,7 @@ import android.view.View
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import androidx.core.widget.doAfterTextChanged
+import it.edilmilan.ge360.clienti.ClientBackupManager
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.common.ClientMind
 import it.edilmilan.ge360.core.common.ui.*
@@ -41,6 +42,7 @@ private fun LiveJobsite.impression(data: LiveDataSet, initial: String) = with(sc
             write({
                 ClientStore(context).use { it.addInteraction(person.id, impressions.getValue(choice),
                     choice, detail, request, person) }
+                ClientBackupManager.performSoon(context)
             }) { sheet.dismiss() }
         })
     }.show()

@@ -38,6 +38,17 @@ class ClientCheckInTest {
         assertTrue(ClientCheckIn.dueOptions(late).all { it.at.isAfter(late) })
     }
 
+    @Test fun oggiAsksOnlyAboutMeetingsJustFinished() {
+        val hour = 3_600_000L
+        val now = 1_000 * hour
+        fun meeting(id: String, client: String, hoursAgo: Long, title: String = "Sopralluogo") =
+            ClientCheckIn.Meeting(id, client, title, now - (hoursAgo + 1) * hour, now - hoursAgo * hour)
+        val rows = listOf(meeting("a", "anna", 1), meeting("b", "luca", 5), meeting("c", "marco", -1), meeting("d", "old", 100),
+            meeting("e", "ida", 1, "Inizio cantiere C1"), meeting("f", "", 1), meeting("g", "anna", 9), meeting("h", "ugo", 2))
+        assertEquals(listOf("a", "b"), ClientCheckIn.toLog(rows, mapOf("luca" to now - 7 * hour), setOf("h"), now).map { it.id })
+        assertEquals(listOf("b"), ClientCheckIn.toLog(rows, mapOf("anna" to now), setOf("h"), now).map { it.id })
+    }
+
     @Test fun emptyPromiseIsNotAPromise() {
         assertEquals("", ClientCheckIn.promiseText(ClientCheckIn.Promise.OTHER, "  "))
         assertEquals("", ClientCheckIn.promiseText(ClientCheckIn.Promise.NONE, "x"))

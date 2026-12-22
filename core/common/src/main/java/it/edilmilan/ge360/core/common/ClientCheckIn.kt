@@ -65,6 +65,21 @@ object ClientCheckIn {
     fun description(contact: Contact, reactions: List<ClientMind.Reaction>, note: String): String =
         note.trim().take(NOTE_MAX).ifEmpty { reactions.joinToString(" · ") { it.label }.ifEmpty { contact.label } }
 
+    /** Un appuntamento con un cliente, preso dall'agenda. */
+    data class Meeting(val id: String, val clientId: String, val title: String, val start: Long, val end: Long)
+
+    /**
+     * Gli appuntamenti finiti di cui non hai ancora segnato com'e' andata, dal piu' recente.
+     * Dopo [TO_LOG_DAYS] giorni non si chiede piu': nessuno se lo ricorda. [lastContact] per cliente.
+     */
+    fun toLog(meetings: List<Meeting>, lastContact: Map<String, Long>, skipped: Set<String>, now: Long): List<Meeting> =
+        meetings.filter { it.clientId.isNotBlank() && it.id !in skipped && !it.title.startsWith(SITE_START) &&
+            it.end <= now && now - it.end <= TO_LOG_DAYS * 86_400_000L && (lastContact[it.clientId] ?: 0L) < it.start }
+            .sortedByDescending { it.end }.distinctBy { it.clientId }
+
+    const val TO_LOG_DAYS = 3L
+    /** L'inizio dei lavori sta in agenda come appuntamento, ma non e' un incontro da raccontare. */
+    private const val SITE_START = "Inizio cantiere"
     const val NOTE_MAX = 2000
     private val EVENING = LocalTime.of(18, 0)
     private val MORNING = LocalTime.of(9, 0)
