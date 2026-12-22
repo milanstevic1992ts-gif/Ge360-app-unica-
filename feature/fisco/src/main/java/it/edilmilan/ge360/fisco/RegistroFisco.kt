@@ -50,10 +50,7 @@ internal class RegistroFisco(
     private fun testo(t: String) = TextView(a).apply { text = t; textSize = 15f }
     private var fir = emptyList<CostiFir.Voce>()
     private var proprietari = emptyMap<String,String>()
-    private fun db() = a.openOrCreateDatabase("registro_fatture_2026.db", Context.MODE_PRIVATE, null).also {
-        it.execSQL("CREATE TABLE IF NOT EXISTS fir_fatture (documento TEXT PRIMARY KEY, fattura TEXT NOT NULL, revisione INTEGER NOT NULL, importo INTEGER NOT NULL)")
-        it.execSQL("CREATE TABLE IF NOT EXISTS fatture (chiave TEXT PRIMARY KEY, titolare TEXT NOT NULL, xml BLOB NOT NULL, costo INTEGER, iva INTEGER)")
-    }
+    private fun db() = ArchivioFatture.apri(a)
     private fun esegui(task: () -> Unit) {
         worker.execute {
             try { task() } catch (e: Exception) {

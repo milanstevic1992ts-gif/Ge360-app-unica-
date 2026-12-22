@@ -18,10 +18,16 @@ class DataHubProtocolTest {
     }
 
     @Test fun newContractsAreIsolatedFromLegacyBatches() {
-        assertEquals(listOf(listOf("clienti", "spese"), listOf("compensi"), listOf("agenda")),
-            DataHubProtocol.pushBatches(listOf("clienti", "agenda", "spese", "compensi")))
+        assertEquals(listOf(listOf("clienti", "spese"), listOf("compensi"), listOf("agenda"), listOf("fisco_registro")),
+            DataHubProtocol.pushBatches(listOf("fisco_registro", "clienti", "agenda", "spese", "compensi")))
         assertEquals(listOf(listOf("agenda")), DataHubProtocol.pushBatches(listOf("agenda")))
         assertTrue(DataHubProtocol.pushBatches(emptyList()).isEmpty())
+    }
+
+    @Test fun olderServersNeverReceiveTheFiscalRegister() {
+        assertEquals(setOf("clienti"), DataHubProtocol.supported(null, listOf("clienti", "fisco_registro")))
+        val declared = JSONObject().put("syncModules", JSONArray(listOf("clienti")))
+        assertEquals(setOf("clienti"), DataHubProtocol.supported(declared, listOf("clienti", "fisco_registro")))
     }
 
     @Test fun validCreatedUpdatedAndUnchanged() {

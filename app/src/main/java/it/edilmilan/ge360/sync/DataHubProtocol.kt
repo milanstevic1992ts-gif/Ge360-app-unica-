@@ -34,12 +34,12 @@ internal object DataHubProtocol {
         val declared = (0 until rows.length()).mapNotNull { rows.opt(it) as? String }.toSet()
         return wanted.filter { it in declared }.toSet()
     }
-    private val LATER_MODULES = setOf("compensi", "agenda")
+    private val LATER_MODULES = setOf("compensi", "agenda", "fisco_registro")
     fun pushBatches(names: Collection<String>): List<List<String>> {
         require(names.distinct().size == names.size)
-        val isolated = setOf("compensi", "agenda")
+        val isolated = setOf("compensi", "agenda", "fisco_registro")
         return listOf(names.filterNot { it in isolated }, names.filter { it == "compensi" },
-            names.filter { it == "agenda" }).filter { it.isNotEmpty() }
+            names.filter { it == "agenda" }, names.filter { it == "fisco_registro" }).filter { it.isNotEmpty() }
     }
 
     fun state(response: JSONObject): Map<String, State> {

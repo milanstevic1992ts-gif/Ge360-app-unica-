@@ -22,6 +22,7 @@ import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.bridge.BridgeService
 import it.edilmilan.ge360.core.bridge.JsonHttpClient
 import it.edilmilan.ge360.core.bridge.SecureBridgeSettings
+import it.edilmilan.ge360.fisco.RegistroFiscoSync
 import it.edilmilan.ge360.galleria.GalleryStore
 import it.edilmilan.ge360.giornata.DailyStore
 import it.edilmilan.ge360.giornata.CompensationStore
@@ -360,6 +361,7 @@ object DataHubSyncCoordinator {
     // A failed synchronous preferences commit may still mutate the in-memory
     // SharedPreferences instance. Do not trust it for any later POST this process.
     @Volatile private var persistenceUncertain = false
+    @Volatile private var fiscalRegisterUnreadable = false
 
     private fun deliver(callback: ((SyncSummary) -> Unit)?, result: SyncSummary) {
         if (callback != null) Handler(Looper.getMainLooper()).post { callback(result) }
@@ -663,6 +665,7 @@ object DataHubSyncCoordinator {
             if (unsupported.isNotEmpty()) append(" · server da aggiornare per: ${unsupported.joinToString(", ")}")
             if (failed > 0) append(" · $failed errori")
             if (uncertain > 0) append(" · $uncertain esiti non confermati")
+            if (fiscalRegisterUnreadable) append(" · registro fatture non leggibile, non inviato")
             if (retired.isNotEmpty()) append(" · moduli in coda non più disponibili")
             if (issues.isNotEmpty()) append(" · ${issues.joinToString("; ")}")
         }
@@ -690,7 +693,7 @@ object DataHubSyncCoordinator {
         val gallery = GalleryStore(context)
 
         return try {
-            listOf(
+            listOfNotNull(
                 snapshot("clienti", clients.exportJson()),
                 snapshot("cantieri", jobs.exportJson(forSync = true)),
                 snapshot("centrocantiere", workflow.exportJson(forSync = true)),
@@ -698,7 +701,7 @@ object DataHubSyncCoordinator {
                 snapshot("giornata", daily.exportJson()),
                 snapshot("compensi", compensiSnapshot(compensi, daily)),
                 snapshot("messaggi", messages.exportJson()),
-                snapshot("spese", finances.exportJson()),
+                snapshot("spese", finances.exportForSyncJson()),
                 snapshot("scanner", documents.exportJson()),
                 snapshot("fir", fir.exportJson()),
                 snapshot("preventivi", estimates.exportJson()),
@@ -711,7 +714,8 @@ object DataHubSyncCoordinator {
                 snapshot("galleria", gallery.exportJson()),
                 snapshot("fisco_settings", fiscalSettingsJson(context)),
                 // Only WORK entries: private ones never leave the phone.
-                snapshot("agenda", AgendaStore(context).exportForSyncJson())
+                snapshot("agenda", AgendaStore(context).exportForSyncJson()),
+                fiscalRegister(context)
             )
         } finally {
             clients.close()
@@ -732,6 +736,13 @@ object DataHubSyncCoordinator {
             gallery.close()
         }
     }
+
+    /** An unreadable invoice must not stop clients, jobsites and the other modules. */
+    private fun fiscalRegister(context: Context): ModuleSnapshot? =
+        runCatching { RegistroFiscoSync.esporta(context)?.let { snapshot("fisco_registro", it) } }
+            .onSuccess { fiscalRegisterUnreadable = false }
+            .onFailure { fiscalRegisterUnreadable = true }
+            .getOrNull()
 
     private fun compensiSnapshot(compensi: CompensationStore, daily: DailyStore): String {
         val root = JSONObject(compensi.exportJson())
