@@ -21,7 +21,7 @@ import it.edilmilan.ge360.core.common.ui.gePrimaryButton
 import it.edilmilan.ge360.core.common.ui.geSignatureText
 
 /**
- * Passo 2 — pannello "Come ragiona …": cinque risposte a un tocco che
+ * Passo 2 — pannello "Come ragiona …": sei risposte a un tocco che
  * decidono come e quando ricontattare il cliente. Usato dalla scheda cliente e
  * dalla schermata Strategia di sollecito.
  */
@@ -53,6 +53,9 @@ object ClientProfileSheet {
                 })
             }
             question("Chi decide", ClientProfile.Decider.values(), { it.label }, profile.decider) { profile = profile.copy(decider = it) }
+            question("Com'è fatto", ClientProfile.Style.values(), { it.label }, profile.style) { profile = profile.copy(style = it) }
+            body.addView(activity.geSignatureText("Da cosa lo riconosci:\n" + ClientProfile.Style.values().filter { it.cue.isNotBlank() }
+                .joinToString("\n") { it.label + ": " + it.cue }, GeType.CAPTION))
             question("Cosa conta di più", ClientProfile.Priority.values(), { it.label }, profile.priority) { profile = profile.copy(priority = it) }
             question("Come preferisce essere contattato", ClientProfile.Channel.values(), { it.label }, profile.channel) { profile = profile.copy(channel = it) }
             question("Quanto ci mette a decidere", ClientProfile.Pace.values(), { it.label }, profile.pace) { profile = profile.copy(pace = it) }
@@ -93,6 +96,13 @@ object ClientProfileSheet {
         when (profile.decider) {
             ClientProfile.Decider.COUPLE, ClientProfile.Decider.FAMILY -> parts += "proponi di vederlo insieme"
             ClientProfile.Decider.ADMIN -> parts += "offri i documenti per l'assemblea"
+            else -> {}
+        }
+        when (profile.style) {
+            ClientProfile.Style.DIRECT -> parts += "scrivi breve, con una sola domanda"
+            ClientProfile.Style.PRECISE -> parts += "offri di spiegare voce per voce"
+            ClientProfile.Style.FRIENDLY -> parts += "meglio chiamare che scrivere"
+            ClientProfile.Style.CAUTIOUS -> parts += "rassicura con i fatti e senza fretta"
             else -> {}
         }
         val first = FollowUpStrategy.sequenceDays(profile.pace).first()

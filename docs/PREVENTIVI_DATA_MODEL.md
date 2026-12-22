@@ -285,6 +285,7 @@ https://www.figma.com/design/NA2jLZHTB3IuSTXLGJFrqN?node-id=14-1001
 
 - Un preventivo **Inviato** diventa **Scaduto** quando è finita la validità, mai prima di 30 giorni dall'ultima modifica
   (`LostEstimates.deadline`). Il controllo gira all'avvio dell'app e aprendo "Non acquisiti"; i ricontatti di quel preventivo si chiudono.
+- Se c'è un ricontatto fissato in una data futura (per esempio "Vuole rimandare"), il preventivo non scade finché quel giorno non arriva.
 - L'elenco mostra rifiutati e scaduti, tranne i clienti che hanno poi accettato un altro preventivo.
 - Il motivo è un evento `LOST_REASON` nello storico del preventivo: nessuna colonna nuova, ed entra nel backup.
 - "Riapri" rimette in attesa, prolunga la validità di 30 giorni da oggi e ricrea i ricontatti.
@@ -297,3 +298,13 @@ Disegno: Figma, riquadri "Ambiente a corpo", https://www.figma.com/design/NA2jLZ
 - Misure dal rilievo, oppure m² della stanza scritti a mano: pareti e battiscopa si stimano (stanza quadrata, altezza 2,70)
   e piastrelle, demolizioni e simili si contano solo a pavimento.
 - I lavori senza prezzo o misura sono nominati come "Non contati": con voci mancanti il risultato non è mai verde.
+
+## Motore solleciti: leggere il cliente (dicembre 2026)
+
+- `ClientReading`: dai segnali segnati da Milan ("Dice che è caro", "Ne parla in casa"…) ricava temperatura della trattativa,
+  dubbio da sciogliere e giorno del prossimo contatto. Senza segnali dice "Da capire". Il profilo anticipa il dubbio più probabile.
+- È diversa dalla temperatura della relazione nella scheda cliente, che resta una scelta manuale.
+- I segnali sono eventi "Follow-up" nello storico del cliente (`Segnale: … · preventivo N`): nessuna colonna nuova, entrano nel backup.
+- `FollowUpStrategy`: un messaggio = un dubbio, un obiettivo, una domanda. Lunghezza e tono dallo stile del cliente.
+  Mai sconti, urgenze o validità non vere; lo stesso controllo vale per i testi di Qwen. La nota libera non va mai a Qwen.
+- Disegno: Figma, "Strategia di sollecito · Lettura del cliente", https://www.figma.com/design/NA2jLZHTB3IuSTXLGJFrqN?node-id=16-1104

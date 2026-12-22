@@ -160,8 +160,11 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         return true
     }
 
-    /** I preventivi inviati e scaduti senza risposta diventano "Scaduto". Restituisce quelli appena chiusi. */
-    fun expireSent(now: Long = System.currentTimeMillis()): List<EstimateRecord> {
+    /**
+     * I preventivi inviati e scaduti senza risposta diventano "Scaduto". Restituisce quelli appena chiusi.
+     * [stillOpen] tiene in attesa quelli con un ricontatto gia' fissato ("mi richiami tra un mese").
+     */
+    fun expireSent(now: Long = System.currentTimeMillis(), stillOpen: (EstimateRecord) -> Boolean = { false }): List<EstimateRecord> {
         val due = mutableListOf<String>()
         readableDatabase.query("estimates", arrayOf("ge360_id", "status", "created_at", "updated_at", "validity_days"),
             "status=?", arrayOf(EstimateStatuses.SENT), null, null, null).use { c ->
@@ -171,7 +174,7 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         return due.mapNotNull { id ->
             runCatching {
                 val current = getByGe360Id(id) ?: return@runCatching null
-                if (isProtected(current)) return@runCatching null
+                if (isProtected(current) || stillOpen(current)) return@runCatching null
                 current.status = EstimateStatuses.EXPIRED
                 save(current)
                 current

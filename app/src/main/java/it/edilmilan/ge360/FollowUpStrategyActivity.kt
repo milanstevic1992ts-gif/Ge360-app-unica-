@@ -18,6 +18,7 @@ import it.edilmilan.ge360.clienti.ClientRecord
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.core.common.ClientFlow
 import it.edilmilan.ge360.core.common.ClientProfile
+import it.edilmilan.ge360.core.common.ClientReading
 import it.edilmilan.ge360.core.common.FollowUpStrategy
 import it.edilmilan.ge360.core.common.ui.BaseGeActivity
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
@@ -122,7 +123,13 @@ class FollowUpStrategyActivity : BaseGeActivity() {
             firstName = client.firstName.trim(), fullName = client.fullName(),
             estimateTitle = estimate.title, estimateNumber = estimate.number, total = estimate.finalTotal,
             sentOn = Instant.ofEpochMilli(sentAt).atZone(zone).toLocalDate(),
-            profile = ClientProfile.decode(client.profile), cheaperVariant = cheaper
+            profile = ClientProfile.decode(client.profile), cheaperVariant = cheaper,
+            seen = ClientStore(this).use { it.factualTimeline(clientId, 200) }.mapNotNull { event ->
+                ClientReading.decode(event.description, estimate.number)?.let {
+                    ClientReading.Seen(it, Instant.ofEpochMilli(event.occurredAt).atZone(zone).toLocalDate())
+                }
+            }.reversed(),
+            validUntil = Instant.ofEpochMilli(estimate.createdAt).atZone(zone).toLocalDate().plusDays(estimate.validityDays.toLong())
         )
         return Snapshot(client, estimate, facts, tasks)
     }
@@ -151,6 +158,26 @@ class FollowUpStrategyActivity : BaseGeActivity() {
             ClientProfileSheet.show(this, snap.client.id) { load() }
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.SM) })
 
+        // Come sta andando: temperatura della trattativa, sempre con il perche'.
+        val reading = plan.reading
+        body.addView(geSectionLabel("Temperatura della trattativa"))
+        body.addView(geStatusRow(reading.heat.label, reading.reasons.joinToString(" · ").ifBlank { "Segna che cosa ti dice: da lì si capisce" },
+            "", when (reading.heat) {
+                ClientReading.Heat.HOT -> GeTone.SUCCESS
+                ClientReading.Heat.WARM -> GeTone.ACCENT
+                ClientReading.Heat.COLD -> GeTone.DANGER
+                ClientReading.Heat.UNKNOWN -> GeTone.NEUTRAL
+            }))
+        body.addView(geStatusRow("Cosa lo frena: " + reading.doubt.label, "Obiettivo: " + plan.goal, "", GeTone.INFO),
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.SM) })
+        body.addView(geSignatureText("Da evitare. " + ClientReading.avoid(reading.doubt), GeType.BODY_SM, true).apply {
+            setPadding(0, dp(GeSpace.SM), 0, 0)
+        })
+        body.addView(geSectionLabel("Cosa ti ha detto o fatto?"))
+        body.addView(geFilterRow(ClientReading.Signal.values().map { it.label }, "") { label ->
+            recordSignal(snap, ClientReading.Signal.values().first { it.label == label })
+        })
+
         // Messaggio pronto.
         body.addView(geSectionLabel("Messaggio pronto"))
         message = geInput(singleLine = false, initial = plan.message).apply { minLines = 5 }
@@ -165,6 +192,27 @@ class FollowUpStrategyActivity : BaseGeActivity() {
         body.addView(geSecondaryButton(if (FollowUpAi.configured(this)) "Riscrivi con Qwen" else "Collega Qwen (gateway IA)") {
             if (FollowUpAi.configured(this)) rewriteWithAi(snap, today) else gatewaySetup()
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(GeSpace.XS) })
+
+        // Le risposte pronte: arrivare gia' preparati a quello che dira'.
+        body.addView(geSectionLabel("Se ti dice…"))
+        body.addView(geSignatureText("Tocca una risposta per usarla come messaggio.", GeType.CAPTION))
+        ClientReading.replies(reading.doubt).forEach { (says, answer) ->
+            body.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                minimumHeight = dp(GeTouch.MINIMUM)
+                setPadding(0, dp(GeSpace.SM), 0, dp(GeSpace.SM))
+                isClickable = true
+                isFocusable = true
+                contentDescription = "Se ti dice: $says Rispondi: $answer Tocca per usarla"
+                addView(geSignatureText("«$says»", GeType.BODY, true))
+                addView(geSignatureText(answer, GeType.BODY_SM))
+                setOnClickListener {
+                    message.setText(answer)
+                    aiStatus.text = "Risposta pronta a «$says»"
+                    message.requestFocus()
+                }
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
 
         // Azioni.
         val number = ClientFlow.whatsappNumber(snap.client.phone)
@@ -210,6 +258,61 @@ class FollowUpStrategyActivity : BaseGeActivity() {
             geSecondaryButton("Rifiutato") { rejected(snap) }
         ))
         body.addView(geSignatureText("Se rifiuta ti chiedo il motivo: serve a migliorare i prossimi preventivi.", GeType.BODY_SM))
+    }
+
+    /**
+     * Un segnale cambia la mossa e la data: il ricontatto aperto si sposta al giorno
+     * giusto per quel segnale, quelli dopo restano almeno una settimana piu' in la'.
+     */
+    private fun recordSignal(snap: Snapshot, signal: ClientReading.Signal) {
+        val today = LocalDate.now(zone)
+        val next = ClientReading.nextContact(signal, today)
+        geBottomSheet(signal.label, "Lo segno nella storia di ${snap.client.firstName.trim().ifBlank { "questo cliente" }}.") { box, sheet ->
+            val note = geInput("Che cosa ha detto? (facoltativo)", singleLine = false)
+            box.addView(note)
+            box.addView(geSignatureText("Prossimo contatto: " + if (next == today) "oggi" else next.format(day), GeType.BODY, true).apply {
+                setPadding(0, dp(GeSpace.MD), 0, 0)
+            })
+            box.addView(geActionBar(
+                geSecondaryButton("Annulla") { sheet.dismiss() },
+                gePrimaryButton("Salva") {
+                    geLoad({
+                        ClientStore(this).use { store ->
+                            store.addFactualEvent(ClientFactualEventV1(UUID.randomUUID().toString(), snap.client.ge360Id, null, "Follow-up",
+                                ClientReading.encode(signal, snap.estimate.number, note.text.toString().take(1500)), "Manuale",
+                                occurredAt = System.currentTimeMillis()))
+                        }
+                        reschedule(snap, next)
+                    }) { result ->
+                        if (!geIsAlive()) return@geLoad
+                        result.onSuccess { sheet.dismiss(); toast("Segnato: mossa e messaggio aggiornati"); load() }
+                            .onFailure { toast("Non salvato: " + (it.message ?: "riprova")) }
+                    }
+                }
+            ))
+        }.show()
+    }
+
+    private fun reschedule(snap: Snapshot, next: LocalDate) {
+        val agenda = AgendaStore(this)
+        val now = System.currentTimeMillis()
+        // Un promemoria per oggi alle 9 gia' passate non suonerebbe: si mette tra un'ora.
+        fun at(date: LocalDate) = maxOf(date.atTime(9, 0).atZone(zone).toInstant().toEpochMilli(), now + 3_600_000L)
+        val body = listOf("Preventivo " + snap.estimate.number, snap.estimate.title).filter { it.isNotBlank() }.joinToString(" · ")
+        val open = agenda.list().filter { it.clientGe360Id == snap.client.ge360Id && !it.completed &&
+            it.title.startsWith(ClientFlowWiring.FOLLOW_UP_PREFIX) &&
+            it.body.substringBefore(" · ").trim() == "Preventivo ${snap.estimate.number}" }.sortedBy { it.dueAt }
+        if (open.isEmpty()) agenda.save(AgendaEntry(kind = AgendaEntry.TASK,
+            title = ClientFlowWiring.FOLLOW_UP_PREFIX + snap.client.fullName() + " · prossima mossa", body = body, dueAt = at(next),
+            reminderEnabled = true, priority = AgendaEntry.HIGH, scope = AgendaEntry.WORK, clientGe360Id = snap.client.ge360Id))
+        var floor = next
+        open.forEachIndexed { index, task ->
+            val planned = Instant.ofEpochMilli(task.dueAt).atZone(zone).toLocalDate()
+            val date = if (index == 0) next else FollowUpStrategy.weekday(maxOf(planned, floor.plusDays(7)))
+            floor = date
+            if (index == 0 || date != planned) agenda.save(task.copy(dueAt = at(date), alertedDueAt = 0L, updatedAt = now))
+        }
+        AgendaReminderScheduler.reschedule(this)
     }
 
     private fun currentTask(snap: Snapshot): AgendaEntry? =

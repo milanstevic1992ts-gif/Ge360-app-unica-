@@ -14,6 +14,7 @@ import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.core.bridge.BridgeService
 import it.edilmilan.ge360.core.bridge.JsonHttpClient
 import it.edilmilan.ge360.core.bridge.SecureBridgeSettings
+import it.edilmilan.ge360.core.common.ClientReading
 import it.edilmilan.ge360.core.common.FollowUpStrategy
 import org.json.JSONArray
 import org.json.JSONObject
@@ -96,6 +97,8 @@ internal object FollowUpAi {
             Sei l'assistente di Milan, titolare di una piccola impresa edile a Trieste (Edil Milan Stevic).
             Scrivi UN messaggio WhatsApp in italiano per ricontattare un cliente privato dopo l'invio di un preventivo.
             Regole: tono umano e cortese, frasi brevi, massimo 600 caratteri, dai del lei.
+            Il messaggio ha UN solo scopo e finisce con UNA sola domanda.
+            Non dire mai al cliente che cosa pensi di lui e non citare profilo, temperatura o strategia.
             Non inventare prezzi, sconti, date o promesse: usa solo i fatti forniti. Niente urgenze finte, niente pressioni.
             Chiudi con la firma indicata. Rispondi SOLO con il testo del messaggio, senza virgolette e senza spiegazioni.
         """.trimIndent()
@@ -106,6 +109,9 @@ internal object FollowUpAi {
             appendLine("Inviato il: ${facts.sentOn.format(date)}")
             appendLine("Passo: ${plan.step.label}")
             appendLine("Profilo: ${facts.profile.summary().ifBlank { "non compilato" }}")
+            appendLine("Scopo del messaggio: ${plan.goal}")
+            appendLine("Punto da sciogliere: ${plan.reading.doubt.label}")
+            appendLine("Da evitare: ${ClientReading.avoid(plan.reading.doubt)}")
             appendLine("Budget detto dal cliente: ${facts.profile.budget.label}")
             facts.cheaperVariant?.let { appendLine("Variante più economica già pronta: «${it.first}», ${FollowUpStrategy.euro(it.second)} in meno") }
                 ?: appendLine("Nessuna variante più economica pronta: non proporre sconti.")

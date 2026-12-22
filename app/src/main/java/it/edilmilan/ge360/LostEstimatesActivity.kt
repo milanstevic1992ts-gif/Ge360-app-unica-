@@ -28,7 +28,13 @@ import java.util.UUID
 internal object LostEstimatesFlow {
     @Synchronized fun closeExpired(context: Context): Int {
         val app = context.applicationContext
-        val closed = EstimateStore(app).use { it.expireSent() }
+        val now = System.currentTimeMillis()
+        // Chi ha chiesto di essere risentito piu' avanti non e' perso: si aspetta quel giorno.
+        val planned = AgendaStore(app).list().filter { !it.completed && it.dueAt > now && it.title.startsWith(ClientFlowWiring.FOLLOW_UP_PREFIX) }
+        val closed = EstimateStore(app).use { store ->
+            store.expireSent(now) { r -> r.clientGe360Id.isNotBlank() && planned.any {
+                it.clientGe360Id == r.clientGe360Id && it.body.substringBefore(" · ").trim() == "Preventivo ${r.number}" } }
+        }
         closed.forEach { r ->
             runCatching { stopFollowUps(app, r.clientGe360Id, r.number) }
             if (r.clientGe360Id.isNotBlank()) runCatching {
