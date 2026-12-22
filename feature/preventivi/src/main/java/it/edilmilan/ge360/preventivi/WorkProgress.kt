@@ -122,7 +122,27 @@ class WorkProgressStore(context: Context) : PreservingSQLiteOpenHelper(context, 
             out
         }
 
+    /** Copia per il Data Hub: tutti gli stati e gli ultimi [CHANGES_SENT] cambi. */
+    fun exportForSyncJson(): String {
+        val items = readableDatabase.query("work_progress", arrayOf("item_id", "estimate_id", "status", "updated_at"),
+            null, null, null, null, "item_id").use { c ->
+            val out = mutableListOf<WorkProgressExport.Item>()
+            while (c.moveToNext()) out += WorkProgressExport.Item(c.getString(0), c.getString(1), c.getString(2), c.getLong(3))
+            out
+        }
+        val changes = readableDatabase.query("work_progress_log",
+            arrayOf("item_id", "estimate_id", "previous", "status", "at"), null, null, null, null,
+            "id DESC", CHANGES_SENT.toString()).use { c ->
+            val out = mutableListOf<WorkProgressExport.Change>()
+            while (c.moveToNext()) out += WorkProgressExport.Change(c.getString(0), c.getString(1), c.getString(2),
+                c.getString(3), c.getLong(4))
+            out
+        }
+        return WorkProgressExport.json(items, changes)
+    }
+
     companion object {
+        private const val CHANGES_SENT = 1000
         const val DB_NAME = "ge360_avanzamento.db"
         const val DB_VERSION = 1
     }

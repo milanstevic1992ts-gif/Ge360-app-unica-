@@ -24,6 +24,14 @@ class DataHubProtocolTest {
         assertTrue(DataHubProtocol.pushBatches(emptyList()).isEmpty())
     }
 
+    @Test fun materialArchivesTravelAloneAndEvidenceComesBeforeCosts() {
+        assertEquals(listOf(listOf("clienti"), listOf("materiali_prove"), listOf("materiali_costi"),
+            listOf("ripartizioni"), listOf("avanzamento")),
+            DataHubProtocol.pushBatches(listOf("avanzamento", "materiali_costi", "clienti", "ripartizioni", "materiali_prove")))
+        assertEquals(setOf("clienti"), DataHubProtocol.supported(null,
+            listOf("clienti", "materiali_prove", "materiali_costi", "ripartizioni", "avanzamento")))
+    }
+
     @Test fun batchesStaySmallAndKeepEveryModule() {
         val names = (1..18).map { "m$it" } + "agenda"
         val batches = DataHubProtocol.pushBatches(names)
