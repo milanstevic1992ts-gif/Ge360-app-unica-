@@ -144,7 +144,10 @@ class AgendaStore(context: Context) {
         all[index] = if (done && current.repeat != AgendaEntry.REPEAT_NONE && current.dueAt > 0) {
             current.copy(dueAt = AgendaRecurrence.nextAfter(current.dueAt, now, current.repeat, current.repeatAnchorDay),
                 completed = false, alertedDueAt = 0L, lastCompletedAt = now, updatedAt = now)
-        } else current.copy(completed = done, updatedAt = now)
+        } else current.copy(completed = done,
+            // La data in cui e' stata fatta: ritoccare il testo dopo non la sposta.
+            lastCompletedAt = if (!done) 0L else if (current.completed && current.lastCompletedAt > 0) current.lastCompletedAt else now,
+            updatedAt = now)
         write(all)
     }
 

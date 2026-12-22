@@ -6,7 +6,12 @@ import it.edilmilan.ge360.cantieri.JobsiteMilestone
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.centrocantiere.JobsiteWorkflowStore
+import it.edilmilan.ge360.clienti.ClientFactualEventV1
+import it.edilmilan.ge360.clienti.ClientRecord
+import it.edilmilan.ge360.clienti.ClientStore
+import it.edilmilan.ge360.core.common.ClientMind
 import it.edilmilan.ge360.core.common.ClientOutlook
+import it.edilmilan.ge360.core.common.ClientProfile
 import it.edilmilan.ge360.core.common.ClientStory
 import it.edilmilan.ge360.core.common.economy.EconomicEngine as Money
 import it.edilmilan.ge360.preventivi.EstimateLifecycleStore
@@ -22,6 +27,49 @@ internal object ClientOutlookReader {
     private val worked = open + setOf(JobsiteStore.STATUS_COMPLETED, JobsiteStore.STATUS_ARCHIVED)
 
     fun date(at: Long): LocalDate = Instant.ofEpochMilli(at).atZone(DealReader.zone).toLocalDate()
+
+    /** Le righe scritte dall'app (temperatura cambiata a mano, esito del preventivo) non sono contatti. */
+    private val CONTACT_KINDS = setOf("Primo contatto", "Telefonata", "Messaggio", "Sopralluogo", "Lavori in corso",
+        "Richiesta cliente", "Problema segnalato", "Apprezzamento espresso", "Consegna", "Follow-up")
+
+    /** La persona e i giorni in cui e' stata sentita; le promesse le aggiunge chi legge l'agenda. */
+    fun person(client: ClientRecord, facts: List<ClientFactualEventV1>, reactions: List<Pair<Long, ClientMind.Reaction>>,
+               mind: List<ClientMind.Seen>): Pair<ClientOutlook.Person, Int> {
+        val touched = (facts.filter { it.kind in CONTACT_KINDS }.map { it.occurredAt } + reactions.map { it.first }).map(::date).distinct()
+        return ClientOutlook.Person(ClientProfile.decode(client.profile), mind, ClientMind.mood(reactions.map { it.second }),
+            touched.maxOrNull(), ClientOutlook.contestedAt(reactions)?.let(::date)) to touched.size
+    }
+
+    data class Alert(val clientId: String, val jobId: String, val name: String, val risk: ClientOutlook.Risk)
+    /** [others] clienti oltre a quelli mostrati; [complete] falso se qualche cantiere non si legge. */
+    data class Alerts(val rows: List<Alert>, val others: Int, val complete: Boolean)
+
+    /**
+     * I clienti da seguire per la schermata Oggi: uno per riga, prima i gravi. Le promesse
+     * scadute mancano apposta: sono gia' nella lista «Da fare oggi» che viene dall'agenda.
+     */
+    fun alerts(context: Context, limit: Int = 3): Alerts {
+        val today = LocalDate.now(DealReader.zone)
+        val sites = JobsiteStore(context).use { it.list() }.filter {
+            it.clientGe360Id.isNotBlank() && it.status in worked && (it.status in open || date(it.updatedAt).isAfter(today.minusDays(RECENT_DAYS))) }
+            .groupBy { it.clientGe360Id }
+        val people = ClientStore(context).use { clients ->
+            val reactions = clients.reactions()
+            clients.search().filter { it.ge360Id in sites || ClientOutlook.contestedAt(reactions[it.id].orEmpty()) != null }.map { client ->
+                client to person(client, clients.factualTimeline(client.ge360Id, 200), reactions[client.id].orEmpty(), clients.mind(client)).first
+            }
+        }
+        var complete = true
+        val found = people.mapNotNull { (client, person) ->
+            val own = sites[client.ge360Id].orEmpty().mapNotNull { site ->
+                runCatching { jobs(context, listOf(site)).firstOrNull() }.onFailure { complete = false }.getOrNull() }
+            (own.ifEmpty { listOf(null) }).flatMap { job -> ClientOutlook.risks(today, person, job).map { Alert(client.ge360Id, job?.id.orEmpty(), client.fullName(), it) } }
+                .filter { it.risk.level != ClientOutlook.Level.GOOD }.minByOrNull { it.risk.level }
+        }.sortedBy { it.risk.level }
+        return Alerts(found.take(limit), (found.size - limit).coerceAtLeast(0), complete)
+    }
+
+    private const val RECENT_DAYS = 90L
 
     /** Prima quelli aperti, poi i piu' recenti. */
     fun jobs(context: Context, records: List<JobsiteRecord>): List<ClientOutlook.Job> =
@@ -42,13 +90,13 @@ internal object ClientOutlookReader {
             progress, JobsiteFinalReport.date(site.startDate),
             JobsiteFinalReport.date(site.targetEndDate) ?: if (closed) date(site.updatedAt) else null,
             changes.mapNotNull { it.pending }.map { ClientOutlook.Extra(it.work, it.amount, date(it.created)) },
-            milestones.filter { it.status == JobsiteMilestone.STATUS_REQUESTED }.map { ClientOutlook.Payment(it.title, date(it.updatedAt)) },
+            milestones.filter { it.status == JobsiteMilestone.STATUS_REQUESTED }.map { ClientOutlook.Payment(it.title, date(it.requestedAt.takeIf { at -> at > 0 } ?: it.updatedAt)) },
             board.total, board.paid, board.margin)
     }
 
     fun promises(agenda: List<AgendaEntry>): List<ClientOutlook.Promise> =
         agenda.filter { it.kind == AgendaEntry.TASK && it.title.startsWith(PROMISE_PREFIX) && it.dueAt > 0 }.map {
-            ClientOutlook.Promise(it.title.substringAfter(": "), date(it.dueAt), if (it.completed) date(it.updatedAt) else null)
+            ClientOutlook.Promise(it.title.substringAfter(": "), date(it.dueAt), if (it.completed) date(it.lastCompletedAt.takeIf { at -> at > 0 } ?: it.updatedAt) else null)
         }
 
     /** Come sono finiti gli altri preventivi dello stesso tipo. Varianti ed extra non sono nuove vendite. */

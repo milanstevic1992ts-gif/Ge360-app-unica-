@@ -14,7 +14,8 @@ object ClientOutlook {
     enum class Level { HIGH, WATCH, GOOD }
 
     /** [move] e' la prossima mossa; vuota se non c'e' niente da fare. */
-    data class Risk(val level: Level, val title: String, val because: String, val move: String = "")
+    data class Risk(val level: Level, val title: String, val because: String, val move: String = "",
+                    /** Si chiude con «Segna risolta». */ val contested: Boolean = false)
 
     data class Extra(val work: String, val cents: Long, val askedOn: LocalDate)
     /** Una rata gia' chiesta e non ancora chiusa. */
@@ -31,7 +32,7 @@ object ClientOutlook {
     data class Person(
         val profile: ClientProfile = ClientProfile(), val mind: List<ClientMind.Seen> = emptyList(),
         val mood: ClientMind.Mood = ClientMind.Mood.UNKNOWN, val lastContact: LocalDate? = null,
-        /** Ultima contestazione segnata, se dopo non e' arrivato niente di positivo. */
+        /** Ultima contestazione segnata e non ancora risolta. */
         val contestedOn: LocalDate? = null, val promises: List<Promise> = emptyList()
     )
 
@@ -48,7 +49,8 @@ object ClientOutlook {
             out += Risk(Level.HIGH, "Promessa scaduta: " + it.text, "Era per il " + it.due.format(day), "Oggi: " + it.text)
         }
         person.contestedOn?.let {
-            out += Risk(Level.HIGH, "Contestazione da chiudere", "Segnata il " + it.format(day) + ". Si chiude quando segni qualcosa di positivo", "Vai a vedere e fissa la data della sistemazione")
+            out += Risk(Level.HIGH, "Contestazione da chiudere", "Segnata il " + it.format(day) + ", non ancora risolta",
+                "Vai a vedere e fissa la data della sistemazione", contested = true)
         }
         if (job != null && job.open) {
             job.extras.sortedBy { it.askedOn }.forEach {
@@ -94,6 +96,16 @@ object ClientOutlook {
     private fun ago(date: LocalDate, today: LocalDate): String = when (val days = ChronoUnit.DAYS.between(date, today)) {
         0L -> "oggi"; 1L -> "ieri"; else -> "$days giorni fa"
     }
+
+    /** Quando e' nata la contestazione ancora aperta, null se non ce n'e'. [rows] dalla piu' vecchia. */
+    fun contestedAt(rows: List<Pair<Long, ClientMind.Reaction>>): Long? {
+        val last = rows.indexOfLast { it.second == ClientMind.Reaction.CONTESTS }
+        return if (last < 0 || rows.drop(last + 1).any { it.second == ClientMind.Reaction.RESOLVED }) null else rows[last].first
+    }
+
+    /** L'ultima impressione per gli auguri: chi e' teso o ha una contestazione aperta non li riceve. */
+    fun greetingSignal(rows: List<Pair<Long, ClientMind.Reaction>>, last: String?): String? =
+        if (contestedAt(rows) != null || ClientMind.mood(rows.map { it.second }) == ClientMind.Mood.TENSE) GreetingAudience.TENSE else last
 
     /** Promesse mantenute su quelle gia' da giudicare: fatte, oppure scadute. */
     fun kept(promises: List<Promise>, today: LocalDate): Pair<Int, Int> {

@@ -26,7 +26,8 @@ object ClientCheckIn {
 
     /** Prima dei lavori non ha senso chiedere se contesta o se paga puntuale. */
     fun reactions(working: Boolean): List<ClientMind.Reaction> =
-        if (working) ClientMind.Reaction.values().filter { it !in ClientMind.Reaction.IMPRESSIONS } else beforeWork
+        if (working) ClientMind.Reaction.values().filter {
+            it !in ClientMind.Reaction.IMPRESSIONS && it != ClientMind.Reaction.RESOLVED } else beforeWork
 
     enum class Promise(val label: String, val task: String) {
         NONE("Niente", ""),

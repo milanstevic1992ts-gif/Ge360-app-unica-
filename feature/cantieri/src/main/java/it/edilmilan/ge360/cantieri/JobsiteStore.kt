@@ -74,7 +74,9 @@ data class JobsiteMilestone(
     var status: String = STATUS_PLANNED,
     var note: String = "",
     var createdAt: Long = System.currentTimeMillis(),
-    var updatedAt: Long = System.currentTimeMillis()
+    var updatedAt: Long = System.currentTimeMillis(),
+    /** Quando e' stato chiesto il pagamento; 0 se non ancora. */
+    var requestedAt: Long = 0
 ) {
     companion object {
         const val STATUS_PLANNED = "Pianificato"
@@ -118,6 +120,12 @@ class JobsiteStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
     override fun migrate(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createControlTables(db)
         if (oldVersion < 3) createProgressHistoryTable(db)
+        // Dalla 1 la tabella nasce gia' completa in createControlTables.
+        if (oldVersion in 2..3) {
+            db.execSQL("ALTER TABLE $MILESTONE_TABLE ADD COLUMN requested_at INTEGER NOT NULL DEFAULT 0")
+            // Per le richieste gia' fatte la data migliore che c'e' e' l'ultima modifica.
+            db.execSQL("UPDATE $MILESTONE_TABLE SET requested_at=updated_at WHERE status='${JobsiteMilestone.STATUS_REQUESTED}'")
+        }
     }
 
     private fun createControlTables(db: SQLiteDatabase) {
@@ -148,7 +156,8 @@ class JobsiteStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
                 status TEXT NOT NULL DEFAULT 'Pianificato',
                 note TEXT NOT NULL DEFAULT '',
                 created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL
+                updated_at INTEGER NOT NULL,
+                requested_at INTEGER NOT NULL DEFAULT 0
             )""".trimIndent()
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_job_milestone_job ON $MILESTONE_TABLE(jobsite_id, due_date, updated_at DESC)")
@@ -350,6 +359,11 @@ class JobsiteStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
             row.id = existing.id
             row.createdAt = existing.createdAt
         }
+        row.requestedAt = when {
+            row.status == JobsiteMilestone.STATUS_REQUESTED -> row.requestedAt.takeIf { it > 0 } ?: existing?.requestedAt?.takeIf { it > 0 } ?: now
+            row.status == JobsiteMilestone.STATUS_CLOSED -> row.requestedAt
+            else -> 0
+        }
         val values = milestoneValues(row)
         return if (row.id > 0) {
             writableDatabase.update(MILESTONE_TABLE, values, "id=?", arrayOf(row.id.toString()))
@@ -370,9 +384,15 @@ class JobsiteStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
 
     fun setMilestoneStatus(id: Long, status: String) {
         if (status !in JobsiteMilestone.STATUSES) return
+        val now = System.currentTimeMillis()
         writableDatabase.update(
             MILESTONE_TABLE,
-            ContentValues().apply { put("status", status); put("updated_at", System.currentTimeMillis()) },
+            ContentValues().apply {
+                put("status", status); put("updated_at", now)
+                // Richiesto di nuovo = nuovo sollecito, i giorni ripartono da oggi. Alla chiusura la data resta.
+                if (status == JobsiteMilestone.STATUS_REQUESTED) put("requested_at", now)
+                else if (status != JobsiteMilestone.STATUS_CLOSED) put("requested_at", 0L)
+            },
             "id=?",
             arrayOf(id.toString())
         )
@@ -715,6 +735,7 @@ class JobsiteStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
     private fun milestoneValues(r: JobsiteMilestone) = ContentValues().apply {
         put("ge360_id", r.ge360Id); put("jobsite_id", r.jobsiteId); put("title", r.title); put("amount", r.amount)
         put("due_date", r.dueDate); put("status", r.status); put("note", r.note); put("created_at", r.createdAt); put("updated_at", r.updatedAt)
+        put("requested_at", r.requestedAt)
     }
 
     private fun fromCursor(c: Cursor) = JobsiteRecord(
@@ -742,7 +763,8 @@ class JobsiteStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         jobsiteId = c.getString(c.getColumnIndexOrThrow("jobsite_id")), title = c.getString(c.getColumnIndexOrThrow("title")),
         amount = c.getDouble(c.getColumnIndexOrThrow("amount")), dueDate = c.getString(c.getColumnIndexOrThrow("due_date")),
         status = c.getString(c.getColumnIndexOrThrow("status")), note = c.getString(c.getColumnIndexOrThrow("note")),
-        createdAt = c.getLong(c.getColumnIndexOrThrow("created_at")), updatedAt = c.getLong(c.getColumnIndexOrThrow("updated_at"))
+        createdAt = c.getLong(c.getColumnIndexOrThrow("created_at")), updatedAt = c.getLong(c.getColumnIndexOrThrow("updated_at")),
+        requestedAt = c.getLong(c.getColumnIndexOrThrow("requested_at"))
     )
 
     private fun progressByGe360Id(id: String): JobsiteProgressItem? = readableDatabase.query(
@@ -783,6 +805,7 @@ class JobsiteStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
     private fun milestoneToJson(r: JobsiteMilestone) = JSONObject().apply {
         put("ge360Id", r.ge360Id); put("jobsiteId", r.jobsiteId); put("title", r.title); put("amount", r.amount)
         put("dueDate", r.dueDate); put("status", r.status); put("note", r.note); put("createdAt", r.createdAt); put("updatedAt", r.updatedAt)
+        put("requestedAt", r.requestedAt)
     }
 
     private fun fromJson(o: JSONObject) = JobsiteRecord(
@@ -805,7 +828,9 @@ class JobsiteStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         ge360Id = o.optString("ge360Id", UUID.randomUUID().toString()), jobsiteId = o.optString("jobsiteId", ""),
         title = o.optString("title", "SAL / Acconto"), amount = o.optDouble("amount", 0.0), dueDate = o.optString("dueDate", ""),
         status = o.optString("status", JobsiteMilestone.STATUS_PLANNED), note = o.optString("note", ""),
-        createdAt = o.optLong("createdAt", System.currentTimeMillis()), updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
+        createdAt = o.optLong("createdAt", System.currentTimeMillis()), updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+        // Le copie vecchie non hanno la data della richiesta.
+        requestedAt = o.optLong("requestedAt", if (o.optString("status") == JobsiteMilestone.STATUS_REQUESTED) o.optLong("updatedAt", 0) else 0)
     )
 
     companion object {
@@ -825,6 +850,6 @@ class JobsiteStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         private const val MILESTONE_TABLE = "jobsite_milestones"
         private const val PROGRESS_SNAPSHOT_TABLE = "jobsite_progress_snapshots"
         private const val DB_NAME = "ge360_cantieri.db"
-        private const val DB_VERSION = 3
+        private const val DB_VERSION = 4
     }
 }

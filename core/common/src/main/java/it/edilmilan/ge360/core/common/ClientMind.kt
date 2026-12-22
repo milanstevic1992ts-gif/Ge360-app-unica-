@@ -18,6 +18,8 @@ object ClientMind {
         WARMER("Più cordiale", "Positivo", 1),
         USUAL("Normale", "Neutro", 0),
         COLDER("Più freddo", "Dubbioso", -1),
+        /** L'unica cosa che chiude una contestazione: un sorriso o un pagamento non riparano un difetto. */
+        RESOLVED("Contestazione risolta", "Positivo", 1),
         HAPPY("Contenta/o", "Positivo", 2),
         ENTHUSIAST("Entusiasta del lavoro", "Positivo", 2),
         RECOMMENDS("Ci consiglia ad altri", "Positivo", 2),
@@ -91,7 +93,8 @@ object ClientMind {
         Reaction.PAYS_ON_TIME -> Trait.PAYS_WELL
         Reaction.ENTHUSIAST, Reaction.RECOMMENDS -> Trait.FAN
         // Generici: spostano la temperatura, ma non dicono perche'.
-        Reaction.HAPPY, Reaction.COMPLAINS, Reaction.WARMER, Reaction.USUAL, Reaction.COLDER -> null
+        Reaction.HAPPY, Reaction.COMPLAINS, Reaction.WARMER, Reaction.USUAL, Reaction.COLDER,
+        Reaction.RESOLVED -> null
     }, reaction.label)
 
     private val lostNote = Regex("^Preventivo (.+?) (?:rifiutato|non acquisito) · motivo: (.+)$")

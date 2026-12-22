@@ -148,6 +148,7 @@ object ClientCheckInSheet {
                             saving = false
                             result.onSuccess { missing ->
                                 sheet.dismiss()
+                                ClientBackupManager.performSoon(activity)
                                 toast(activity, if (missing.isEmpty()) "Segnato" else "Segnato, ma non salvato: " + missing.joinToString(" e ") + ". Aggiungilo a mano")
                                 onSaved()
                             }.onFailure { toast(activity, "Non salvato: " + (it.message ?: "riprova")) }

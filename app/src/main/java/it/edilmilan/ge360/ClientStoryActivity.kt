@@ -11,6 +11,7 @@ import it.edilmilan.ge360.agenda.AgendaEntry
 import it.edilmilan.ge360.agenda.AgendaStore
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.clienti.ClientProfileSheet
+import it.edilmilan.ge360.clienti.ClientBackupManager
 import it.edilmilan.ge360.clienti.ClientCheckInSheet
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.clienti.ClientsActivity
@@ -91,12 +92,9 @@ internal object ClientStoryReader {
             mind = clients.mind(client)
             answers = (listOf(profile.summary()).filter { it.isNotBlank() } + profile.remember()).joinToString("\n")
             val known = reacted.sortedBy { it.createdAt }.mapNotNull { row -> ClientMind.Reaction.of(row.reason)?.let { row.createdAt to it } }
-            val contested = known.indexOfLast { it.second == ClientMind.Reaction.CONTESTS }
-            // Le righe scritte dall'app (temperatura cambiata a mano, esito del preventivo) non sono contatti.
-            val touched = facts.filter { it.kind in CONTACT_KINDS }.map { it.occurredAt } + known.map { it.first }
-            contacts = touched.map(::date).distinct().size
-            person = ClientOutlook.Person(profile, mind, mood, touched.maxOrNull()?.let(::date),
-                if (contested < 0 || known.drop(contested + 1).any { it.second.weight > 0 }) null else date(known[contested].first))
+            val (who, days) = ClientOutlookReader.person(client, facts, known, mind)
+            person = who
+            contacts = days
             localId = client.id
             phone = client.phone.trim()
             address = client.address.trim()
@@ -127,9 +125,6 @@ internal object ClientStoryReader {
             ClientFlow.facts(context, clientId)?.let { ClientJourneyPolicy.journey(it).next }.orEmpty(),
             person, jobs, quoteJobs, contacts, chance, planned, complete)
     }
-
-    private val CONTACT_KINDS = setOf("Primo contatto", "Telefonata", "Messaggio", "Sopralluogo", "Lavori in corso",
-        "Richiesta cliente", "Problema segnalato", "Apprezzamento espresso", "Consegna", "Follow-up")
 }
 
 /**
@@ -221,11 +216,35 @@ class ClientStoryActivity : BaseGeActivity() {
         }
         body.addView(geSectionLabel("Cosa può succedere"))
         if (risks.isEmpty()) body.addView(geSignatureText("Nessun segnale di rischio nei dati registrati.", GeType.BODY))
-        risks.forEach { body.addView(geStatusRow(it.title, it.because, "", tone(it.level))) }
+        risks.forEach { risk ->
+            body.addView(geStatusRow(risk.title, risk.because, "", tone(risk.level), if (risk.contested) ({ resolve() }) else null))
+            if (risk.contested) body.addView(geSecondaryButton("Segna risolta") { resolve() }, geButtonParams())
+        }
         story.chance?.let {
             body.addView(geSectionLabel("Probabilità che accetti"))
             body.addView(geStatusRow(it.title(), it.because(), "", if (it.enough) GeTone.INFO else GeTone.NEUTRAL))
         }
+    }
+
+    /** Una contestazione resta aperta finche' non lo dici tu, con come l'hai sistemata. */
+    private fun resolve() {
+        geBottomSheet("Contestazione risolta", "Resta nella storia del cliente con la data di oggi") { box, sheet ->
+            val how = geInput("Come l'hai risolta?", singleLine = false)
+            box.addView(how)
+            var saving = false
+            box.addView(gePrimaryButton("Segna risolta") {
+                val text = how.text.toString().trim()
+                if (text.isEmpty()) how.error = "Scrivi in due parole come l'hai sistemata"
+                else if (!saving) {
+                    saving = true
+                    geLoad({ ClientStore(applicationContext).use { it.resolveContest(clientId, text) } }) { result ->
+                        saving = false
+                        result.onSuccess { sheet.dismiss(); ClientBackupManager.performSoon(this); toast("Segnata come risolta"); load() }
+                            .onFailure { toast("Non salvato: " + (it.message ?: "riprova")) }
+                    }
+                }
+            }, geButtonParams())
+        }.show()
     }
 
     private fun trading(story: ClientStoryReader.Story) {
@@ -422,7 +441,7 @@ class ClientStoryActivity : BaseGeActivity() {
             })
         }
         body.addView(geSecondaryButton(if (story.answers.isBlank()) "Rispondi alle domande del sopralluogo" else "Modifica le risposte") {
-            ClientProfileSheet.show(this, story.localId) { load() }
+            ClientProfileSheet.show(this, story.localId) { ClientBackupManager.performSoon(this); load() }
         }, geButtonParams())
     }
 

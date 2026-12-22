@@ -69,6 +69,26 @@ class ClientOutlookTest {
         assertTrue(rows.none { it.text.contains("Ieri") || it.text.contains("compreso") })
     }
 
+    @Test fun onlyARepairClosesADispute() {
+        val r = ClientMind.Reaction.CONTESTS
+        val open = listOf(1L to r, 2L to ClientMind.Reaction.WARMER, 3L to ClientMind.Reaction.HAPPY)
+        assertEquals(1L, ClientOutlook.contestedAt(open))
+        assertEquals(null, ClientOutlook.contestedAt(open + (4L to ClientMind.Reaction.RESOLVED)))
+        assertEquals(5L, ClientOutlook.contestedAt(open + (4L to ClientMind.Reaction.RESOLVED) + (5L to r)))
+        assertEquals(null, ClientOutlook.contestedAt(emptyList()))
+        assertTrue(ClientMind.Reaction.RESOLVED !in ClientCheckIn.reactions(true))
+        assertTrue(ClientOutlook.risks(today, ClientOutlook.Person(contestedOn = today), null).single().contested)
+    }
+
+    @Test fun greetingsFollowTheSameMood() {
+        val cold = ClientMind.Reaction.COLDER
+        assertEquals("Dubbioso", ClientOutlook.greetingSignal(listOf(1L to cold), "Dubbioso"))
+        assertEquals("Teso", ClientOutlook.greetingSignal(listOf(1L to cold, 2L to cold), "Dubbioso"))
+        assertEquals("Teso", ClientOutlook.greetingSignal(listOf(1L to ClientMind.Reaction.CONTESTS, 2L to ClientMind.Reaction.WARMER,
+            3L to ClientMind.Reaction.WARMER), "Positivo"))
+        assertEquals(null, ClientOutlook.greetingSignal(emptyList(), null))
+    }
+
     @Test fun freeWordsSurviveTheArchive() {
         val profile = ClientProfile(priority = ClientProfile.Priority.TIME, avoid = "polvere; rumore = no, è à", keyWhat = "Trasloco", keyDate = "2027-03-31")
         assertEquals(profile, ClientProfile.decode(profile.encode()))

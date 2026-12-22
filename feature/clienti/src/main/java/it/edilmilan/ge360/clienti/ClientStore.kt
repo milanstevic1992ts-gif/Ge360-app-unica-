@@ -462,12 +462,21 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
             interactions(client.id, 100).mapNotNull { row -> ClientMind.Reaction.of(row.reason)?.let { ClientMind.fact(row.createdAt, it) } })
 
     /** Umore attuale dei clienti che hanno almeno una reazione segnata, letto in una volta sola. */
-    fun moods(): Map<Long, ClientMind.Mood> {
-        val out = mutableMapOf<Long, MutableList<ClientMind.Reaction>>()
-        readableDatabase.query("relationship_interactions", arrayOf("client_id", "reason"), null, null, null, null, "created_at, id").use { c ->
-            while (c.moveToNext()) ClientMind.Reaction.of(c.getString(1))?.let { out.getOrPut(c.getLong(0)) { mutableListOf() } += it }
+    fun moods(): Map<Long, ClientMind.Mood> = reactions().mapValues { row -> ClientMind.mood(row.value.map { it.second }) }
+
+    /** Le reazioni di tutti i clienti, dalla piu' vecchia, in una lettura sola. */
+    fun reactions(): Map<Long, List<Pair<Long, ClientMind.Reaction>>> {
+        val out = mutableMapOf<Long, MutableList<Pair<Long, ClientMind.Reaction>>>()
+        readableDatabase.query("relationship_interactions", arrayOf("client_id", "reason", "created_at"), null, null, null, null, "created_at, id").use { c ->
+            while (c.moveToNext()) ClientMind.Reaction.of(c.getString(1))?.let { out.getOrPut(c.getLong(0)) { mutableListOf() } += c.getLong(2) to it }
         }
-        return out.mapValues { ClientMind.mood(it.value) }
+        return out
+    }
+
+    fun resolveContest(clientGe360Id: String, how: String) {
+        val client = getByGe360Id(clientGe360Id) ?: error("Cliente non trovato")
+        val solved = ClientMind.Reaction.RESOLVED
+        addInteraction(client.id, solved.relation, solved.label, how.trim().take(ClientCheckIn.NOTE_MAX))
     }
 
     /** A factual, append-only history. It does not change temperature, pulse or AI profiling. */
@@ -844,6 +853,14 @@ object ClientBackupManager {
             android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         )
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(DRIVE_URI, uri.toString()).apply()
+    }
+
+    private val soon = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /** Copia subito dopo una modifica, una alla volta e senza far aspettare chi scrive. */
+    fun performSoon(context: Context) {
+        val app = context.applicationContext
+        soon.execute { runCatching { perform(app) } }
     }
 
     fun perform(context: Context): String {

@@ -544,7 +544,7 @@ class ClientsActivity : AppCompatActivity() {
     }
 
     private fun backupAfterChange() {
-        Thread { runCatching { ClientBackupManager.perform(applicationContext) } }.start()
+        ClientBackupManager.performSoon(this)
     }
 
     private fun chooseDriveFolder() {

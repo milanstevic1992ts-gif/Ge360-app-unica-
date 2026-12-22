@@ -31,6 +31,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.fragment.app.Fragment
 import com.google.android.material.card.MaterialCardView
+import it.edilmilan.ge360.core.common.ClientOutlook
 import it.edilmilan.ge360.core.common.DealBoard
 import it.edilmilan.ge360.agenda.AgendaDayItem
 import it.edilmilan.ge360.agenda.AgendaEntry
@@ -143,7 +144,9 @@ class TodayFragment : Fragment() {
     private val loader = GeReadLoader<HomeSnapshot>()
     /** Passo 3: fasi di oggi e carico di domani, letti a parte per non rallentare il resto. */
     private val siteDayLoader = GeReadLoader<SiteDayToday>()
+    private val clientLoader = GeReadLoader<ClientOutlookReader.Alerts>()
     private lateinit var siteDayBody: LinearLayout
+    private lateinit var clientsBody: LinearLayout
 
     private data class SiteDayToday(
         val today: List<SiteDayPlanner.PhaseDay>,
@@ -213,6 +216,9 @@ class TodayFragment : Fragment() {
         body.addView(shortcutsBody)
         // 4. Una sola lista di cose da fare.
         body.addView(buildDayCard(context))
+        // 4b. I clienti con un rischio aperto; vuota e invisibile se va tutto bene.
+        clientsBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(clientsBody)
         // 5. Lavorazioni per cantiere.
         body.addView(buildOperationsCard(context))
         // Cantiere per cantiere: avanzamento, scadenze, da portare e da comprare.
@@ -247,6 +253,7 @@ class TodayFragment : Fragment() {
         }
         if(!operationsBusy && quickCaptureDialog?.isShowing!=true)loadDay()
         loadSiteDay()
+        loadClientAlerts()
         insights?.refresh()
         dailySites?.refresh()
         startTicker()
@@ -260,6 +267,7 @@ class TodayFragment : Fragment() {
     override fun onStop() {
         loader.cancel()
         siteDayLoader.cancel()
+        clientLoader.cancel()
         insights?.cancel()
         super.onStop()
     }
@@ -290,6 +298,29 @@ class TodayFragment : Fragment() {
             if (!isAdded || view == null) return@submit
             // Un archivio illeggibile non deve togliere il resto della schermata: la card sparisce e basta.
             renderSiteDay(result.getOrNull())
+        }
+    }
+
+    /** Extra senza conferma, contestazioni, ritardi e pagamenti: gli stessi avvisi della scheda cliente. */
+    private fun loadClientAlerts() {
+        val app = requireContext().applicationContext
+        clientLoader.submit(delayMs = 260, work = { ClientOutlookReader.alerts(app) }) { result ->
+            if (!isAdded || view == null) return@submit
+            val context = context ?: return@submit
+            clientsBody.removeAllViews()
+            val alerts = result.getOrNull()
+            if (alerts != null && alerts.complete && alerts.rows.isEmpty()) return@submit
+            clientsBody.addView(context.geSectionLabel("Clienti da seguire"))
+            alerts?.rows.orEmpty().forEach { row ->
+                clientsBody.addView(context.geStatusRow(row.name + " · " + row.risk.title, row.risk.because, "",
+                    if (row.risk.level == ClientOutlook.Level.HIGH) GeTone.DANGER else GeTone.ACCENT) {
+                    ClientStoryActivity.open(context, row.clientId, row.jobId)
+                })
+            }
+            val note = listOfNotNull(
+                alerts?.others?.takeIf { it > 0 }?.let { if (it == 1) "E un altro cliente." else "E altri $it clienti." },
+                if (alerts == null || !alerts.complete) "Qualche dato non si legge: può mancare un avviso." else null).joinToString(" ")
+            if (note.isNotEmpty()) clientsBody.addView(context.geSignatureText(note, GeType.BODY_SM))
         }
     }
 

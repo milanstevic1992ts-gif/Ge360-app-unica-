@@ -368,3 +368,7 @@ Disegno: Figma, "GE360 App Unica - Motore cliente", https://www.figma.com/design
 - Probabilità di accettazione: solo la media dei preventivi conclusi dello stesso tipo, da 10 casi in su. Varianti ed extra non si contano.
 - `ClientOutlookReader` legge soltanto. Se un archivio non si apre, la scheda lo scrive.
 - I consigli si mettono in agenda con un tocco. Il margine non comprende le ore della squadra, come nella pagina Soldi.
+- Oggi mostra i tre clienti piu' urgenti (`ClientOutlookReader.alerts`), con le stesse regole della scheda. Le promesse scadute sono gia' nella lista dell'agenda.
+- Una contestazione si chiude solo con «Segna risolta» (`Reaction.RESOLVED`). Finche' e' aperta, o se il cliente e' teso, gli auguri lo saltano.
+- `job milestones.requested_at` (database cantieri versione 4): quando e' stato chiesto il pagamento. `AgendaEntry.lastCompletedAt`: quando e' stata fatta un'attivita'.
+- `ClientBackupManager.performSoon` copia i clienti subito dopo ogni contatto segnato.

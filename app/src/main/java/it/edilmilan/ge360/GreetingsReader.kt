@@ -8,6 +8,7 @@ import it.edilmilan.ge360.clienti.ClientRecord
 import it.edilmilan.ge360.clienti.ClientStore
 import it.edilmilan.ge360.clienti.GreetingSendRecord
 import it.edilmilan.ge360.core.common.ClientFlow
+import it.edilmilan.ge360.core.common.ClientOutlook
 import it.edilmilan.ge360.core.common.ClientProfile
 import it.edilmilan.ge360.core.common.GreetingAudience
 import it.edilmilan.ge360.core.common.GreetingCalendar
@@ -69,9 +70,11 @@ internal object GreetingsReader {
     fun people(context: Context, settings: GreetingSettings): List<Person> {
         val app = context.applicationContext
         val clients = ClientStore(app).use { store ->
+            val reactions = store.reactions()
             store.search().map { client ->
-                // L'ultima impressione vera: gli auguri stessi non contano.
-                client to store.interactions(client.id, 20).firstOrNull { !it.reason.startsWith("Auguri") }?.signal
+                // L'ultima impressione vera: gli auguri stessi non contano. L'umore e' quello della scheda cliente.
+                client to ClientOutlook.greetingSignal(reactions[client.id].orEmpty(),
+                    store.interactions(client.id, 20).firstOrNull { !it.reason.startsWith("Auguri") }?.signal)
             }
         }
         val estimates = runCatching { EstimateStore(app).use { it.list() } }.getOrDefault(emptyList())
