@@ -2,21 +2,27 @@ package it.edilmilan.ge360
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Toast
 import it.edilmilan.ge360.agenda.AgendaEntry
 import it.edilmilan.ge360.agenda.AgendaStore
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.clienti.ClientProfileSheet
-import it.edilmilan.ge360.clienti.ClientReactionSheet
+import it.edilmilan.ge360.clienti.ClientCheckInSheet
 import it.edilmilan.ge360.clienti.ClientStore
+import it.edilmilan.ge360.clienti.ClientsActivity
+import it.edilmilan.ge360.core.common.ClientFlow
+import it.edilmilan.ge360.core.common.ClientJourneyPolicy
 import it.edilmilan.ge360.core.common.ClientMind
 import it.edilmilan.ge360.core.common.ClientProfile
 import it.edilmilan.ge360.core.common.ClientReading
 import it.edilmilan.ge360.core.common.ClientStory
 import it.edilmilan.ge360.core.common.DealBoard
 import it.edilmilan.ge360.core.common.Ge360Contracts
+import it.edilmilan.ge360.core.common.JobsiteFlow
 import it.edilmilan.ge360.core.common.ui.*
 import it.edilmilan.ge360.preventivi.EstimateStore
 import it.edilmilan.ge360.preventivi.SimpleEstimatePricing
@@ -30,7 +36,8 @@ internal object ClientStoryReader {
     data class Story(val name: String, val deals: List<DealBoard.Deal>, val quotes: List<ClientStory.Quote>, val entries: List<ClientStory.Entry>,
                      val mood: ClientMind.Mood, val lastReaction: String, val mind: List<ClientMind.Seen>,
                      /** Le risposte date da Milan nel profilo, in una riga. */
-                     val answers: String, val localId: Long)
+                     val answers: String, val localId: Long,
+                     val phone: String, val address: String, /** Prossimo passo; vuoto se non si puo' leggere. */ val next: String)
 
     fun read(context: Context, clientId: String): Story {
         val zone = DealReader.zone
@@ -42,6 +49,8 @@ internal object ClientStoryReader {
         var mind = emptyList<ClientMind.Seen>()
         var answers = ""
         var localId = 0L
+        var phone = ""
+        var address = ""
         val name = ClientStore(context).use { clients ->
             val client = clients.getByGe360Id(clientId) ?: error("Cliente non trovato")
             val profile = ClientProfile.decode(client.profile)
@@ -70,6 +79,8 @@ internal object ClientStoryReader {
             mind = clients.mind(client)
             answers = profile.summary()
             localId = client.id
+            phone = client.phone.trim()
+            address = client.address.trim()
             entries += ClientStory.Entry(client.createdAt, ClientStory.Kind.CONTACT, "Cliente inserito", "")
             client.fullName()
         }
@@ -84,13 +95,16 @@ internal object ClientStoryReader {
                 .map { ClientStory.Entry(it.createdAt, ClientStory.Kind.CONTACT, "Cantiere aperto", it.displayTitle()) }
         }
         return Story(name, DealReader.deals(context, clientId), quotes.sortedByDescending { it.since }, ClientStory.log(entries),
-            mood, lastReaction, mind, answers, localId)
+            mood, lastReaction, mind, answers, localId, phone, address,
+            ClientFlow.facts(context, clientId)?.let { ClientJourneyPolicy.journey(it).next }.orEmpty())
     }
 }
 
 /**
- * «Storia» del cliente: temperatura di adesso, preventivi per esito e registro di
- * tutto quello che e' successo. Disegno: Figma, "Clienti · Storia del cliente".
+ * La scheda unica del cliente, la stessa da Clienti, preventivo e cantiere: prossimo
+ * passo, «Segna com'è andata», temperatura di adesso, come ragiona, preventivi per
+ * esito, documenti e registro di tutto quello che e' successo.
+ * Disegno: Figma, "Clienti · Storia del cliente" e "Motore cliente".
  */
 class ClientStoryActivity : BaseGeActivity() {
     private val clientId by lazy { intent.getStringExtra(Ge360Contracts.EXTRA_CLIENT_ID).orEmpty() }
@@ -120,6 +134,7 @@ class ClientStoryActivity : BaseGeActivity() {
 
     private fun render(story: ClientStoryReader.Story) {
         body.addView(gePageTitle("CLIENTE", story.name) { finish() })
+        contacts(story)
         val totals = ClientStory.totals(story.quotes)
         body.addView(geStatRow(
             geStatTile("Accettati") { number, detail ->
@@ -161,12 +176,39 @@ class ClientStoryActivity : BaseGeActivity() {
     /** La temperatura dopo il si'. Finche' tratta c'e' quella della trattativa, piu' sotto. */
     private fun now(story: ClientStoryReader.Story) {
         body.addView(geSectionLabel("Com'è adesso"))
-        body.addView(geStatusRow(story.mood.label, if (story.lastReaction.isBlank()) "Segna qui sotto che cosa fa o dice durante i lavori"
+        body.addView(geStatusRow(story.mood.label, if (story.lastReaction.isBlank()) "Si capisce da quello che segni con «Segna com'è andata»"
             else "Ultima cosa segnata: " + story.lastReaction.replaceFirstChar { it.lowercase() }, "", story.mood.tone()))
-        body.addView(geFilterRow(ClientMind.Reaction.values().map { it.label }, "") { label ->
-            ClientMind.Reaction.of(label)?.let { ClientReactionSheet.show(this, clientId, it) { load() } }
-        }, geButtonParams())
     }
+
+    private fun contacts(story: ClientStoryReader.Story) {
+        if (story.address.isNotBlank()) body.addView(geSignatureText(story.address, GeType.BODY))
+        body.addView(geCompactRow(
+            geSecondaryButton("Chiama") { call(story.phone) },
+            geSecondaryButton("WhatsApp") { whatsapp(story.phone) },
+            geSecondaryButton("Dati") { details() }))
+        if (story.next.isNotBlank()) body.addView(geStatusRow(story.next, "A che punto siamo", "", GeTone.INFO), geButtonParams())
+        body.addView(gePrimaryButton("Segna com'è andata") { ClientCheckInSheet.show(this, clientId) { load() } }, geButtonParams())
+        body.addView(geSecondaryButton("Cartella · Cantieri e documenti") { JobsiteFlow.folder?.invoke(this, clientId) }, geButtonParams())
+    }
+
+    private fun call(phone: String) {
+        if (phone.isBlank()) return toast("Aggiungi il telefono in Dati")
+        runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(phone)))) }
+            .onFailure { toast("Nessuna app per telefonare") }
+    }
+
+    private fun whatsapp(phone: String) {
+        val number = ClientFlow.whatsappNumber(phone)
+        if (number.isBlank()) return toast("Aggiungi il telefono in Dati")
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$number"))) }
+            .onFailure { toast("Impossibile aprire WhatsApp") }
+    }
+
+    /** Rubrica, auguri, agenda, sopralluogo ed eliminazione restano nel modulo Clienti. */
+    private fun details() = startActivity(Intent(this, ClientsActivity::class.java)
+        .putExtra(Ge360Contracts.EXTRA_CLIENT_ID, clientId).putExtra(ClientsActivity.EXTRA_DETAILS, true))
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
     /** La mentalita': tratti con le prove e che cosa fare. Quello che si e' visto una volta sola resta un indizio. */
     private fun mind(story: ClientStoryReader.Story) {

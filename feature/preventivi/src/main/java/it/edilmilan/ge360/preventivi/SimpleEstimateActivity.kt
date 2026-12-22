@@ -29,6 +29,7 @@ import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.clienti.ClientRecord
 import it.edilmilan.ge360.clienti.ClientStore
+import it.edilmilan.ge360.core.common.ClientFlow
 import it.edilmilan.ge360.core.common.Ge360Contracts
 import it.edilmilan.ge360.core.common.ui.BaseGeActivity
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
@@ -900,6 +901,9 @@ class SimpleEstimateActivity : BaseGeActivity() {
             val place = EstimateParty.workPlace(record)
             addView(label(place.ifBlank { "Via e piano non indicati" }, GeType.BODY_SM,
                 color = Ge360Brand.TextSecondary), lp(top = GeSpace.XS))
+            if (record.clientGe360Id.isNotBlank()) addView(linkText("Scheda cliente") {
+                ClientFlow.openCard(this@SimpleEstimateActivity, record.clientGe360Id)
+            }, lp(top = GeSpace.XS))
         }, lp(top = GeSpace.MD))
 
         body.addView(card {

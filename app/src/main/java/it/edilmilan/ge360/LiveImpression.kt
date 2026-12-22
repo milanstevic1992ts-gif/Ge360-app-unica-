@@ -5,7 +5,6 @@ import android.widget.CheckBox
 import android.widget.LinearLayout
 import androidx.core.widget.doAfterTextChanged
 import it.edilmilan.ge360.clienti.ClientStore
-import it.edilmilan.ge360.clienti.RelationshipRules
 import it.edilmilan.ge360.core.common.ClientMind
 import it.edilmilan.ge360.core.common.ui.*
 
@@ -20,16 +19,9 @@ private fun LiveJobsite.impression(data: LiveDataSet, initial: String) = with(sc
     geBottomSheet("Com’è ${person.firstName.ifBlank { "il cliente" }} oggi?",
         "L’impressione resta nello storico del cliente.") { body, sheet ->
         var reason = initial
-        val preview = geSignatureText("", GeType.H3, true)
-        fun update() {
-            val result = RelationshipRules.preview(person.pulse, person.temperature, impressions.getValue(reason))
-            preview.text = "Polso ${person.pulse} → ${result.pulse}"
-        }
-        body.addView(geFilterRow(impressions.keys.toList(), reason) { reason = it; update() })
+        body.addView(geFilterRow(impressions.keys.toList(), reason) { reason = it })
         val note = geInput("Cosa ha detto?", singleLine = false)
         body.geLabeledField("Nota facoltativa", note)
-        body.addView(preview)
-        update()
         val suggest = CheckBox(screen).apply {
             text = "Lo segno come nuova richiesta nelle note del cliente?"
             minHeight = dp(GeTouch.MINIMUM)

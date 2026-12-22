@@ -4,14 +4,9 @@ import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.core.common.ClientFlow
 import it.edilmilan.ge360.core.common.ClientMind
 import it.edilmilan.ge360.core.common.DealBoard
-import it.edilmilan.ge360.core.common.FollowUpStrategy
 import it.edilmilan.ge360.core.common.JobsiteFlow
-import it.edilmilan.ge360.core.common.ui.geDealRow
-import it.edilmilan.ge360.core.common.ui.geFilterRow
 import it.edilmilan.ge360.core.common.ui.geHeatDot
-import it.edilmilan.ge360.core.common.ui.geSignatureText
 import it.edilmilan.ge360.core.common.ui.geTemperatureDot
-import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.tone
 import it.edilmilan.ge360.core.common.ui.geLoad
 import it.edilmilan.ge360.core.common.ui.GeSheetBuilder
@@ -21,7 +16,6 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import it.edilmilan.ge360.core.common.ui.geAdvancedSection
 import it.edilmilan.ge360.core.common.ui.geInput
 import it.edilmilan.ge360.core.common.ui.geFieldLabel
-import it.edilmilan.ge360.core.common.ui.GeSmartEntryPolicy
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
@@ -41,7 +35,6 @@ import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ListView
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
@@ -65,6 +58,9 @@ class ClientsActivity : AppCompatActivity() {
     private lateinit var adapter: ClientListAdapter
     private var activeFilter = "Tutti"
     private var pendingContactPermission = false
+    /** Aperta dalla scheda per i soli dati: chiuso il pannello si torna alla scheda. */
+    private var detailsOnly = false
+    private var openDetail: android.app.Dialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,7 +70,12 @@ class ClientsActivity : AppCompatActivity() {
         loadClients()
         if (savedInstanceState == null) {
             val uuid = intent.getStringExtra(Ge360Contracts.EXTRA_CLIENT_ID).orEmpty()
-            if (uuid.isNotBlank()) store.getByGe360Id(uuid)?.let { showClientDetail(it.id) }
+            val client = if (uuid.isBlank()) null else store.getByGe360Id(uuid)
+            if (client != null) {
+                detailsOnly = intent.getBooleanExtra(EXTRA_DETAILS, false)
+                // Da agenda e ricerca si arriva alla stessa scheda: «indietro» torna da dove si era partiti.
+                if (detailsOnly) showClientDetail(client.id) else if (openCard(client)) finish()
+            }
         }
     }
 
@@ -89,8 +90,15 @@ class ClientsActivity : AppCompatActivity() {
             adapter.moods = moods
             // Le trattative arrivano gia' dalla piu' calda: si tiene la prima di ciascuno.
             adapter.deals = deals.groupBy { it.clientGe360Id }.mapValues { it.value.first() }
-            adapter.notifyDataSetChanged()
+            loadClients()
         }
+    }
+
+    /** False se la scheda unica non c'e': resta il pannello con i dati. */
+    private fun openCard(client: ClientRecord): Boolean {
+        if (ClientFlow.openCard(this, client.ge360Id)) return true
+        showClientDetail(client.id)
+        return false
     }
 
     private fun buildScreen(): View {
@@ -121,7 +129,7 @@ class ClientsActivity : AppCompatActivity() {
         root.addView(searchInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(8) })
 
         val filterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("Tutti", "Caldi", "Da coltivare", "Follow-up", "Polso basso").forEach { filter ->
+        listOf("Tutti", "In trattativa", "Contenti", "Tesi", "Follow-up").forEach { filter ->
             filterRow.addView(MaterialButton(this).apply {
                 text = filter
                 textSize = 12f
@@ -146,7 +154,7 @@ class ClientsActivity : AppCompatActivity() {
         listView = ListView(this).apply {
             dividerHeight = 0
             adapter = this@ClientsActivity.adapter
-            setOnItemClickListener { _, _, position, _ -> showClientDetail(this@ClientsActivity.adapter.items[position].id) }
+            setOnItemClickListener { _, _, position, _ -> openCard(this@ClientsActivity.adapter.items[position]) }
         }
         root.addView(listView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -170,10 +178,10 @@ class ClientsActivity : AppCompatActivity() {
         val source = store.search(if (::searchInput.isInitialized) searchInput.text.toString() else "")
         val filtered = source.filter { client ->
             when (activeFilter) {
-                "Caldi" -> client.temperature == "Caldo"
-                "Da coltivare" -> client.temperature == "Da coltivare"
+                "In trattativa" -> client.ge360Id in adapter.deals
+                "Contenti" -> adapter.moods[client.id] == ClientMind.Mood.HAPPY
+                "Tesi" -> adapter.moods[client.id] == ClientMind.Mood.TENSE
                 "Follow-up" -> client.followUp.isNotBlank()
-                "Polso basso" -> client.pulse < 40
                 else -> true
             }
         }
@@ -215,7 +223,8 @@ class ClientsActivity : AppCompatActivity() {
         val phase = field("Fase relazione", client.relationshipPhase, parent = advanced)
         val notes = field("Note", client.notes, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE, 3, advanced)
 
-        advanced.addView(geFieldLabel("Temperatura"))
+        // Serve ancora agli auguri (tono, e niente auguri ai clienti freddi). L'umore si segna dalla scheda.
+        advanced.addView(geFieldLabel("Relazione, per gli auguri"))
         val temperature = Spinner(this)
         val temps = listOf("Caldo", "Da coltivare", "Freddo", "Dormiente").let {
             if (client.temperature.isNotBlank() && client.temperature !in it) it + client.temperature else it
@@ -223,7 +232,6 @@ class ClientsActivity : AppCompatActivity() {
         temperature.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, temps)
         temperature.setSelection(temps.indexOf(client.temperature).takeIf { it >= 0 } ?: 1)
         advanced.addView(temperature, LinearLayout.LayoutParams(-1, -2))
-        val pulse = field("Polso 0–100", client.pulse.toString(), InputType.TYPE_CLASS_NUMBER, parent = advanced)
         geAdvancedSection(content, advanced, false, "Email, note e relazione")
 
         val scroll = ScrollView(this).apply { addView(content) }
@@ -239,17 +247,6 @@ class ClientsActivity : AppCompatActivity() {
                     first.error = "Inserisci almeno nome o cognome"
                     return@setOnClickListener
                 }
-                val validPulse = GeSmartEntryPolicy.validPulse(pulse.text.toString())
-                if (validPulse == null) {
-                    // Reveal the offending field without losing other entered values.
-                    if (advanced.visibility != View.VISIBLE) {
-                        val toggle = content.getChildAt(content.indexOfChild(advanced) - 1)
-                        toggle.performClick()
-                    }
-                    pulse.error = "Inserisci un valore da 0 a 100"
-                    pulse.requestFocus()
-                    return@setOnClickListener
-                }
                 client.firstName = first.text.toString()
                 client.lastName = last.text.toString()
                 client.phone = phone.text.toString()
@@ -261,7 +258,6 @@ class ClientsActivity : AppCompatActivity() {
                 client.relationshipPhase = phase.text.toString().ifBlank { "Nuovo contatto" }
                 client.notes = notes.text.toString()
                 client.temperature = temperature.selectedItem.toString()
-                client.pulse = validPulse
                 val duplicate = if (client.id == 0L) store.findDuplicate(client.phone, client.email) else null
                 if (duplicate != null) {
                     Toast.makeText(this, "Cliente già presente: ${duplicate.fullName()}", Toast.LENGTH_LONG).show()
@@ -277,22 +273,6 @@ class ClientsActivity : AppCompatActivity() {
             }
         }
         dialog.show()
-    }
-
-    private fun loadDeals(box: LinearLayout, clientGe360Id: String) {
-        if (clientGe360Id.isBlank()) return
-        geLoad({ ClientFlow.deals(this, clientGe360Id).orEmpty() }) { result ->
-            val deals = result.getOrDefault(emptyList())
-            box.removeAllViews()
-            if (deals.isEmpty()) return@geLoad
-            box.addView(geFieldLabel(if (deals.size == 1) "Trattativa in corso" else "Trattative in corso"))
-            val today = java.time.LocalDate.now(java.time.ZoneId.of("Europe/Rome"))
-            deals.forEach { deal ->
-                box.addView(geDealRow(deal.work.ifBlank { deal.number }, DealBoard.detail(deal, today), FollowUpStrategy.euro(deal.total), deal.heat,
-                    onDot = { ClientFlow.dealSheet?.invoke(this, deal) { loadDeals(box, clientGe360Id) } },
-                    onClick = { ClientFlow.dealOpener?.invoke(this, deal) }))
-            }
-        }
     }
 
     private fun showClientDetail(clientId: Long) {
@@ -316,37 +296,6 @@ class ClientsActivity : AppCompatActivity() {
         }
         body.addView(journey.root)
         ClientJourneyUi.loadJourney(this, client, journey)
-        // Passo 2: come ragiona il cliente, per scegliere come ricontattarlo.
-        val profile = it.edilmilan.ge360.core.common.ClientProfile.decode(client.profile)
-        body.addView(MaterialButton(this).apply {
-            text = if (profile.isEmpty) "Compila il profilo: come ragiona?" else "Profilo · " + profile.summary()
-            isAllCaps = false
-            setOnClickListener {
-                ClientProfileSheet.show(this@ClientsActivity, clientId) {
-                    detailSheet?.dismiss()
-                    showClientDetail(clientId)
-                }
-            }
-        })
-        val mind = ClientMind.headline(store.mind(client))
-        body.addView(geSignatureText("Come ragiona · " + mind.ifBlank { "ancora da capire" }, GeType.BODY, true).apply { setPadding(0, dp(8), 0, 0) })
-        // La temperatura della trattativa, diversa da quella della relazione qui sotto (scelta a mano).
-        val deals = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(deals)
-        loadDeals(deals, client.ge360Id)
-        body.addView(geSecondaryButton("Storia · mentalità, preventivi e temperature") {
-            ClientFlow.storyOpener?.invoke(this, client.ge360Id)
-        })
-        body.addView(TextView(this).apply {
-            text = "${client.relationshipPhase} · polso relazione ${client.pulse}/100"
-            textSize = 13f
-            setPadding(0, dp(12), 0, 0)
-        })
-        body.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progress = client.pulse
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(20)))
-
         fun info(label: String, value: String) {
             body.addView(TextView(this).apply {
                 text = "$label  ·  ${value.ifBlank { "—" }}"
@@ -358,29 +307,9 @@ class ClientsActivity : AppCompatActivity() {
         info("Email", client.email)
         info("Cantiere", client.address)
         info("Follow-up", client.followUp)
-        info("IA", client.aiTemperature)
         info("Note", client.notes)
         // Passo 6: interruttore «Invia auguri», compleanno letto e storico degli auguri.
         ClientGreetingsSection.addTo(this, body, client, store) { backupAfterChange() }
-
-        body.addView(sectionTitle("Temperatura rapida"))
-        val tempRow = wrapButtons(listOf("Caldo", "Da coltivare", "Freddo", "Dormiente")) { value ->
-            store.updateTemperature(clientId, value)
-            backupAfterChange()
-            Toast.makeText(this, "Temperatura: $value", Toast.LENGTH_SHORT).show()
-        }
-        body.addView(tempRow)
-
-        body.addView(sectionTitle("Che cosa ha fatto o detto?"))
-        body.addView(geFilterRow(ClientMind.Reaction.values().map { it.label }, "") { label ->
-            ClientMind.Reaction.of(label)?.let { reaction ->
-                ClientReactionSheet.show(this, client.ge360Id, reaction) {
-                    backupAfterChange()
-                    detailSheet?.dismiss()
-                    showClientDetail(clientId)
-                }
-            }
-        })
 
         body.addView(geSecondaryButton("+ Registra interazione") { showFactualEventDialog(client) })
 
@@ -409,6 +338,11 @@ class ClientsActivity : AppCompatActivity() {
             .setView(ScrollView(this).apply { addView(body) })
             .setPositiveButton("Chiudi") { _, _ -> loadClients() }
             .show()
+        openDetail = detailSheet
+        detailSheet?.setOnDismissListener { closed ->
+            // Se intanto il pannello e' stato riaperto (sopralluogo fissato) non si esce.
+            if (detailsOnly && openDetail === closed) finish()
+        }
     }
 
     private fun openClientAgenda(client: ClientRecord, createKind: String?) {
@@ -496,6 +430,7 @@ class ClientsActivity : AppCompatActivity() {
             .setMessage("Eliminare $name e il relativo storico relazionale?")
             .setPositiveButton("Elimina") { _, _ ->
                 store.delete(id)
+                openDetail?.dismiss()
                 loadClients()
                 backupAfterChange()
             }
@@ -705,20 +640,6 @@ class ClientsActivity : AppCompatActivity() {
         setPadding(0, dp(16), 0, dp(5))
     }
 
-    private fun wrapButtons(labels: List<String>, onClick: (String) -> Unit): View {
-        val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        labels.forEach { label ->
-            row.addView(MaterialButton(this).apply {
-                text = label
-                textSize = 12f
-                setOnClickListener { onClick(label) }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(5) })
-        }
-        scroll.addView(row)
-        return scroll
-    }
-
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private inner class ClientListAdapter : BaseAdapter() {
@@ -748,7 +669,8 @@ class ClientsActivity : AppCompatActivity() {
                     setTypeface(typeface, Typeface.BOLD)
                 })
                 addView(TextView(this@ClientsActivity).apply {
-                    text = (deal?.let { "Trattativa ${it.heat.label.lowercase()} · " } ?: mood?.let { it.label + " · " } ?: "") + "Relazione: ${client.temperature} · Polso ${client.pulse}/100${if (client.followUp.isBlank()) "" else " · Follow-up ${client.followUp}"}"
+                    text = (deal?.let { "Trattativa ${it.heat.label.lowercase()}" } ?: mood?.label ?: client.relationshipPhase) +
+                        if (client.followUp.isBlank()) "" else " · Follow-up ${client.followUp}"
                     textSize = 13f
                     setPadding(0, dp(3), 0, 0)
                 })
@@ -779,6 +701,8 @@ class ClientsActivity : AppCompatActivity() {
     }
 
     companion object {
+        /** Con l'UUID del cliente apre i dati (rubrica, auguri, agenda) invece della scheda. */
+        const val EXTRA_DETAILS = "it.edilmilan.ge360.extra.CLIENT_DETAILS"
         private const val REQ_CONTACT_PERMISSION = 2101
         private const val REQ_PICK_CONTACT = 2102
         private const val REQ_DRIVE_FOLDER = 2103

@@ -239,6 +239,45 @@ fun Context.geFilterRow(
     return row
 }
 
+/** Come [geFilterRow], ma se ne possono scegliere piu' di una: un altro tocco toglie la scelta. */
+fun Context.geMultiChoiceRow(options: List<String>, onChange: (Set<String>) -> Unit): HorizontalScrollView {
+    val chosen = linkedSetOf<String>()
+    val strip = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(dp(GeSpace.XS), 0, dp(GeSpace.XS), 0)
+    }
+    options.forEach { option ->
+        strip.addView(MaterialButton(this).apply {
+            text = option
+            textSize = GeType.CAPTION
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(GeSpace.LG), 0, dp(GeSpace.LG), 0)
+            fun paint() {
+                isSelected = option in chosen
+                if (isSelected) applyGe360Primary() else applyGe360Secondary()
+                cornerRadius = dp(GeRadius.PILL)
+            }
+            paint()
+            setOnClickListener {
+                if (!chosen.add(option)) chosen.remove(option)
+                paint()
+                onChange(chosen.toSet())
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = dp(GeSpace.SM)
+        })
+    }
+    return HorizontalScrollView(this).apply {
+        isHorizontalScrollBarEnabled = true
+        isScrollbarFadingEnabled = false
+        clipToPadding = false
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = dp(GeSpace.SM) }
+        addView(strip)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Campi di input
 // ---------------------------------------------------------------------------

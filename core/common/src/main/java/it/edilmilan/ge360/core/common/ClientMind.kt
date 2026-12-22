@@ -14,6 +14,10 @@ object ClientMind {
      * usato dal polso; [label] e' il testo salvato: quelli esistenti non si cambiano.
      */
     enum class Reaction(val label: String, val relation: String, val weight: Int) {
+        // Com'era, a un tocco. Una volta fredda e' un'osservazione; due di fila fanno "Teso".
+        WARMER("Più cordiale", "Positivo", 1),
+        USUAL("Normale", "Neutro", 0),
+        COLDER("Più freddo", "Dubbioso", -1),
         HAPPY("Contenta/o", "Positivo", 2),
         ENTHUSIAST("Entusiasta del lavoro", "Positivo", 2),
         RECOMMENDS("Ci consiglia ad altri", "Positivo", 2),
@@ -27,7 +31,11 @@ object ClientMind {
         PAYS_LATE("Paga in ritardo", "Negativo", -2),
         CONTESTS("Contesta un lavoro", "Teso", -3);
 
-        companion object { fun of(label: String): Reaction? = values().firstOrNull { it.label == label } }
+        companion object {
+            fun of(label: String): Reaction? = values().firstOrNull { it.label == label }
+            /** Solo l'impressione generale: il resto sono cose fatte o dette. */
+            val IMPRESSIONS = listOf(WARMER, USUAL, COLDER)
+        }
     }
 
     /** La temperatura dopo il si': non piu' "firmera'?" ma "e' contento?". */
@@ -83,7 +91,7 @@ object ClientMind {
         Reaction.PAYS_ON_TIME -> Trait.PAYS_WELL
         Reaction.ENTHUSIAST, Reaction.RECOMMENDS -> Trait.FAN
         // Generici: spostano la temperatura, ma non dicono perche'.
-        Reaction.HAPPY, Reaction.COMPLAINS -> null
+        Reaction.HAPPY, Reaction.COMPLAINS, Reaction.WARMER, Reaction.USUAL, Reaction.COLDER -> null
     }, reaction.label)
 
     private val lostNote = Regex("^Preventivo (.+?) (?:rifiutato|non acquisito) · motivo: (.+)$")

@@ -323,6 +323,9 @@ class EstimatesActivity : AppCompatActivity() {
                 }.onFailure { toast("Schermata di accettazione non disponibile") }
             } else null,
             action("Apri / modifica") { editHeader(r) },
+            if (r.clientGe360Id.isBlank()) null else action("Scheda cliente") {
+                if (!ClientFlow.openCard(this, r.clientGe360Id)) toast("Scheda cliente non disponibile")
+            },
             action("Anteprima / PDF") { openSavedPdf(r.id) },
             action("Lavorazioni rapide") { editItems(r) },
             action("Checklist lavori in cantiere") { WorkChecklistActivity.open(this, r.ge360Id) },

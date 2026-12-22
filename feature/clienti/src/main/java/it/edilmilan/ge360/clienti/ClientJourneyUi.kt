@@ -53,7 +53,7 @@ internal object ClientJourneyUi {
         listOf(client.firstName, client.lastName).mapNotNull { it.trim().firstOrNull()?.uppercaseChar() }
             .joinToString("").ifBlank { "?" }
 
-    /** Nome, indirizzo, temperatura e le tre azioni Chiama · WhatsApp · Naviga. */
+    /** Nome, indirizzo, fase e le tre azioni Chiama · WhatsApp · Naviga. */
     fun header(activity: Activity, client: ClientRecord): View = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         addView(LinearLayout(activity).apply {
@@ -66,7 +66,7 @@ internal object ClientJourneyUi {
                 setPadding(activity.dp(GeSpace.MD), 0, 0, 0)
                 addView(activity.geSignatureText(client.fullName(), GeType.TITLE, true))
                 if (client.address.isNotBlank()) addView(activity.geSignatureText(client.address, GeType.BODY_SM))
-                addView(activity.ge360Badge("${client.temperature} · polso ${client.pulse}"),
+                addView(activity.ge360Badge(client.relationshipPhase.ifBlank { "Nuovo contatto" }),
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                         .apply { topMargin = activity.dp(GeSpace.XS) })
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))

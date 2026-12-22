@@ -23,6 +23,7 @@ import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
+import it.edilmilan.ge360.core.common.ClientCheckIn
 import it.edilmilan.ge360.core.common.ClientMind
 import it.edilmilan.ge360.core.common.ClientStory
 import java.util.Locale
@@ -382,14 +383,15 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
     }
 
     fun addInteraction(clientId: Long, signal: String, reason: String, detail: String,
-                       requestNote: String? = null, expected: ClientRecord? = null): Int = writableDatabase.atomicWrite {
+                       requestNote: String? = null, expected: ClientRecord? = null,
+                       at: Long = System.currentTimeMillis()): Int = writableDatabase.atomicWrite {
         val db = writableDatabase
         val client = get(clientId) ?: error("Cliente non disponibile")
         require(expected == null || (client.ge360Id == expected.ge360Id && client.pulse == expected.pulse &&
             client.temperature == expected.temperature)) { "Cliente aggiornato, riapri la scheda" }
         val newPulse = RelationshipRules.preview(client.pulse, client.temperature, signal).pulse
         val actualDelta = newPulse - client.pulse
-        val now = System.currentTimeMillis()
+        val now = at
         val row = ContentValues().apply {
             put("client_id", clientId)
             put("signal", signal.trim())
@@ -409,6 +411,22 @@ class ClientStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NAM
         }
         requireSingleUpdate(db.update("clients", update, "id=?", arrayOf(clientId.toString())))
         newPulse
+    }
+
+    /**
+     * «Segna com'è andata»: contatto, reazioni e promessa in un solo passaggio, o
+     * tutto o niente. Un millisecondo di distanza tiene fermo l'ordine delle reazioni.
+     */
+    fun checkIn(clientGe360Id: String, contact: ClientCheckIn.Contact, reactions: List<ClientMind.Reaction>,
+                note: String, promise: String = "") = writableDatabase.atomicWrite {
+        val client = getByGe360Id(clientGe360Id) ?: error("Cliente non trovato")
+        val now = System.currentTimeMillis()
+        addFactualEvent(ClientFactualEventV1.newManual(clientGe360Id, contact.kind,
+            ClientCheckIn.description(contact, reactions, note), contact.source))
+        reactions.forEachIndexed { index, reaction ->
+            addInteraction(client.id, reaction.relation, reaction.label, contact.label, at = now + index)
+        }
+        if (promise.isNotBlank()) addFactualEvent(ClientFactualEventV1.newManual(clientGe360Id, "Impegno preso", promise, contact.source))
     }
 
     fun pulseChange(clientId: Long, since: Long): Int = readableDatabase.rawQuery(

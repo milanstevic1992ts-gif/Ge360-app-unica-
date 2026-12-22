@@ -12,6 +12,7 @@ import it.edilmilan.ge360.attrezzi.MaterialsActivity
 import it.edilmilan.ge360.cantieri.JobsiteRecord
 import it.edilmilan.ge360.cantieri.JobsiteStore
 import it.edilmilan.ge360.clienti.ClientStore
+import it.edilmilan.ge360.core.common.ClientFlow
 import it.edilmilan.ge360.core.common.Ge360Contracts
 import it.edilmilan.ge360.core.common.JarvisContextLink
 import it.edilmilan.ge360.core.common.JobsiteContextPolicy
@@ -24,6 +25,7 @@ import it.edilmilan.ge360.core.common.ui.GeTone
 import it.edilmilan.ge360.core.common.ui.GeType
 import it.edilmilan.ge360.core.common.ui.dp
 import it.edilmilan.ge360.core.common.ui.geBottomSheet
+import it.edilmilan.ge360.core.common.ui.geButtonParams
 import it.edilmilan.ge360.core.common.ui.geCompactRow
 import it.edilmilan.ge360.core.common.ui.geLoad
 import it.edilmilan.ge360.core.common.ui.gePageTitle
@@ -123,6 +125,9 @@ class JobsiteHubActivity : BaseGeActivity() {
             geSecondaryButton("Chiama") { call() },
             geSecondaryButton("Naviga") { navigate() },
             geSecondaryButton("Altro") { moreSheet() }))
+        if (jobsite.clientGe360Id.isNotBlank()) header.addView(geSecondaryButton("Scheda cliente") {
+            if (!ClientFlow.openCard(this, jobsite.clientGe360Id)) toast("Scheda cliente non disponibile")
+        }, geButtonParams())
     }
 
     private fun call() {

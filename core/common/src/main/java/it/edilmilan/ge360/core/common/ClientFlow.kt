@@ -74,6 +74,14 @@ object ClientFlow {
     /** Preventivi per esito e registro completo del cliente. */
     @Volatile var storyOpener: ((Activity, String) -> Unit)? = null
 
+    /** La scheda unica del cliente: la stessa da Clienti, preventivo e cantiere. False se non si puo' aprire. */
+    fun openCard(activity: Activity, clientGe360Id: String): Boolean {
+        val open = storyOpener ?: return false
+        if (clientGe360Id.isBlank()) return false
+        open(activity, clientGe360Id)
+        return true
+    }
+
     /** Null = non leggibile, diverso da "nessuna trattativa". */
     fun deals(context: Context, clientGe360Id: String = ""): List<DealBoard.Deal>? =
         runCatching { dealsReader?.invoke(context.applicationContext, clientGe360Id) }.getOrNull()

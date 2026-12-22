@@ -343,3 +343,18 @@ Disegno: stesso riquadro Figma "Clienti · Storia del cliente", sezioni "Com'è 
 - `ClientMind.traits`: tratti ricavati da segnali, reazioni e motivi dei no, sempre con numero di volte e fatto. Una volta = indizio.
   Solo comportamenti di lavoro: niente diagnosi, salute, opinioni o vita privata. Aspettare la banca non è un tratto.
 - `ClientMind.complete`: riempie le risposte lasciate vuote nel profilo solo con tratti visti almeno due volte. Le risposte di Milan vincono sempre.
+
+## Scheda cliente unica e «Segna com'è andata» (dicembre 2026)
+
+Disegno: Figma, "GE360 App Unica - Motore cliente", https://www.figma.com/design/99WJRauAeZnVbfbAU9qJm1
+
+- `ClientStoryActivity` è l'unica scheda cliente. Si apre da Clienti, ricerca, agenda, preventivo e cantiere con
+  `ClientFlow.openCard`. Rubrica, auguri, agenda ed eliminazione restano in "Dati" (`ClientsActivity.EXTRA_DETAILS`).
+- `ClientCheckInSheet`: che contatto è stato, com'era, che cosa ha fatto o detto, promessa con scadenza, nota.
+  Le domande cambiano se c'è un cantiere aperto (`ClientCheckIn`). Contatto, reazioni e promessa si salvano insieme (`ClientStore.checkIn`).
+- La promessa è un "Impegno preso" in cronologia e un'attività in agenda. Se l'agenda non risponde, l'app lo dice.
+- `Reaction.WARMER / USUAL / COLDER`: impressione a un tocco. Una volta "Più freddo" resta "Tranquillo", due di fila fanno "Teso".
+  Nessuna tabella o colonna nuova: tutto entra nel backup esistente.
+- Polso e temperatura scelta a mano non si vedono più nella scheda. I valori restano in archivio; la temperatura
+  si cambia da "Modifica cliente" perché serve ancora agli auguri.
+- I segnali della trattativa (`ClientReading`) si segnano ancora dal pallino del preventivo inviato.
