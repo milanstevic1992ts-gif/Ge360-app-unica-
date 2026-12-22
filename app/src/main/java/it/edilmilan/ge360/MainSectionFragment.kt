@@ -274,6 +274,7 @@ class MainSectionFragment : Fragment() {
             }
         }
         secondaryButton("Tutti i preventivi") { open(EstimatesActivity::class.java) }
+        secondaryButton("Non acquisiti") { open(LostEstimatesActivity::class.java) }
     }
 
     private fun tileRow(left: View, right: View) {

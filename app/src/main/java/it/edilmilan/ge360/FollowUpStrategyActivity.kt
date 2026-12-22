@@ -46,6 +46,7 @@ import it.edilmilan.ge360.preventivi.EstimateRecord
 import it.edilmilan.ge360.preventivi.EstimateRelationTypes
 import it.edilmilan.ge360.preventivi.EstimateStatuses
 import it.edilmilan.ge360.preventivi.EstimateStore
+import it.edilmilan.ge360.preventivi.LostEstimates
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -249,7 +250,7 @@ class FollowUpStrategyActivity : BaseGeActivity() {
     }
 
     private fun rejected(snap: Snapshot) {
-        val reasons = listOf("Prezzo", "Tempi", "Altra impresa", "Ha rinunciato al lavoro", "Altro")
+        val reasons = LostEstimates.REASONS
         var reason = reasons.first()
         geBottomSheet("Preventivo rifiutato", "Perché? Serve a migliorare i prossimi preventivi.") { box, sheet ->
             box.addView(geFilterRow(reasons, reason) { reason = it })
@@ -262,6 +263,7 @@ class FollowUpStrategyActivity : BaseGeActivity() {
                             val fresh = it.getByGe360Id(snap.estimate.ge360Id) ?: error("Preventivo non trovato")
                             fresh.status = EstimateStatuses.REJECTED
                             it.save(fresh)
+                            it.setLostReason(fresh.ge360Id, reason)
                         }
                         val agenda = AgendaStore(this)
                         snap.tasks.filter { !it.completed }.forEach { agenda.setCompleted(it.id, true) }

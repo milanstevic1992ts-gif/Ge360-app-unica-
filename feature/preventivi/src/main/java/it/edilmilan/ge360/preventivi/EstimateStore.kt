@@ -160,6 +160,65 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         return true
     }
 
+    /** I preventivi inviati e scaduti senza risposta diventano "Scaduto". Restituisce quelli appena chiusi. */
+    fun expireSent(now: Long = System.currentTimeMillis()): List<EstimateRecord> {
+        val due = mutableListOf<String>()
+        readableDatabase.query("estimates", arrayOf("ge360_id", "status", "created_at", "updated_at", "validity_days"),
+            "status=?", arrayOf(EstimateStatuses.SENT), null, null, null).use { c ->
+            while (c.moveToNext()) if (LostEstimates.isExpired(c.str("status"), c.long("created_at"), c.long("updated_at"),
+                    c.int("validity_days"), now)) due += c.str("ge360_id")
+        }
+        return due.mapNotNull { id ->
+            runCatching {
+                val current = getByGe360Id(id) ?: return@runCatching null
+                if (isProtected(current)) return@runCatching null
+                current.status = EstimateStatuses.EXPIRED
+                save(current)
+                current
+            }.getOrNull()
+        }
+    }
+
+    /** Rimette in attesa un preventivo perso, con altri 30 giorni di validita'. */
+    fun reopenLost(uuid: String): EstimateRecord {
+        val current = getByGe360Id(uuid) ?: error("Preventivo non trovato")
+        require(current.status in LOST_STATES && !isProtected(current)) { "Questo preventivo non si può riaprire" }
+        current.status = EstimateStatuses.SENT
+        current.validityDays = maxOf(current.validityDays, LostEstimates.reopenedValidity(current.createdAt, System.currentTimeMillis()))
+        save(current)
+        return current
+    }
+
+    /** Il motivo resta nello storico del preventivo (e nel backup): non tocca testo, importi o stato. */
+    fun setLostReason(uuid: String, reason: String) {
+        require(reason.isNotBlank()) { "Scegli un motivo" }
+        val current = getByGe360Id(uuid) ?: error("Preventivo non trovato")
+        writableDatabase.atomicWrite { addIntegrityEvent(writableDatabase, current, LostEstimates.REASON_EVENT, reason.trim()) }
+    }
+
+    /** Preventivi rifiutati o scaduti di clienti che non hanno poi accettato, dal piu' recente. */
+    fun lostEstimates(): List<LostEstimateRow> {
+        val reasons = mutableMapOf<String, String>()
+        readableDatabase.query("estimate_integrity_history", arrayOf("estimate_uuid", "snapshot_json"), "event_type=?",
+            arrayOf(LostEstimates.REASON_EVENT), null, null, "created_at, rowid").use { c ->
+            while (c.moveToNext()) reasons[c.str("estimate_uuid")] =
+                runCatching { JSONObject(c.str("snapshot_json")).optString("preparedShareText") }.getOrDefault("")
+        }
+        val rows = mutableListOf<LostEstimateRow>()
+        val won = mutableMapOf<String, Long>()
+        readableDatabase.query("estimates", arrayOf("ge360_id", "number", "client_ge360_id", "client_name", "title", "work_type",
+            "status", "final_total", "created_at", "updated_at"), null, null, null, null, null).use { c ->
+            while (c.moveToNext()) {
+                val status = c.str("status"); val client = c.str("client_ge360_id"); val updated = c.long("updated_at")
+                if (status in WON_STATES && client.isNotBlank()) won[client] = maxOf(won[client] ?: 0L, updated)
+                if (status in LOST_STATES) rows += LostEstimateRow(c.str("ge360_id"), c.str("number"), client, c.str("client_name"),
+                    c.str("title").ifBlank { c.str("work_type") }, status, c.dbl("final_total"), c.long("created_at"), updated,
+                    reasons[c.str("ge360_id")].orEmpty())
+            }
+        }
+        return LostEstimates.visible(rows, won)
+    }
+
     /** Preparation only: this does not prove that a file was delivered. */
     internal fun recordPreparedPdf(record: EstimateRecord, content: EstimatePdfContent, hash: String) {
         require(hash.matches(Regex("^[0-9a-f]{64}$")))
@@ -2023,6 +2082,8 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
 
     companion object {
         val WORK_TYPES=listOf("Ristrutturazione bagno","Ristrutturazione intero appartamento","Pitturazione e rasatura","Pavimenti e battiscopa","Cartongesso e opere murarie","Lavorazioni personalizzate")
+        private val LOST_STATES = setOf(EstimateStatuses.REJECTED, EstimateStatuses.EXPIRED)
+        private val WON_STATES = setOf(EstimateStatuses.ACCEPTED, EstimateStatuses.IN_PROGRESS, EstimateStatuses.COMPLETED)
         val UNITS=listOf("corpo","m²","ml","cad.","ora","giornata","forfait")
         val SECTIONS=listOf("Bagno","Resto della casa","Esterni","Opere extra")
         private const val DB_NAME="ge360_preventivi.db"

@@ -79,6 +79,7 @@ class Ge360Application : Application() {
                     runCatching { JarvisProactiveScheduler.schedule(app) }
                     runCatching { DataHubAutoSync.schedule(app) }
                     runCatching { it.edilmilan.ge360.agenda.AgendaReminderScheduler.reschedule(app) }
+                    runCatching { LostEstimatesFlow.closeExpired(app) }
                     runCatching { GreetingReminders.schedule(app) }
                     runCatching { SiteLoadReminders.schedule(app) }
                     runCatching { CloseDayReminders.schedule(app) }

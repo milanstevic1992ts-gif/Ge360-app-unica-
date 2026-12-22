@@ -277,3 +277,14 @@ Più lavorazioni della stessa stanza con un prezzo unico, invece di un prezzo pe
 - Con "Invia su WhatsApp" un preventivo **Pronto** passa a **Inviato** (`EstimateStore.markSent`): entra tra quelli in attesa
   e la strategia di sollecito lo trova. L'app sa solo che WhatsApp si è aperto: se l'invio viene annullato, lo stato si rimette a mano.
 - La stessa lavorazione si può aggiungere in più stanze: la lista indica solo dove è già presente.
+
+## Non acquisiti (dicembre 2026)
+
+Disegno: Figma «GE360 App Unica · Scheda cantiere», riquadri "Preventivi non acquisiti",
+https://www.figma.com/design/NA2jLZHTB3IuSTXLGJFrqN?node-id=14-1001
+
+- Un preventivo **Inviato** diventa **Scaduto** quando è finita la validità, mai prima di 30 giorni dall'ultima modifica
+  (`LostEstimates.deadline`). Il controllo gira all'avvio dell'app e aprendo "Non acquisiti"; i ricontatti di quel preventivo si chiudono.
+- L'elenco mostra rifiutati e scaduti, tranne i clienti che hanno poi accettato un altro preventivo.
+- Il motivo è un evento `LOST_REASON` nello storico del preventivo: nessuna colonna nuova, ed entra nel backup.
+- "Riapri" rimette in attesa, prolunga la validità di 30 giorni da oggi e ricrea i ricontatti.
