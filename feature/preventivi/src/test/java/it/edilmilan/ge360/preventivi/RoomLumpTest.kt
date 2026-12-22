@@ -84,6 +84,12 @@ class RoomLumpTest {
             assertEquals("Cucina", item.room)
             assertEquals(price == null, SimpleEstimatePricing.isToDefine(item))
             assertEquals(setOf("plan-1"), SurveyEstimateLinks.planIdsOfItem(item))
+            // Ogni lavoro ha i m² delle sue superfici: demolizione 42, piastrelle 42, pittura solo pareti.
+            assertEquals(mapOf("CAP-02" to 42.0, "CAP-14" to 42.0, "CAP-09" to 30.0),
+                RoomLump.parts(item).map { it.priceListCode }.zip(RoomLump.areas(item)).toMap().filterKeys { it in setOf("CAP-02", "CAP-14", "CAP-09") })
+            assertTrue(RoomLump.areas(RoomLump.item(kitchen, "Cucina", 1.0)).all { it == 0.0 })
+            assertEquals(listOf("Cucina"), MultiWorkCart.presentIn(listOf(item), "CAP-09"))
+            assertTrue(MultiWorkCart.presentIn(listOf(item), "CAP-13").isEmpty())
             // Cambiando i lavori il rilievo resta collegato.
             val edited = RoomLump.item(kitchen.copy(waste = false), "Cucina", 4200.0, item)
             assertEquals(setOf("plan-1"), SurveyEstimateLinks.planIdsOfItem(edited))

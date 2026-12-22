@@ -234,17 +234,17 @@ object SurveyLineBuilder {
  * può quindi conservare più piante anche cambiando quella principale.
  */
 object SurveyEstimateLinks {
-    fun planIdsOfItem(item: EstimateItem): Set<String> = runCatching {
-        // Il prezzo in sospeso aggiunge una riga prima della sorgente del rilievo.
-        // Anche le scelte di un ambiente a corpo stanno su una riga loro.
+    /** Le superfici misurate da cui nasce la voce; vuoto se non viene dal rilievo. */
+    fun surfacesOfItem(item: EstimateItem): List<SurveySurfaceRef> = runCatching {
+        // Prezzo in sospeso e scelte di un ambiente a corpo stanno su righe loro.
         val note = item.internalNote.lineSequence().firstOrNull { it.startsWith(SurveyEstimateContract.SOURCE_MARKER) }
-            ?: return@runCatching emptySet<String>()
+            ?: return@runCatching emptyList<SurveySurfaceRef>()
         val array = JSONObject(note.removePrefix(SurveyEstimateContract.SOURCE_MARKER)).getJSONArray("surfaces")
-        (0 until array.length())
-            .map { array.getJSONObject(it).optString("plan") }
-            .filter { it.isNotBlank() }
-            .toSet()
-    }.getOrDefault(emptySet())
+        (0 until array.length()).map { SurveySurfaceRef.fromJson(array.getJSONObject(it)) }
+    }.getOrDefault(emptyList())
+
+    fun planIdsOfItem(item: EstimateItem): Set<String> =
+        surfacesOfItem(item).map { it.planId }.filter { it.isNotBlank() }.toSet()
 
     fun planIdsOf(estimate: EstimateRecord): Set<String> =
         buildSet {

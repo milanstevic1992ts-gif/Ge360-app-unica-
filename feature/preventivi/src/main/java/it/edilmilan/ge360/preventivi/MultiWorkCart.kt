@@ -31,6 +31,11 @@ object MultiWorkCart {
 
     fun withoutPrice(items: List<EstimateItem>): Int = items.count { it.unitPrice <= 0.0 }
 
+    /** Gli ambienti in cui questa lavorazione c'e' gia', anche dentro un ambiente a corpo. */
+    fun presentIn(items: List<EstimateItem>, code: String): List<String> = if (code.isBlank()) emptyList()
+        else items.filter { item -> RoomLump.parts(item).any { it.priceListCode == code } }
+            .map { EstimateCart.roomLabel(it.room) }.distinct()
+
     /** Aggiunge o toglie dalla selezione mantenendo l'ordine dei tocchi. */
     fun <T> toggle(selection: LinkedHashMap<String, T>, key: String, value: () -> T): Boolean =
         if (selection.remove(key) != null) false else { selection[key] = value(); true }

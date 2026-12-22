@@ -148,6 +148,18 @@ class EstimateStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
         if (isProtected(current)) verifyProtectedContent(current)
     }
 
+    /**
+     * Il preventivo pronto e' stato passato a WhatsApp: diventa "Inviato", cosi' entra tra
+     * quelli in attesa e il sollecito lo trova. Bozze e preventivi gia' decisi non si toccano.
+     */
+    internal fun markSent(uuid: String): Boolean {
+        val current = getByGe360Id(uuid) ?: return false
+        if (current.status != EstimateStatuses.READY || isProtected(current)) return false
+        current.status = EstimateStatuses.SENT
+        save(current)
+        return true
+    }
+
     /** Preparation only: this does not prove that a file was delivered. */
     internal fun recordPreparedPdf(record: EstimateRecord, content: EstimatePdfContent, hash: String) {
         require(hash.matches(Regex("^[0-9a-f]{64}$")))

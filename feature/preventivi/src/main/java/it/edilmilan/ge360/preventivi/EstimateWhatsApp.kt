@@ -66,13 +66,13 @@ internal object EstimateMessage {
 internal object EstimateWhatsApp {
     private val zone: ZoneId = ZoneId.of("Europe/Rome")
 
-    fun show(activity: Activity, record: EstimateRecord, pdf: Uri) {
+    fun show(activity: Activity, record: EstimateRecord, pdf: Uri, onSent: () -> Unit = {}) {
         activity.geLoad({ ClientFlow.phone(activity, record.clientGe360Id) }) { result ->
-            showSheet(activity, record, pdf, ClientFlow.whatsappNumber(result.getOrDefault("")))
+            showSheet(activity, record, pdf, ClientFlow.whatsappNumber(result.getOrDefault("")), onSent)
         }
     }
 
-    private fun showSheet(activity: Activity, record: EstimateRecord, pdf: Uri, number: String) {
+    private fun showSheet(activity: Activity, record: EstimateRecord, pdf: Uri, number: String, onSent: () -> Unit) {
         var tone = EstimateMessage.Tone.WARM
         val message = activity.geInput(singleLine = false, inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
             initial = EstimateMessage.text(tone, record.clientName, record.title, record.finalTotal)).apply { minLines = 5 }
@@ -103,6 +103,7 @@ internal object EstimateWhatsApp {
                 val text = message.text.toString().trim()
                 if (!send(activity, pdf, text, number)) return@gePrimaryButton
                 sheet.dismiss()
+                onSent()
                 if (record.clientGe360Id.isNotBlank()) {
                     // Passo 2: 1° e 2° ricontatto e chiusura gentile, al ritmo del profilo del cliente.
                     val sent = ClientFlow.SentEstimate(record.clientGe360Id, record.clientName, record.ge360Id,

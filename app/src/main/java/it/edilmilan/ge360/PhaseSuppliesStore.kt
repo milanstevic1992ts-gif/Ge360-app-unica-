@@ -19,6 +19,7 @@ import it.edilmilan.ge360.centrocantiere.WorkflowStatuses
 import it.edilmilan.ge360.preventivi.EstimateRecord
 import it.edilmilan.ge360.preventivi.EstimateStatuses
 import it.edilmilan.ge360.preventivi.EstimateStore
+import it.edilmilan.ge360.preventivi.RoomLump
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -41,6 +42,11 @@ internal object PhaseSuppliesStore {
     fun planItems(record: EstimateRecord): List<AcceptedJobPlanner.Item> =
         record.items.filter { it.included && !it.optional }.flatMap { item ->
             val tasks = WorkPhaseRules.tasks(item)
+            // Ambiente a corpo dal rilievo: i m² di ogni lavoro danno materiali e giorni veri.
+            if (RoomLump.isLump(item)) return@flatMap tasks.zip(RoomLump.areas(item)).map { (task, area) ->
+                if (area > 0.0) AcceptedJobPlanner.Item(task.phase, task.title, area, "m²", clientTiles = true)
+                else AcceptedJobPlanner.Item(task.phase, task.title, 1.0, "corpo", WorkPhaseRules.bathroomDays(task.phase))
+            }
             if (tasks.size == 1) listOf(AcceptedJobPlanner.Item(tasks.single().phase, item.name, item.quantity, item.unit,
                 // Le piastrelle le compra sempre il cliente: qui si controlla solo che siano arrivate.
                 clientTiles = true))

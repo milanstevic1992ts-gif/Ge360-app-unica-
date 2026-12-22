@@ -173,6 +173,17 @@ object RoomLump {
         }.ifEmpty { listOf(item) }
     }
 
+    /**
+     * I m² di ogni lavoro compreso, quando la voce nasce dal rilievo: servono a materiali e
+     * durata in cantiere, il cliente non li vede. Zero se non c'e' il rilievo. Stesso ordine di [parts].
+     */
+    fun areas(item: EstimateItem): List<Double> {
+        val surfaces = SurveyEstimateLinks.surfacesOfItem(item).filter { it.unit == SurveyEstimateContract.UNIT_AREA }
+        return parts(item).map { work ->
+            SurveyEstimateContract.round2(SurfaceWorkRules.refsFor(work.priceListCode, work.name, surfaces) { it.surface }.sumOf { it.quantity })
+        }
+    }
+
     /** Nelle liste dell'app: "Cucina · 6 lavori a corpo". */
     fun listTitle(item: EstimateItem): String {
         if (!isLump(item)) return item.name

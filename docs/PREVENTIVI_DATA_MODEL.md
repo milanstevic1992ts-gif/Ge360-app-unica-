@@ -269,3 +269,11 @@ Più lavorazioni della stessa stanza con un prezzo unico, invece di un prezzo pe
   dopo aver spuntato i lavori) e dal rilievo ("Un prezzo unico a corpo"). Dal rilievo resta il collegamento alla pianta.
 - Nel PDF ogni lavoro compreso ha titolo, descrizione e norme; in cantiere torna una voce con la sua fase
   e il valore a corpo si divide tra le fasi con pesi stimati (`WorkPhaseRules`).
+- Se la voce nasce dal rilievo, ogni lavoro compreso usa i m² delle sue superfici per materiali e durata in cantiere
+  (`RoomLump.areas`). Il cliente non li vede.
+
+## Invio e lavori ripetuti (dicembre 2026)
+
+- Con "Invia su WhatsApp" un preventivo **Pronto** passa a **Inviato** (`EstimateStore.markSent`): entra tra quelli in attesa
+  e la strategia di sollecito lo trova. L'app sa solo che WhatsApp si è aperto: se l'invio viene annullato, lo stato si rimette a mano.
+- La stessa lavorazione si può aggiungere in più stanze: la lista indica solo dove è già presente.

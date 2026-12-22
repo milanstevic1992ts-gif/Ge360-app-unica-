@@ -1416,7 +1416,11 @@ class EstimatesActivity : AppCompatActivity() {
                 prepareTransfer {
                     val uri = androidx.core.content.FileProvider.getUriForFile(this,
                         "$packageName.preventivi.pdf", prepared.file, prepared.content.filename)
-                    EstimateWhatsApp.show(this, record, uri)
+                    EstimateWhatsApp.show(this, record, uri) {
+                        runCatching { store.markSent(record.ge360Id) }
+                            .onSuccess { if (it) { dialog.dismiss(); refresh() } }
+                            .onFailure { toast("Stato non aggiornato: segnalo come Inviato dal preventivo") }
+                    }
                 }
             }, LinearLayout.LayoutParams(-1, -2))
             root.addView(quickButton("Condividi PDF", secondary = true) {
@@ -2191,8 +2195,12 @@ class EstimatesActivity : AppCompatActivity() {
                 }
                 val choice = visible[position]
                 val starred = choice.code in favorites
+                // La stessa lavorazione si puo' rifare in un'altra stanza: si dice solo dove c'e' gia'.
+                val present = MultiWorkCart.presentIn(r.items, choice.code)
                 return selectableWorkRow(choice.name,
-                    WorkDescriptions.short(choice.code, choice.name).ifBlank { choice.category } + " · " + choice.unit + if (choice.code in custom) " · Da storico" else if (choice.code in recent) " · Recente" else "",
+                    WorkDescriptions.short(choice.code, choice.name).ifBlank { choice.category } + " · " + choice.unit +
+                        (if (choice.code in custom) " · Da storico" else if (choice.code in recent) " · Recente" else "") +
+                        (if (present.isEmpty()) "" else "\nGià in: " + present.joinToString(", ")),
                     choice.price?.let { "${euro(it)}/${choice.unit}" }
                         ?: custom[choice.code]?.let { "${euro(it.item.unitPrice)}/${choice.unit}" } ?: "Prezzo da mettere",
                     choice.code in chosen, starred) {
@@ -2320,11 +2328,6 @@ class EstimatesActivity : AppCompatActivity() {
                 return@setOnItemClickListener
             }
             val choice = visible.getOrNull(position) ?: return@setOnItemClickListener
-            val standard = StandardWorkCatalog.entries.firstOrNull { it.code == choice.code }
-            if (standard != null && r.items.any { it.priceListCode == choice.code }) {
-                toast("Voce di capitolato già presente: modifica quella esistente")
-                return@setOnItemClickListener
-            }
             MultiWorkCart.toggle(chosen, choice.code) { choice }
             updateBar()
             rows.notifyDataSetChanged()
