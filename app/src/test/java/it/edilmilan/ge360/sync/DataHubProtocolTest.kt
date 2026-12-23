@@ -106,4 +106,14 @@ class DataHubProtocolTest {
                 "android-test", mapOf("clienti" to 2), mapOf("clienti" to digest))
         }.isFailure)
     }
+
+    @Test fun reportCarriesNamesOnly() {
+        val caps = JSONObject("""{"features":["sync.report-v1"]}""")
+        assertTrue(DataHubProtocol.acceptsReport(caps))
+        assertFalse(DataHubProtocol.acceptsReport(null))
+        val report = DataHubProtocol.report("android-1", 2, listOf("spese", "clienti", "spese"))
+        assertEquals("""["clienti","spese"]""", report.getJSONArray("conflicts").toString())
+        assertEquals(2, report.getInt("pending"))
+        assertEquals(3, report.length())
+    }
 }

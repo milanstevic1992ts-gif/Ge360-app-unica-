@@ -669,6 +669,12 @@ object DataHubSyncCoordinator {
 
         check(pushed + unchanged + failed + uncertain + conflictNames.size + unsupported.size == snapshots.size)
         val pending = pendingCount(context)
+        // A courtesy to the panel on the server: its outcome never changes this sync.
+        if (DataHubProtocol.acceptsReport(capabilities) && !persistenceUncertain) runCatching {
+            http.request(config, "/api/v1/sync/report", "POST",
+                DataHubProtocol.report(deviceId(prefs), pending, conflictNames),
+                timeoutMs = STATE_TIMEOUT_MS, followRedirects = false)
+        }
         val message = buildString {
             append("Data Hub: $pushed aggiornati, $unchanged invariati · $pending in coda")
             if (conflictNames.isNotEmpty()) append(" · ${conflictNames.size} conflitti [${conflictNames.sorted().joinToString(", ")}]")

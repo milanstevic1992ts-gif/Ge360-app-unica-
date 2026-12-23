@@ -39,10 +39,17 @@ internal object DataHubProtocol {
         "materiali_prove", "materiali_costi", "ripartizioni", "avanzamento")
     private val LATER_MODULES = ISOLATED.toSet()
     /** Declared by servers that accept only one write for each revision. */
-    fun appliesOnce(capabilities: JSONObject?): Boolean {
+    fun appliesOnce(capabilities: JSONObject?): Boolean = declares(capabilities, "sync.compare-and-set-v1")
+    /** Conflicts are found on the phone: the server panel knows them only if the phone says so. */
+    fun acceptsReport(capabilities: JSONObject?): Boolean = declares(capabilities, "sync.report-v1")
+    private fun declares(capabilities: JSONObject?, feature: String): Boolean {
         val rows = capabilities?.optJSONArray("features") ?: return false
-        return (0 until rows.length()).any { rows.opt(it) == "sync.compare-and-set-v1" }
+        return (0 until rows.length()).any { rows.opt(it) == feature }
     }
+    /** Module names and a count, never data. */
+    fun report(device: String, pending: Int, conflicts: Collection<String>): JSONObject =
+        JSONObject().put("deviceId", device).put("pending", pending.coerceIn(0, 1000))
+            .put("conflicts", org.json.JSONArray(conflicts.distinct().sorted()))
 
     /** Small requests: on a weak mobile link one failure must not void every module. */
     private const val MAX_BATCH = 4
