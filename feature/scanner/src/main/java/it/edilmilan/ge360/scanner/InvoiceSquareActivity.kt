@@ -19,7 +19,8 @@ import java.util.Locale
 /** One invoice against its DDT: what matches, what is missing and how to make it square. */
 class InvoiceSquareActivity : BaseGeActivity() {
     private data class Data(val invoice: ScannerDocument, val need: DocumentNeed?, val candidates: List<ScannerDocument>,
-                            val proposed: Set<String>, val ledger: DocumentExpensePolicy.Ledger, val archive: List<ScannerDocument>)
+                            val proposed: Set<String>, val ledger: DocumentExpensePolicy.Ledger, val archive: List<ScannerDocument>,
+                            val panel: PanelDecisions.Decision?)
 
     private val loader = GeReadLoader<Data>()
     private lateinit var body: LinearLayout
@@ -55,7 +56,8 @@ class InvoiceSquareActivity : BaseGeActivity() {
             val invoice = all.firstOrNull { it.ge360Id == id && it.type == "FATTURA" } ?: error("Fattura non disponibile")
             val ledger = DocumentExpensePolicy.Ledger(FinanceStore(app).use { it.all() })
             Data(invoice, DocumentExpensePolicy.evaluate(invoice, all, ledger)?.need, InvoiceSquare.candidates(invoice, all),
-                InvoiceSquare.proposed(invoice, all).map { it.ge360Id }.toSet(), ledger, all)
+                InvoiceSquare.proposed(invoice, all).map { it.ge360Id }.toSet(), ledger, all,
+                PanelDecisions.saved(app).firstOrNull { it.invoiceId == id })
         }) { result ->
             if (geIsAlive()) result.onSuccess { data = it; render() }.onFailure {
                 body.removeAllViews()
@@ -141,11 +143,16 @@ class InvoiceSquareActivity : BaseGeActivity() {
         val total = statement.totalCents
         if (statement.vatRate == null && selected.isNotEmpty() && statement.withoutAmount.isEmpty() && total != null) {
             // Figma, «Fattura o DDT»: tre scelte alla pari, decide l'operatore.
+            // Una scelta gia' fatta nel pannello del server mette in evidenza il suo tasto.
+            val panel = current.panel?.takeIf { PanelDecisions.holds(it, invoice, selected, statement) }?.choice
+            fun choice(label: String, chosenThere: Boolean, action: () -> Unit) =
+                body.addView(if (chosenThere) gePrimaryButton(label) { action() } else geSecondaryButton(label) { action() }, spaced())
             body.addView(geSectionLabel("Quale importo vale?"))
-            if (amounts != null) body.addView(geSecondaryButton("Vale la fattura · " + money(total)) { confirm(current, selected, statement, amounts) }, spaced())
-            body.addView(geSecondaryButton("Valgono i DDT · " + money(statement.sumCents)) {
+            panel?.let { body.addView(text(PanelDecisions.label(it))) }
+            if (amounts != null) choice("Vale la fattura · " + money(total), panel == PanelDecisions.Choice.INVOICE) { confirm(current, selected, statement, amounts) }
+            choice("Valgono i DDT · " + money(statement.sumCents), panel == PanelDecisions.Choice.DDT) {
                 confirm(current, selected, statement, emptyMap(), acceptDeliveries = true)
-            }, spaced())
+            }
             body.addView(geSecondaryButton("Da chiarire col fornitore") { toast("Resta tra le fatture da quadrare"); finish() }, spaced())
         } else if (amounts != null) {
             body.addView(gePrimaryButton(if (statement.vatRate != null) "Aggiungi l'IVA ai DDT" else "Adegua i DDT alla fattura") {

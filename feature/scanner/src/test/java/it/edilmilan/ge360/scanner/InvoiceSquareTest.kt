@@ -26,6 +26,25 @@ class InvoiceSquareTest {
         assertFalse(square(24.4, 20.0).balanced)
     }
 
+    @Test fun panelChoiceHoldsOnlyForTheSameInvoiceDdtAndAmounts() {
+        val raw = """[{"invoiceId":"${id(90)}","choice":"ddt","invoiceCents":19300,"ddtCents":18300,"ddtIds":["${id(1)}"],"decidedAt":1},
+            {"invoiceId":"x","choice":"boh","invoiceCents":1,"ddtCents":1,"ddtIds":["y"]}, {"invoiceId":"z"}]"""
+        val decision = PanelDecisions.parse(raw).single()
+        assertEquals(PanelDecisions.Choice.DDT, decision.choice)
+        val rows = listOf(ddt(1, "77", 3))
+        fun holds(total: Double, cost: Double, selected: List<ScannerDocument> = rows, invoice: ScannerDocument = invoice(total)) =
+            PanelDecisions.holds(decision, invoice, selected, InvoiceSquare.statement(invoice, selected, ledger(1 to cost, 2 to 0.0)))
+        assertTrue(holds(193.0, 183.0))
+        assertFalse(holds(200.0, 183.0))
+        assertFalse(holds(193.0, 150.0))
+        assertFalse(holds(193.0, 183.0, rows + ddt(2, "78", 4)))
+        assertFalse(holds(193.0, 183.0, invoice = invoice(193.0).copy(ge360Id = id(91))))
+        val applied = invoice(193.0).let { it.copy(ddtReconciliation =
+            DocumentReconciliation.encode(it, rows, DocumentReconciliation.Accepted(18_300, 19_300))) }
+        assertFalse(holds(193.0, 183.0, invoice = applied))
+        assertTrue(PanelDecisions.parse("rotto").isEmpty())
+    }
+
     @Test fun choosingTheDdtHoldsOnlyForTheseAmounts() {
         val rows = listOf(ddt(1, "77", 3))
         fun link(invoice: ScannerDocument) = invoice.copy(ddtReconciliation =

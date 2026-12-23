@@ -41,6 +41,7 @@ import it.edilmilan.ge360.scanner.FirStore
 import it.edilmilan.ge360.scanner.InvoiceAllocationStore
 import it.edilmilan.ge360.spese.FinanceStore
 import org.json.JSONArray
+import it.edilmilan.ge360.scanner.PanelDecisions
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -675,6 +676,11 @@ object DataHubSyncCoordinator {
                 DataHubProtocol.report(deviceId(prefs), pending, conflictNames),
                 timeoutMs = STATE_TIMEOUT_MS, followRedirects = false)
         }
+        // What Milan chose on the panel. Changes made here leave with the next sync.
+        val decided = if (!DataHubProtocol.hasDecisions(capabilities) || persistenceUncertain) 0 else runCatching {
+            PanelDecisions.receive(context, http.request(config, "/api/v1/invoices/decisions",
+                timeoutMs = STATE_TIMEOUT_MS, followRedirects = false).jsonObject())
+        }.getOrDefault(0)
         val message = buildString {
             append("Data Hub: $pushed aggiornati, $unchanged invariati · $pending in coda")
             if (conflictNames.isNotEmpty()) append(" · ${conflictNames.size} conflitti [${conflictNames.sorted().joinToString(", ")}]")
@@ -684,6 +690,7 @@ object DataHubSyncCoordinator {
             if (unreadable.isNotEmpty()) append(" · non leggibili, non inviati: ${unreadable.joinToString()}")
             if (retired.isNotEmpty()) append(" · moduli in coda non più disponibili")
             if (issues.isNotEmpty()) append(" · ${issues.joinToString("; ")}")
+            if (decided > 0) append(if (decided == 1) " · 1 scelta del pannello applicata" else " · $decided scelte del pannello applicate")
         }
         return SyncSummary(true, pushed, unchanged, conflictNames.size, failed, message, uncertain, pending = pending)
     }

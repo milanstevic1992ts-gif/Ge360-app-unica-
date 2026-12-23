@@ -17,3 +17,6 @@ Server: `docs/O01-ore-scadenze.md` in ge360-backend, ramo `feat/o01-ore-scadenze
 
 ## Verifiche
 Tipi controllati con kotlinc 2.0.21 su tutti i sorgenti principali, con sostituti minimi al posto di AndroidX, Material e ML Kit. 1056 test JVM passati; 12 file di test che usano Robolectric non eseguiti. Da fare: Gradle, lint, risorse, prova sul telefono.
+
+## Scelte fatte nel pannello del server
+`PanelDecisions` le riceve a fine sincronizzazione. "Valgono i DDT" si applica da sola; "Vale la fattura" mette in evidenza il tasto in Quadratura e aspetta la conferma, perché corregge le spese. Se importi o DDT sono diversi sul telefono, la scelta non conta. L'elenco si riscarica, quindi non entra nel backup.

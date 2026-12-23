@@ -42,6 +42,8 @@ internal object DataHubProtocol {
     fun appliesOnce(capabilities: JSONObject?): Boolean = declares(capabilities, "sync.compare-and-set-v1")
     /** Conflicts are found on the phone: the server panel knows them only if the phone says so. */
     fun acceptsReport(capabilities: JSONObject?): Boolean = declares(capabilities, "sync.report-v1")
+    /** Choices made on the server panel, to bring back here. */
+    fun hasDecisions(capabilities: JSONObject?): Boolean = declares(capabilities, "invoices.decisions-v1")
     private fun declares(capabilities: JSONObject?, feature: String): Boolean {
         val rows = capabilities?.optJSONArray("features") ?: return false
         return (0 until rows.length()).any { rows.opt(it) == feature }

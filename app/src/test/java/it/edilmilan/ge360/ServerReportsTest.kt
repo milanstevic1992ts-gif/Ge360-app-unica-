@@ -29,6 +29,17 @@ class ServerReportsTest {
         assertTrue(CrewStats.parse(JSONObject()).people.isEmpty())
     }
 
+    @Test fun daysThePriceCanPay() {
+        val (long, early, done) = CrewStats.parse(JSONObject("""{"sites":[
+            {"title":"A","days":10,"budgetDays":15.2,"expectedDays":20.0,"daysState":"over"},
+            {"title":"B","days":1,"budgetDays":8,"expectedDays":null,"daysState":"early"},
+            {"title":"C","days":9,"finished":true,"budgetDays":null}]}""")).sites
+        assertTrue(long.over && !early.over)
+        assertEquals("10 su 15 giornate che il prezzo regge · di questo passo ne servono 20", CrewStats.budgetLabel(long))
+        assertEquals("1 su 8 giornate che il prezzo regge", CrewStats.budgetLabel(early))
+        assertEquals("", CrewStats.budgetLabel(done))
+    }
+
     @Test fun daysAreReadInHalves() {
         assertEquals("11", CrewStats.days(11.0))
         assertEquals("11,5", CrewStats.days(11.46))

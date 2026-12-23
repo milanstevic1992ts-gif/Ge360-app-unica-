@@ -89,6 +89,9 @@ class CrewStatsActivity : BaseGeActivity() {
                 body.addView(geStatusRow(site.title, CrewStats.daysLabel(site.days) + if (site.finished) "" else " · in corso", wholeEuro(site.perDay),
                     if (usual == null || !site.finished) GeTone.NEUTRAL else if (site.perDay >= usual * 1.1) GeTone.SUCCESS
                     else if (site.perDay <= usual * 0.85) GeTone.DANGER else GeTone.NEUTRAL))
+                CrewStats.budgetLabel(site).takeIf { it.isNotEmpty() }?.let { label ->
+                    body.addView(geSignatureText(label, GeType.BODY_SM).apply { if (site.over) setTextColor(Ge360Brand.Danger) })
+                }
             }
             body.addView(geSignatureText("Preventivo accettato meno materiali, smaltimenti e altre spese, diviso le giornate.", GeType.BODY_SM), geButtonParams(GeSpace.MD))
         }
