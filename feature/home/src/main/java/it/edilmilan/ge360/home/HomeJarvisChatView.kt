@@ -61,6 +61,13 @@ class HomeJarvisChatView @JvmOverloads constructor(
     private var generation=0L
     private var saving=false
 
+    /** Una risposta pronta sul telefono: se c'e', la domanda non va al server. Il lavoro gira in background. */
+    var answerHere: ((String) -> (() -> String)?)? = null
+    /** Promemoria ricavato dalla frase quando il server non risponde: passa comunque dalla conferma. */
+    var withoutServer: ((String) -> JarvisProtocol.Reminder?)? = null
+    /** Il testo di ogni risposta, senza le note di servizio. */
+    var onReply: ((String) -> Unit)? = null
+
     private lateinit var messages: LinearLayout
     private lateinit var status: TextView
     private lateinit var input: EditText
@@ -183,12 +190,37 @@ class HomeJarvisChatView @JvmOverloads constructor(
         if (!saving) setBusy(false,"● Apri Jarvis per verificare la connessione")
     }
 
+    /** Invia una frase dettata. Falso se non e' partita: resta scritta nel campo. */
+    fun say(text: String): Boolean {
+        input.setText(text)
+        sendMessage()
+        return input.text.isEmpty()
+    }
+
+    private fun answer(work: () -> String, text: String) {
+        val current=++generation
+        input.text.clear()
+        appendLine("user",text)
+        setBusy(true,"Leggo i dati sul telefono…")
+        thread(name="ge360-home-answer") {
+            val outcome=runCatching(work)
+            main.post {
+                if(!isAttachedToWindow || current!=generation) return@post
+                setBusy(false,if(outcome.isSuccess) "● Risposta dai tuoi dati" else "○ Dati non disponibili")
+                val reply=outcome.getOrElse { it.message ?: "Dati non disponibili" }
+                appendLine("assistant",reply)
+                onReply?.invoke(reply)
+            }
+        }
+    }
+
     private fun sendMessage() {
         if(!send.isEnabled || JarvisSessionScope.busy() || saving) return
         val text=input.text.toString().trim()
         if(!JarvisReliabilityPolicy.validText(text)) {
             status.text="Scrivi una richiesta entro 12.000 caratteri"; return
         }
+        answerHere?.invoke(text)?.let { work -> answer(work,text); return }
         if(JarvisSessionScope.uncertain(context)) {
             status.text="Esito precedente incerto: apri Jarvis e verifica sul server"; return
         }
@@ -224,13 +256,23 @@ class HomeJarvisChatView @JvmOverloads constructor(
                     val reminder=parsed.reminder
                     if(reminder!=null) {
                         appendLine("assistant","Promemoria proposto: ${reminder.title}. Non ancora salvato.")
+                        onReply?.invoke("Promemoria: ${reminder.title}. Controlla e premi Salva.")
                         confirmReminder(reminder,requestId,current,config,session,scopeRevision)
                     } else {
                         appendLine("assistant",parsed.reply+"\n\nRisposta del server: verifica eventuali dati aziendali negli archivi."+
                             if(parsed.memory!=null) "\nApri Jarvis per una nuova analisi e conferma della memoria." else "")
+                        onReply?.invoke(parsed.reply)
                     }
                     status.text="● Risposta ricevuta · nessuna esecuzione automatica"
                 }.onFailure {
+                    val local=withoutServer?.invoke(text)
+                    if(local!=null) {
+                        appendLine("assistant","Il server non risponde. Promemoria sul telefono: ${local.title}. Non ancora salvato.")
+                        onReply?.invoke("Il server non risponde. Il promemoria lo salvo sul telefono: controlla e premi Salva.")
+                        confirmReminder(local,requestId,current,config,session,scopeRevision)
+                        return@onFailure
+                    }
+                    onReply?.invoke("Jarvis non risponde. Riprova tra poco.")
                     appendLine("assistant","Analisi non disponibile o risposta non valida. Riprova manualmente.")
                     status.text="○ Risposta non confermata"
                 }

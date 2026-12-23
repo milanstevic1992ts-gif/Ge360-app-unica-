@@ -213,6 +213,11 @@ class TodayFragment : Fragment() {
         hero.show("Adesso", "Lettura timer…")
         hero.setAction("Ore e timer") { startActivity(SmartNavigation.intent(context, SmartNavigation.Route.HOURS)) }
         body.addView(hero.root)
+        // Un tocco e si parla: la risposta è scritta e letta ad alta voce.
+        body.addView(context.geSecondaryButton("Parla con Jarvis") { startActivity(TalkActivity.listening(context)) }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = context.dp(GeSpace.SM) }
+        })
         // 2a. Un incontro appena finito: si segna subito, finche' te lo ricordi.
         toLogBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         body.addView(toLogBody)
