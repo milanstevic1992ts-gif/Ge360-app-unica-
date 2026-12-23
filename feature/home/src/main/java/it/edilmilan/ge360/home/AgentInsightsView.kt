@@ -1,6 +1,7 @@
 package it.edilmilan.ge360.home
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Typeface
 import android.view.Gravity
 import android.widget.LinearLayout
@@ -22,7 +23,7 @@ import java.util.Locale
  * "Dal server": i consigli delle IA locali, con risposta che torna indietro (Fatto / Non serve).
  * Si mostra subito la copia locale; lo scambio con il server gira in background.
  */
-class AgentInsightsView(context: Context) : LinearLayout(context) {
+class AgentInsightsView(context: Context, private val target: (AgentInsight) -> Intent? = { null }) : LinearLayout(context) {
     private val loader = GeReadLoader<FieldSync.Status>()
     private var status: FieldSync.Status? = null
 
@@ -82,6 +83,7 @@ class AgentInsightsView(context: Context) : LinearLayout(context) {
                     })
                     addView(LinearLayout(context).apply {
                         orientation = HORIZONTAL
+                        target(insight)?.let { screen -> addView(label("Apri") { context.startActivity(screen) }) }
                         addView(action("✓ Fatto", insight.id, InsightFeedback.DONE, cache))
                         addView(action("Non serve", insight.id, InsightFeedback.DISMISSED, cache))
                     })
@@ -90,19 +92,21 @@ class AgentInsightsView(context: Context) : LinearLayout(context) {
         }
     }
 
-    private fun action(label: String, id: String, outcome: String, cache: AgentInsightCache) = TextView(context).apply {
-        text = label
+    private fun action(text: String, id: String, outcome: String, cache: AgentInsightCache) = label(text) {
+        cache.answer(id, outcome)
+        render()
+        Snackbar.make(this, if (outcome == InsightFeedback.DONE) "Segnato come fatto" else "Consiglio nascosto",
+            Snackbar.LENGTH_LONG).setAction("Annulla") { cache.undo(id); render() }.show()
+    }
+
+    private fun label(value: String, onTap: () -> Unit) = TextView(context).apply {
+        text = value
         textSize = 14f
         minHeight = context.dp(GeTouch.MINIMUM)
         gravity = Gravity.CENTER_VERTICAL
         setPadding(0, 0, context.dp(22), 0)
         setTextColor(Ge360Brand.PrimaryDark)
         setTypeface(typeface, Typeface.BOLD)
-        setOnClickListener {
-            cache.answer(id, outcome)
-            render()
-            Snackbar.make(this@AgentInsightsView, if (outcome == InsightFeedback.DONE) "Segnato come fatto" else "Consiglio nascosto",
-                Snackbar.LENGTH_LONG).setAction("Annulla") { cache.undo(id); render() }.show()
-        }
+        setOnClickListener { onTap() }
     }
 }

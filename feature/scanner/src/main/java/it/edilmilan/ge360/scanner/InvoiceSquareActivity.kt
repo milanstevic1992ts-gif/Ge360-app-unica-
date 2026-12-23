@@ -104,7 +104,11 @@ class InvoiceSquareActivity : BaseGeActivity() {
         val gap = statement.gapCents ?: return
         if (statement.balanced) {
             box.addView(geSignatureText("Quadra", GeType.H2, true).apply { setTextColor(Ge360Brand.Success) })
-            if (gap != 0L) box.addView(text("Differenza di " + money(Math.abs(gap)) + ": solo arrotondamenti."))
+            if (gap != 0L) box.addView(text("Differenza di " + money(Math.abs(gap)) +
+                if (Math.abs(gap) <= statement.toleranceCents) ": solo arrotondamenti." else ": piccola, si può ignorare."))
+        } else if (statement.ddtAccepted) {
+            box.addView(geSignatureText("Valgono i DDT", GeType.H2, true).apply { setTextColor(Ge360Brand.Success) })
+            box.addView(text("Hai scelto i DDT: ${money(statement.sumCents)}. In fattura ci sono ${money(Math.abs(gap))} ${if (gap > 0) "in più" else "in meno"}."))
         } else if (statement.rows.isNotEmpty()) {
             box.addView(warning(if (gap >= 0) "Mancano " + money(gap) + " per arrivare alla fattura" else "I DDT superano la fattura di " + money(-gap)))
         }
@@ -121,7 +125,7 @@ class InvoiceSquareActivity : BaseGeActivity() {
     private fun actions(current: Data, selected: List<ScannerDocument>, statement: InvoiceSquare.Statement) {
         val invoice = current.invoice
         val confirmed = InvoiceSquare.linkedIds(invoice) == selected.map { it.ge360Id }.toSet() && selected.isNotEmpty()
-        if (confirmed && statement.balanced && current.need != DocumentNeed.DOUBLE) {
+        if (confirmed && statement.settled && current.need != DocumentNeed.DOUBLE) {
             val paid = invoice.status == ScannerDocument.STATUS_INVOICE_PAID
             body.addView(geSignatureText(if (paid) "Quadratura confermata · fattura pagata" else "Quadratura confermata · fattura da pagare", GeType.BODY, true), spaced())
             body.addView(geSecondaryButton(if (paid) "Segna come non pagata" else "Segna come pagata") {
@@ -133,7 +137,17 @@ class InvoiceSquareActivity : BaseGeActivity() {
             body.addView(gePrimaryButton("Conferma: quadra") { confirm(current, selected, statement, emptyMap()) }, spaced())
             return
         }
-        InvoiceSquare.correction(statement)?.takeIf { it.isNotEmpty() }?.let { amounts ->
+        val amounts = InvoiceSquare.correction(statement)?.takeIf { it.isNotEmpty() }
+        val total = statement.totalCents
+        if (statement.vatRate == null && selected.isNotEmpty() && statement.withoutAmount.isEmpty() && total != null) {
+            // Figma, «Fattura o DDT»: tre scelte alla pari, decide l'operatore.
+            body.addView(geSectionLabel("Quale importo vale?"))
+            if (amounts != null) body.addView(geSecondaryButton("Vale la fattura · " + money(total)) { confirm(current, selected, statement, amounts) }, spaced())
+            body.addView(geSecondaryButton("Valgono i DDT · " + money(statement.sumCents)) {
+                confirm(current, selected, statement, emptyMap(), acceptDeliveries = true)
+            }, spaced())
+            body.addView(geSecondaryButton("Da chiarire col fornitore") { toast("Resta tra le fatture da quadrare"); finish() }, spaced())
+        } else if (amounts != null) {
             body.addView(gePrimaryButton(if (statement.vatRate != null) "Aggiungi l'IVA ai DDT" else "Adegua i DDT alla fattura") {
                 confirm(current, selected, statement, amounts)
             }, spaced())
@@ -217,12 +231,15 @@ class InvoiceSquareActivity : BaseGeActivity() {
             }.show()
     }
 
-    private fun confirm(current: Data, selected: List<ScannerDocument>, statement: InvoiceSquare.Statement, amounts: Map<String, Long>) {
+    private fun confirm(current: Data, selected: List<ScannerDocument>, statement: InvoiceSquare.Statement, amounts: Map<String, Long>,
+                        acceptDeliveries: Boolean = false) {
         val changes = statement.rows.mapNotNull { row ->
             amounts[row.document.ge360Id]?.let { "n. ${row.document.documentNumber}: " + (row.cents?.let { old -> money(old) } ?: "senza importo") + " → " + money(it) }
         }
         val message = buildString {
-            append("Fattura ${money(statement.totalCents ?: 0L)} = ${selected.size} DDT. Non viene aggiunta nessuna spesa.")
+            if (acceptDeliveries) append("Il costo resta quello dei DDT: ${money(statement.sumCents)}. La fattura dice ${money(statement.totalCents ?: 0L)}: " +
+                "chiedi al fornitore di correggerla. Se cambia un importo te lo richiedo.")
+            else append("Fattura ${money(statement.totalCents ?: 0L)} = ${selected.size} DDT. Non viene aggiunta nessuna spesa.")
             if (changes.isNotEmpty()) append("\n\nImporti corretti in Spese:\n" + changes.take(MAX_CHANGES).joinToString("\n") +
                 if (changes.size > MAX_CHANGES) "\n… e altri ${changes.size - MAX_CHANGES}" else "")
             if (statement.missing.isNotEmpty()) append("\n\nAttenzione: in fattura ci sono DDT non trovati (${statement.missing.joinToString(", ")}). " +
@@ -237,12 +254,12 @@ class InvoiceSquareActivity : BaseGeActivity() {
                 setOnCheckedChangeListener { _, checked -> paid = checked }
             })
         }
-        GeSheetBuilder(this).setTitle(if (changes.isEmpty()) "Confermi la quadratura?" else "Adeguare i DDT?")
+        GeSheetBuilder(this).setTitle(if (acceptDeliveries) "Valgono i DDT?" else if (changes.isEmpty()) "Confermi la quadratura?" else "Adeguare i DDT?")
             .setMessage(message).setView(box).setNegativeButton("Annulla", null)
             .setPositiveButton("Conferma") { _, _ ->
                 val settled = paid
-                write("Quadrata con ${selected.size} DDT: nessuna spesa aggiunta") { app ->
-                    DocumentExpenses.square(app, current.invoice, selected, amounts, settled)
+                write(if (acceptDeliveries) "Scelti i DDT: nessuna spesa cambiata" else "Quadrata con ${selected.size} DDT: nessuna spesa aggiunta") { app ->
+                    DocumentExpenses.square(app, current.invoice, selected, amounts, settled, acceptDeliveries)
                 }
             }.show()
     }

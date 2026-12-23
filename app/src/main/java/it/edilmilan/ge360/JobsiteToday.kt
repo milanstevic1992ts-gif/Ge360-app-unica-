@@ -137,6 +137,26 @@ internal object JobsiteToday {
             else -> " e altri $left"
         }
 
+    /** Le fasi da proporre in «Che lavoro ha fatto?»: prima quelle di oggi, poi le aperte, poi le finite. */
+    data class DayWorks(val all: List<String>, val today: List<String>)
+
+    fun dayWorks(site: Site, day: LocalDate): DayWorks {
+        val today = SiteDayPlanner.phasesOn(works(site), day).map { it.phase }.distinct()
+        val rest = works(site).tasks.sortedWith(compareBy<Task>({ it.done }, { it.order })).map { it.phase }
+        return DayWorks((today + rest).filter { it.isNotBlank() }.distinct(), today)
+    }
+
+    private const val NOTE_SPLIT = " · "
+
+    /** Il lavoro sta nella nota della presenza: il server lo riconosce e l'archivio non cambia formato. */
+    fun workOf(note: String, works: List<String>): String =
+        note.split(NOTE_SPLIT).map { it.trim() }.firstNotNullOfOrNull { part -> works.firstOrNull { it.equals(part, true) } }.orEmpty()
+
+    /** Cambia solo il lavoro: quello che hai scritto a mano resta. */
+    fun withWork(note: String, works: List<String>, work: String): String =
+        (listOf(work) + note.split(NOTE_SPLIT).map { it.trim() }.filter { part -> works.none { it.equals(part, true) } })
+            .filter { it.isNotBlank() }.joinToString(NOTE_SPLIT)
+
     const val HALF = 4.0
     const val FULL = 8.0
     fun hours(value: Double): String = when (value) {

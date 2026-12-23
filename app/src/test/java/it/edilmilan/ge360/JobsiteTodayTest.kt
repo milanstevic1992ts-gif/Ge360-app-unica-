@@ -43,6 +43,24 @@ class JobsiteTodayTest {
         assertTrue(JobsiteToday.focus(site(task("A", "X", null, status = "Fatto")), monday).undated.isEmpty())
     }
 
+    @Test fun worksOfTheDayComeFirst() {
+        val works = JobsiteToday.dayWorks(site(
+            task("a", "Demolizione", monday.minusDays(4), status = "Fatto", order = 1),
+            task("b", "Massetto", monday, order = 2), task("c", "Posa", monday.plusDays(3), order = 3),
+            task("d", "Burocrazia e pratiche", monday)), monday)
+        assertEquals(listOf("Massetto", "Posa", "Demolizione"), works.all)
+        assertEquals(listOf("Massetto"), works.today)
+    }
+
+    @Test fun theWorkLivesInTheNoteWithoutTouchingTheRest() {
+        val works = listOf("Posa", "Posa battiscopa", "Massetto")
+        assertEquals("Posa", JobsiteToday.withWork("", works, "Posa"))
+        val note = JobsiteToday.withWork("posa · finito tardi", works, "Posa battiscopa")
+        assertEquals("Posa battiscopa · finito tardi", note)
+        assertEquals("Posa battiscopa", JobsiteToday.workOf(note, works))
+        assertEquals("", JobsiteToday.workOf("finita la posa", works))
+    }
+
     @Test fun nextWorkDaySkipsWeekendAndDonePhases() {
         val friday = monday.plusDays(4)
         assertEquals(monday.plusDays(7), JobsiteToday.nextWorkDay(site(task("Posa", "Posa", friday, monday.plusDays(8))), friday))

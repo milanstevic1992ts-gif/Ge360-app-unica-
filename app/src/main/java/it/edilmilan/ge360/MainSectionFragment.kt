@@ -406,6 +406,7 @@ class MainSectionFragment : Fragment() {
             Tool("Clienti", "Contatti e follow-up", ClientsActivity::class.java),
             Tool("Giornata", "Ore e rapportino", DailyWorkActivity::class.java),
             Tool("Collaboratori", "Interni, artigiani e pagamenti", CollaboratorsActivity::class.java),
+            Tool("Giornate e resa", "Chi ha lavorato, su cosa e quanto rende", CrewStatsActivity::class.java),
             Tool("Spese", "Entrate, costi e saldo", ExpensesActivity::class.java),
             Tool("Scanner", "PDF, OCR e documenti", ScannerActivity::class.java)
         )
@@ -414,7 +415,8 @@ class MainSectionFragment : Fragment() {
             Tool("Attrezzi e materiali", "Pacchetti e furgone", ToolsHubActivity::class.java),
             Tool("Galleria", "Foto dei cantieri", GalleryActivity::class.java),
             Tool("Messaggi", "Template e prompt", MessagesActivity::class.java),
-            Tool("Fisco", "Regimi e simulazioni", FiscalActivity::class.java)
+            Tool("Fisco", "Regimi e simulazioni", FiscalActivity::class.java),
+            Tool("Scadenze e DURC", "Tasse, contributi e documenti", ObligationsActivity::class.java)
         )
         sectionTitle("Riepiloghi")
         secondaryButton("Riepilogo cantieri") {

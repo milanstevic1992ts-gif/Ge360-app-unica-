@@ -85,7 +85,7 @@ class CloseDayActivity : BaseGeActivity() {
         body.addView(geProgressLine(step + 1, TITLES.size, Ge360Brand.Primary))
         when (step) {
             0 -> works(data)
-            1 -> live.presenceRows(body, data.live.site, data.people, day)
+            1 -> live.presenceRows(body, data.live.site, data.people, day, JobsiteToday.dayWorks(data.site, day))
             2 -> costs(data)
             3 -> photosAndClient(data)
             else -> next(data)

@@ -1,0 +1,130 @@
+{
+ "today": "2026-12-23",
+ "profile": {
+  "last_forfettario_year": 2026,
+  "vat_quarterly": true,
+  "employees": false,
+  "waste_register": false
+ },
+ "questions": [],
+ "todo": [
+  {
+   "id": "albo-iscrizione",
+   "title": "Iscriviti all'Albo Gestori Ambientali, categoria 2-bis",
+   "note": "Serve per portare in discarica i tuoi rifiuti con il tuo mezzo. Fino ad allora falli ritirare da un trasportatore iscritto. Domanda online su Agest Telematico, sezione Friuli Venezia Giulia."
+  }
+ ],
+ "deadlines": [
+  {
+   "id": "2026-bollo-3",
+   "date": "2026-11-30",
+   "title": "Bollo sulle fatture elettroniche: 3° trimestre 2026",
+   "note": "",
+   "certain": true,
+   "daysLeft": -23,
+   "state": "late"
+  },
+  {
+   "id": "2026-tasse-2",
+   "date": "2026-11-30",
+   "title": "Tasse: 2° acconto 2026 (imposta sostitutiva) e INPS oltre il minimo",
+   "note": "",
+   "certain": true,
+   "daysLeft": -23,
+   "state": "late"
+  },
+  {
+   "id": "2027-inail",
+   "date": "2027-02-16",
+   "title": "INAIL: autoliquidazione del premio",
+   "note": "Unica soluzione o prima rata",
+   "certain": true,
+   "daysLeft": 55,
+   "state": "due"
+  },
+  {
+   "id": "2027-inps-4",
+   "date": "2027-02-16",
+   "title": "INPS artigiani: 4ª rata 2026",
+   "note": "Contributi fissi con F24",
+   "certain": true,
+   "daysLeft": 55,
+   "state": "due"
+  },
+  {
+   "id": "2027-bollo-4",
+   "date": "2027-03-01",
+   "title": "Bollo sulle fatture elettroniche: 4° trimestre 2026",
+   "note": "",
+   "certain": true,
+   "daysLeft": 68,
+   "state": "due"
+  }
+ ],
+ "documents": [
+  {
+   "kind": "durc",
+   "title": "DURC",
+   "expiresOn": "2027-04-22",
+   "daysLeft": 120,
+   "state": "valid"
+  },
+  {
+   "kind": "polizza_rc",
+   "title": "Polizza RC dell'impresa",
+   "expiresOn": null,
+   "daysLeft": null,
+   "state": "missing"
+  },
+  {
+   "kind": "sicurezza",
+   "title": "Corsi di sicurezza",
+   "expiresOn": null,
+   "daysLeft": null,
+   "state": "missing"
+  },
+  {
+   "kind": "visita_medica",
+   "title": "Visita medica",
+   "expiresOn": null,
+   "daysLeft": null,
+   "state": "missing"
+  },
+  {
+   "kind": "furgone_assicurazione",
+   "title": "Assicurazione del furgone",
+   "expiresOn": null,
+   "daysLeft": null,
+   "state": "missing"
+  },
+  {
+   "kind": "furgone_revisione",
+   "title": "Revisione del furgone",
+   "expiresOn": null,
+   "daysLeft": null,
+   "state": "missing"
+  },
+  {
+   "kind": "estintori",
+   "title": "Estintori",
+   "expiresOn": null,
+   "daysLeft": null,
+   "state": "missing"
+  },
+  {
+   "kind": "albo_gestori",
+   "title": "Albo Gestori Ambientali",
+   "expiresOn": null,
+   "daysLeft": null,
+   "state": "missing"
+  },
+  {
+   "kind": "patente_crediti",
+   "title": "Patente a crediti",
+   "expiresOn": null,
+   "daysLeft": null,
+   "state": "missing"
+  }
+ ],
+ "note": "Date ordinarie: eventuali proroghe vanno confermate dalla commercialista."
+}

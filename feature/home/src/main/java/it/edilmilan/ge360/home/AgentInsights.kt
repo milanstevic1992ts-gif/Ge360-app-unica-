@@ -162,10 +162,9 @@ object FieldSync {
                 sent = consumption.markSynced(events.map { it.id }.filter { it in accepted })
                 cache.storeSync(cache.insights(), feedback.map { it.insightId }.filter { it in accepted }.toSet(), now)
             }
-            val since = cache.lastSync()
-            val raw = http.request(config, "/api/v1/field/insights?since=$since").text
-            val incoming = AgentInsight.listFromJson(raw)
-            val merged = (incoming + cache.insights()).distinctBy { it.id }
+            // Sempre l'elenco intero: un avviso risolto sul server sparisce anche dal telefono.
+            val raw = http.request(config, "/api/v1/field/insights?since=0").jsonArray().toString()
+            val merged = AgentInsight.listFromJson(raw).distinctBy { it.id }
                 .filter { it.expiresAt == 0L || it.expiresAt > now }
             cache.storeSync(merged, emptySet(), now)
             return Status(consumption.pendingCount(), sent, merged.size, "")

@@ -1,0 +1,145 @@
+{
+ "since": "2026-06-23",
+ "until": "2026-12-23",
+ "generatedAt": "2026-12-23T08:23:06.553206+00:00",
+ "people": [
+  {
+   "id": "b0000000-0000-4000-8000-000000000001",
+   "name": "Ana",
+   "days": 24.0,
+   "fullDays": 24,
+   "partDays": 0,
+   "months": [
+    {
+     "month": "2026-11",
+     "days": 14.0
+    },
+    {
+     "month": "2026-12",
+     "days": 10.0
+    }
+   ],
+   "works": [
+    {
+     "phase": "Demolizioni",
+     "days": 11.0
+    },
+    {
+     "phase": "Non indicato",
+     "days": 9.0
+    },
+    {
+     "phase": "Posa",
+     "days": 4.0
+    }
+   ],
+   "siteYieldIndex": 117,
+   "yieldSites": 3,
+   "yieldDays": 18.0
+  },
+  {
+   "id": "b0000000-0000-4000-8000-000000000002",
+   "name": "Bruno",
+   "days": 9.0,
+   "fullDays": 0,
+   "partDays": 18,
+   "months": [
+    {
+     "month": "2026-11",
+     "days": 4.0
+    },
+    {
+     "month": "2026-12",
+     "days": 5.0
+    }
+   ],
+   "works": [
+    {
+     "phase": "Demolizioni",
+     "days": 4.5
+    },
+    {
+     "phase": "Non indicato",
+     "days": 3.0
+    },
+    {
+     "phase": "Posa",
+     "days": 1.5
+    }
+   ],
+   "siteYieldIndex": null,
+   "yieldSites": 2,
+   "yieldDays": 6.0
+  }
+ ],
+ "sites": [
+  {
+   "jobsiteId": "a0000000-0000-4000-8000-000000000002",
+   "title": "Casa 2",
+   "finished": true,
+   "days": 9.0,
+   "priceCents": 900000,
+   "otherCostsCents": 0,
+   "perDayCents": 100000
+  },
+  {
+   "jobsiteId": "a0000000-0000-4000-8000-000000000003",
+   "title": "Casa 3",
+   "finished": false,
+   "days": 9.0,
+   "priceCents": 900000,
+   "otherCostsCents": 0,
+   "perDayCents": 100000
+  },
+  {
+   "jobsiteId": "a0000000-0000-4000-8000-000000000001",
+   "title": "Casa 1",
+   "finished": true,
+   "days": 9.0,
+   "priceCents": 600000,
+   "otherCostsCents": 60000,
+   "perDayCents": 60000
+  },
+  {
+   "jobsiteId": "a0000000-0000-4000-8000-000000000000",
+   "title": "Casa 0",
+   "finished": true,
+   "days": 6.0,
+   "priceCents": 300000,
+   "otherCostsCents": 0,
+   "perDayCents": 50000
+  }
+ ],
+ "usualPerDayCents": 60000,
+ "phases": [
+  {
+   "phase": "Demolizioni",
+   "usualDays": 3.0,
+   "samples": 3
+  },
+  {
+   "phase": "Posa",
+   "usualDays": 1.5,
+   "samples": 4
+  }
+ ],
+ "slowPhases": [
+  {
+   "jobsiteId": "a0000000-0000-4000-8000-000000000003",
+   "title": "Casa 3",
+   "phase": "Demolizioni",
+   "days": 7.5,
+   "usualDays": 3.0
+  }
+ ],
+ "lostDays": [
+  {
+   "reason": "Pioggia",
+   "days": 2
+  }
+ ],
+ "needed": {
+  "finishedSites": 3,
+  "personDays": 10
+ }
+}

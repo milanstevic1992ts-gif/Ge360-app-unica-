@@ -100,12 +100,13 @@ private fun LiveJobsite.presenceSheet(data: JobsiteDayStore.Read) = with(screen)
         body.addView(geCompactRow(
             geSecondaryButton("Altri giorni e ore") { sheet.dismiss(); openOn(site, it.edilmilan.ge360.giornata.JobsiteLaborActivity::class.java) },
             gePrimaryButton("Fatto") { sheet.dismiss() }))
+        val works = JobsiteToday.dayWorks(data.site, day)
         lateinit var panel: LiveJobsite
         fun load() = geLoad({ JobsiteDayStore.people(context, id, day) }) { result ->
-            result.onSuccess { people -> rows.removeAllViews(); panel.presenceRows(rows, site, people, day) }.onFailure { alert(it.message ?: "Squadra non leggibile") }
+            result.onSuccess { people -> rows.removeAllViews(); panel.presenceRows(rows, site, people, day, works) }.onFailure { alert(it.message ?: "Squadra non leggibile") }
         }
         panel = LiveJobsite(this, rows, id, onChanged = { load() })
-        panel.presenceRows(rows, site, data.people, day)
+        panel.presenceRows(rows, site, data.people, day, works)
         // Le modifiche cambiano anche il riquadro «Presenze» della pagina.
         sheet.setOnDismissListener { reload() }
     }.show()

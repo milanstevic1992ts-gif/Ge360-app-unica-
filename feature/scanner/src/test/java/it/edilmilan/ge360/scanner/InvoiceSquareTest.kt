@@ -16,12 +16,36 @@ class InvoiceSquareTest {
     private val first = ddt(1, "77", 3, "casa"); private val second = ddt(2, "0081/26", 15, "bagno")
     private val quoted = "DDT n. 77\nDDT n. 81/26"
 
+    @Test fun smallDifferencesAreIgnoredButVatIsNot() {
+        fun square(total: Double, cost: Double) = InvoiceSquare.statement(invoice(total), listOf(ddt(1, "77", 3)), ledger(1 to cost))
+        assertTrue(square(187.5, 183.0).balanced)
+        assertTrue(square(2018.0, 2000.0).balanced)
+        assertFalse(square(193.0, 183.0).balanced)
+        assertFalse(square(2030.0, 2000.0).balanced)
+        assertEquals(22, square(24.4, 20.0).vatRate)
+        assertFalse(square(24.4, 20.0).balanced)
+    }
+
+    @Test fun choosingTheDdtHoldsOnlyForTheseAmounts() {
+        val rows = listOf(ddt(1, "77", 3))
+        fun link(invoice: ScannerDocument) = invoice.copy(ddtReconciliation =
+            DocumentReconciliation.encode(invoice, rows, DocumentReconciliation.Accepted(18_300, 19_300)))
+        val invoice = link(invoice(193.0))
+        val chosen = InvoiceSquare.statement(invoice, rows, ledger(1 to 183.0))
+        assertTrue(chosen.ddtAccepted && chosen.settled && !chosen.balanced)
+        assertEquals(setOf(rows.single().ge360Id), InvoiceSquare.linkedIds(invoice))
+        assertFalse(InvoiceSquare.statement(invoice, rows, ledger(1 to 150.0)).settled)
+        assertFalse(InvoiceSquare.statement(invoice.copy(totalAmount = 200.0), rows, ledger(1 to 183.0)).settled)
+        assertTrue(invoice.ddtReconciliation.lines().first().endsWith("|ddt:18300:19300"))
+        assertTrue(runCatching { DocumentReconciliation.decode(invoice.ddtReconciliation.replace("ddt:", "x:")) }.isFailure)
+    }
+
     @Test fun exactAndRoundedTotalsSquare() {
         val rows = listOf(first, second)
         val exact = InvoiceSquare.statement(invoice(300.0, quoted), rows, ledger(1 to 100.0, 2 to 200.0))
         assertTrue(exact.balanced && exact.complete)
         assertTrue(InvoiceSquare.statement(invoice(300.04), rows, ledger(1 to 100.0, 2 to 200.0)).balanced)
-        assertFalse(InvoiceSquare.statement(invoice(301.0), rows, ledger(1 to 100.0, 2 to 200.0)).balanced)
+        assertFalse(InvoiceSquare.statement(invoice(310.0), rows, ledger(1 to 100.0, 2 to 200.0)).balanced)
     }
 
     @Test fun missingDeliveryIsNamed() {

@@ -20,13 +20,20 @@ internal object InvoiceSquare {
     /** [cents] is the expense already in Spese; [billedNet] what the invoice charges for this DDT, VAT excluded. */
     data class Row(val document: ScannerDocument, val cents: Long?, val billedNet: Long?, val quoted: Boolean)
 
-    data class Statement(val totalCents: Long?, val rows: List<Row>, val missing: List<String>, val extraCents: Long) {
+    data class Statement(val totalCents: Long?, val rows: List<Row>, val missing: List<String>, val extraCents: Long,
+                         val accepted: DocumentReconciliation.Accepted? = null) {
         val sumCents: Long = rows.fold(extraCents) { sum, row -> Math.addExact(sum, row.cents ?: 0L) }
         val withoutAmount: List<Row> get() = rows.filter { it.cents == null }
         /** Each line may be rounded by one cent. */
         val toleranceCents: Long get() = maxOf(5L, rows.size.toLong())
         val gapCents: Long? get() = totalCents?.let { it - sumCents }
-        val balanced: Boolean get() = rows.isNotEmpty() && withoutAmount.isEmpty() && gapCents?.let { Math.abs(it) <= toleranceCents } == true
+        /** Not worth a question: up to 5 € or 1% of the invoice, never over 20 € or 5% of it. Same rule as the server. */
+        val ignoredCents: Long get() = maxOf(toleranceCents, (totalCents ?: 0L).let { minOf(maxOf(500L, it / 100), 2_000L, it / 20) })
+        val balanced: Boolean get() = rows.isNotEmpty() && withoutAmount.isEmpty() && gapCents?.let { gap ->
+            Math.abs(gap) <= toleranceCents || (Math.abs(gap) <= ignoredCents && vatRate == null) } == true
+        /** The operator chose the DDT for exactly these amounts. */
+        val ddtAccepted: Boolean get() = accepted != null && withoutAmount.isEmpty() && accepted.ddtCents == sumCents && accepted.invoiceCents == totalCents
+        val settled: Boolean get() = balanced || ddtAccepted
         val complete: Boolean get() = missing.isEmpty() && rows.all { it.quoted }
         /** The gap is exactly the VAT: the DDT were recorded without it. */
         val vatRate: Int? get() = gapCents?.takeIf { it > toleranceCents && withoutAmount.isEmpty() && missing.isEmpty() }?.let { gap ->
@@ -99,7 +106,9 @@ internal object InvoiceSquare {
                 Row(ddt, ledger.cents(ddt.expenseGe360Id), split.entries.firstOrNull { sameNumber(it.key, ddt.documentNumber) }?.value, quotes(invoice, ddt))
             },
             references.filter { number -> selected.none { sameNumber(number, it.documentNumber) } }.sorted(),
-            ledger.cents(ReceiptExpenseIdentity.forInvoiceDifference(invoice.ge360Id)) ?: 0L
+            ledger.cents(ReceiptExpenseIdentity.forInvoiceDifference(invoice.ge360Id)) ?: 0L,
+            runCatching { DocumentReconciliation.decode(invoice.ddtReconciliation) }.getOrNull()
+                ?.takeIf { it.invoiceFingerprint == DocumentReconciliation.fingerprint(invoice) }?.accepted
         )
     }
 
@@ -176,7 +185,7 @@ internal object InvoiceSquare {
                 val arrived = invoices.filter { invoice -> linkedIds(invoice).isEmpty() && !ledger.registered(invoice) &&
                     open.any { DocumentReconciliation.compatible(invoice, it) } }
                 val state = when {
-                    open.isEmpty() && squaring.all { statement(it, proposed(it, all), ledger).balanced } -> MonthState.SQUARED
+                    open.isEmpty() && squaring.all { statement(it, proposed(it, all), ledger).settled } -> MonthState.SQUARED
                     open.isEmpty() || arrived.isNotEmpty() -> MonthState.TO_CHECK
                     // A deferred invoice is due by the 15th of the following month.
                     today.isAfter(month.plusMonths(1).atDay(15)) -> MonthState.LATE

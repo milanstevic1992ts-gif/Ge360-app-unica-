@@ -10,7 +10,10 @@ internal object DocumentReconciliation {
     const val MAX_DDTS = 100
     private const val MAX_LINK_CHARS = 16_384
     data class Link(val id: String, val fingerprint: String)
-    data class Links(val invoiceFingerprint: String, val deliveries: List<Link>)
+    /** The operator said that the DDT are right and the invoice is not: valid only for these two amounts. */
+    data class Accepted(val ddtCents: Long, val invoiceCents: Long)
+    data class Links(val invoiceFingerprint: String, val deliveries: List<Link>, val accepted: Accepted? = null)
+    private val acceptedRx = Regex("^ddt:(\\d{1,13}):(\\d{1,13})$")
     private fun uuid(value: String) = runCatching { UUID.fromString(value).toString() == value }.getOrDefault(false)
     private fun digest(value: String) = MessageDigest.getInstance("SHA-256")
         .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
@@ -25,7 +28,10 @@ internal object DocumentReconciliation {
         val lines = raw.lines()
         val header = lines.first().split('|')
         val hash = Regex("^[0-9a-f]{64}$")
-        require(header.size == 2 && header[0] == "v1" && hash.matches(header[1]))
+        require(header.size in 2..3 && header[0] == "v1" && hash.matches(header[1]))
+        val accepted = header.getOrNull(2)?.let { part ->
+            requireNotNull(acceptedRx.matchEntire(part)).groupValues.let { Accepted(it[1].toLong(), it[2].toLong()) }
+        }
         require(lines.size in 2..(MAX_DDTS+1))
         val links = lines.drop(1).map {
             val parts = it.split('|')
@@ -33,13 +39,13 @@ internal object DocumentReconciliation {
             Link(parts[0],parts[1])
         }
         require(links.map { it.id }.distinct().size == links.size)
-        return Links(header[1],links)
+        return Links(header[1],links,accepted)
     }
-    fun encode(invoice: ScannerDocument, deliveries: List<ScannerDocument>): String {
+    fun encode(invoice: ScannerDocument, deliveries: List<ScannerDocument>, accepted: Accepted? = null): String {
         if (deliveries.isEmpty()) return ""
         require(uuid(invoice.ge360Id) && deliveries.size <= MAX_DDTS &&
             deliveries.all { uuid(it.ge360Id) } && deliveries.map { it.ge360Id }.distinct().size == deliveries.size)
-        return (listOf("v1|" + fingerprint(invoice)) + deliveries.sortedBy { it.ge360Id }.map {
+        return (listOf("v1|" + fingerprint(invoice) + (accepted?.let { "|ddt:${it.ddtCents}:${it.invoiceCents}" } ?: "")) + deliveries.sortedBy { it.ge360Id }.map {
             it.ge360Id + "|" + fingerprint(it)
         }).joinToString("\n")
     }

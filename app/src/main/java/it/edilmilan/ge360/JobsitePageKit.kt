@@ -61,8 +61,9 @@ internal fun LiveJobsite.taskCard(title: String, subtitle: String, tasks: List<S
 
 private const val BLOCKED = "Bloccato"
 
-/** Una persona per volta: assente, mezza o intera, con un tocco. */
-internal fun LiveJobsite.presenceRows(body: LinearLayout, site: JobsiteRecord, people: List<JobsiteDayStore.Person>, day: LocalDate) = with(screen) {
+/** Una persona per volta: assente, mezza o intera, poi che lavoro ha fatto. Disegno: Figma, «Chi ha fatto cosa». */
+internal fun LiveJobsite.presenceRows(body: LinearLayout, site: JobsiteRecord, people: List<JobsiteDayStore.Person>, day: LocalDate,
+                                      works: JobsiteToday.DayWorks) = with(screen) {
     if (people.isEmpty()) body.addView(geSignatureText("Nessun operatore attivo. Aggiungilo da Collaboratori.", GeType.BODY))
     val choices = linkedMapOf("Assente" to 0.0, "Mezza" to JobsiteToday.HALF, "Intera" to JobsiteToday.FULL)
     people.forEach { person ->
@@ -79,10 +80,24 @@ internal fun LiveJobsite.presenceRows(body: LinearLayout, site: JobsiteRecord, p
                     card.addView(geSignatureText("Manca la paga giornaliera.", GeType.BODY_SM))
                     card.addView(geSecondaryButton("Imposta paga e presenza") { openOn(site, JobsiteLaborActivity::class.java) })
                 }
-                else -> card.addView(geFilterRow(choices.keys.toList(), choices.entries.firstOrNull { it.value == person.hours }?.key.orEmpty()) { choice ->
-                    val hours = choices.getValue(choice)
-                    if (hours > 0 || person.hours != null) write({ JobsiteDayStore.setPresence(context, site, person.record, day, hours) }) {}
-                })
+                else -> {
+                    val work = JobsiteToday.workOf(person.note, works.all)
+                    card.addView(geFilterRow(choices.keys.toList(), choices.entries.firstOrNull { it.value == person.hours }?.key.orEmpty()) { choice ->
+                        val hours = choices.getValue(choice)
+                        // Con una sola fase in programma il lavoro e' gia' chiaro: si puo' sempre cambiare.
+                        val only = works.today.singleOrNull()?.takeIf { work.isBlank() && person.hours == null }
+                        if (hours > 0 || person.hours != null) write({
+                            JobsiteDayStore.setPresence(context, site, person.record, day, hours, works.all, only)
+                        }) {}
+                    })
+                    val hours = person.hours ?: 0.0
+                    if (hours > 0 && works.all.isNotEmpty()) {
+                        card.addView(geFieldLabel("Che lavoro ha fatto?"))
+                        card.addView(geFilterRow(works.all, work) { choice ->
+                            write({ JobsiteDayStore.setPresence(context, site, person.record, day, hours, works.all, choice) }) {}
+                        })
+                    }
+                }
             }
         }.apply { layoutParams = geButtonParams(GeSpace.SM) })
     }

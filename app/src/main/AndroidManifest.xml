@@ -55,6 +55,9 @@
         <activity android:name=".PhaseSuppliesActivity" android:exported="false" />
         <activity android:name=".CloseDayActivity" android:exported="false" />
         <activity android:name=".ClosuresActivity" android:exported="false" />
+        <!-- Dati calcolati dal server, con copia locale per quando manca la rete. -->
+        <activity android:name=".CrewStatsActivity" android:exported="false" />
+        <activity android:name=".ObligationsActivity" android:exported="false" />
         <activity android:name=".SiteDayPhaseActivity" android:exported="false" />
         <receiver
             android:name=".SiteLoadReminderReceiver"

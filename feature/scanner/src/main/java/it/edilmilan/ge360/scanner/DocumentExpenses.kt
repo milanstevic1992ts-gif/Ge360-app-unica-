@@ -99,7 +99,7 @@ internal object DocumentExpensePolicy {
         if (doc.ocrText.isNotBlank() && DocumentClassificationEngine.classify(doc.ocrText).creditNote) return null
         if (total == null) return Item(doc, DocumentNeed.AMOUNT, null)
         if (linked.isNotEmpty()) return when {
-            !InvoiceSquare.statement(doc, InvoiceSquare.proposed(doc, all), ledger).let { it.balanced && it.rows.size == linked.size } ->
+            !InvoiceSquare.statement(doc, InvoiceSquare.proposed(doc, all), ledger).let { it.settled && it.rows.size == linked.size } ->
                 Item(doc, DocumentNeed.MISMATCH, total)
             doc.status == ScannerDocument.STATUS_INVOICE_PAID -> null
             else -> Item(doc, DocumentNeed.SETTLE, total)
@@ -284,8 +284,10 @@ object DocumentExpenses {
     /**
      * Confirms that [selected] are exactly what the invoice bills. No expense is added: [amounts]
      * corrects the DDT, and an expense the invoice had by mistake is removed. Safe to repeat.
+     * [acceptDeliveries]: the invoice is wrong, the DDT stay as they are and the choice is kept with the links.
      */
-    internal fun square(context: Context, invoice: ScannerDocument, selected: List<ScannerDocument>, amounts: Map<String, Long>, paid: Boolean) {
+    internal fun square(context: Context, invoice: ScannerDocument, selected: List<ScannerDocument>, amounts: Map<String, Long>, paid: Boolean,
+                        acceptDeliveries: Boolean = false) {
         require(selected.isNotEmpty()) { "Scegli almeno un DDT" }
         val ids = selected.map { it.ge360Id }.toSet()
         val reason = "Adeguato alla fattura " + invoice.documentNumber
@@ -295,9 +297,13 @@ object DocumentExpenses {
             val rows = documents.list().filter { it.ge360Id in ids }
             val expenses = finance.all()
             val statement = InvoiceSquare.statement(fresh(), rows, DocumentExpensePolicy.Ledger(expenses))
-            require(statement.balanced) { "Non quadra ancora: controlla gli importi dei DDT" }
+            require(statement.balanced || (acceptDeliveries && statement.withoutAmount.isEmpty() && statement.totalCents != null)) {
+                "Non quadra ancora: controlla gli importi dei DDT"
+            }
+            val accepted = statement.totalCents?.takeIf { acceptDeliveries && !statement.balanced }
+                ?.let { DocumentReconciliation.Accepted(statement.sumCents, it) }
             // Linked first: if the next step stops, the invoice is reported as counted twice, never lost.
-            documents.confirmDdtLinks(fresh(), rows)
+            documents.confirmDdtLinks(fresh(), rows, accepted)
             val current = fresh()
             expenses.filter { row -> row.ge360Id == current.expenseGe360Id || InvoicePaymentLink.refs(row.note).any { it.documentId == current.ge360Id } }
                 .forEach { row ->

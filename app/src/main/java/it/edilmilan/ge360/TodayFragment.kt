@@ -231,7 +231,13 @@ class TodayFragment : Fragment() {
         // 5. Lavorazioni per cantiere.
         body.addView(buildOperationsCard(context))
         // Cantiere per cantiere: avanzamento, scadenze, da portare e da comprare.
-        insights = AgentInsightsView(context).also { body.addView(it) }
+        insights = AgentInsightsView(context) { insight ->
+            when (insight.kind) {
+                "fatture" -> Intent(context, it.edilmilan.ge360.scanner.DocumentExpensesActivity::class.java)
+                "scadenze" -> Intent(context, ObligationsActivity::class.java)
+                else -> null
+            }
+        }.also { body.addView(it) }
         dailySites = DailySitesView(context).also { body.addView(it) }
         teamCard = buildTeamCard(context)
         body.addView(teamCard)

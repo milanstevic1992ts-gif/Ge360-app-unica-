@@ -30,7 +30,7 @@ import java.time.LocalDate
 /** Un giorno di un cantiere: lavori, squadra, spese, foto. Usa gli archivi che esistono gia'. */
 internal object JobsiteDayStore {
     /** [hours] null = non ancora segnato. [timer]: ore registrate col timer, qui non si cambiano. */
-    data class Person(val record: PersonnelRecord, val hours: Double?, val timer: Boolean, val planned: Boolean, val rated: Boolean)
+    data class Person(val record: PersonnelRecord, val hours: Double?, val timer: Boolean, val planned: Boolean, val rated: Boolean, val note: String = "")
     data class Cost(val title: String, val detail: String, val cents: Long?, val paid: Boolean)
     data class Read(
         val live: LiveDataSet, val site: SiteDayPlanner.Site, val focus: JobsiteToday.Focus, val people: List<Person>,
@@ -95,7 +95,8 @@ internal object JobsiteDayStore {
         store.personnel(activeOnly = true).map { person ->
             val entry = store.laborDayEntry(person, id, day)
             Person(person, entry?.let { it.durationMinutes() / 60.0 }, store.hasTimedSessionForDay(person, id, day),
-                person.ge360Id in planned, entry != null || store.defaultDailyRateFor(person) > 0)
+                person.ge360Id in planned, entry != null || store.defaultDailyRateFor(person) > 0,
+                entry?.laborDayUserNote().orEmpty())
         }
     }
 
@@ -109,14 +110,16 @@ internal object JobsiteDayStore {
         return rows + documents
     }
 
-    /** Mezza, intera o assente. La paga gia' registrata quel giorno e la nota restano come sono. */
-    fun setPresence(context: Context, job: JobsiteRecord, person: PersonnelRecord, day: LocalDate, hours: Double) {
+    /** Mezza, intera o assente. La paga gia' registrata quel giorno e la nota restano come sono; [work] cambia solo il lavoro. */
+    fun setPresence(context: Context, job: JobsiteRecord, person: PersonnelRecord, day: LocalDate, hours: Double,
+                    works: List<String> = emptyList(), work: String? = null) {
         DailyStore(context).use { store ->
             val entry = store.laborDayEntry(person, job.ge360Id, day)
             if (hours <= 0.0) {
                 if (entry != null) check(store.deleteLaborDayEntry(entry.id)) { "Presenza non tolta: aggiorna" }
             } else store.saveLaborDayEntry(job, person, day, hours,
-                entry?.dailyRateSnapshot()?.takeIf { it > 0 } ?: store.defaultDailyRateFor(person), entry?.laborDayUserNote().orEmpty())
+                entry?.dailyRateSnapshot()?.takeIf { it > 0 } ?: store.defaultDailyRateFor(person),
+                entry?.laborDayUserNote().orEmpty().let { note -> if (work == null) note else JobsiteToday.withWork(note, works, work) })
         }
     }
 

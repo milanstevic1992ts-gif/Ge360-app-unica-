@@ -1,0 +1,17 @@
+{
+ "year": 2026,
+ "regime": "forfettario",
+ "rulesYear": 2026,
+ "provisional": false,
+ "incomeCents": 5000000,
+ "expensesCents": 0,
+ "inpsCents": 1032744,
+ "taxCents": 490088,
+ "vatCents": 0,
+ "totalCents": 1522832,
+ "setAsidePercent": 30,
+ "flatLimitLeftCents": 3500000,
+ "notes": [
+  "Stima di massima sugli importi registrati: conferma con la commercialista."
+ ]
+}

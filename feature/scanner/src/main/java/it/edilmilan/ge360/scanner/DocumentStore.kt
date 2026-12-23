@@ -173,7 +173,8 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
     }
 
     /** Replace a confirmed set atomically; any other invoice owning a DDT blocks the operation. */
-    fun confirmDdtLinks(expected: ScannerDocument, selected: List<ScannerDocument>) = writableDatabase.atomicWrite {
+    internal fun confirmDdtLinks(expected: ScannerDocument, selected: List<ScannerDocument>,
+                                 accepted: DocumentReconciliation.Accepted? = null) = writableDatabase.atomicWrite {
         val all = list()
         val current = all.singleOrNull { it.ge360Id == expected.ge360Id } ?: error("Fattura non disponibile")
         require(current.type == "FATTURA" && current.ddtReconciliation == expected.ddtReconciliation &&
@@ -195,7 +196,7 @@ class DocumentStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_N
             }
             d
         }
-        val encoded = DocumentReconciliation.encode(current,fresh)
+        val encoded = DocumentReconciliation.encode(current,fresh,accepted)
         requireSingleUpdate(writableDatabase.update(TABLE,ContentValues().apply {
             put("ddt_reconciliation",encoded); put("updated_at",System.currentTimeMillis())
         },"id=?",arrayOf(current.id.toString())))
