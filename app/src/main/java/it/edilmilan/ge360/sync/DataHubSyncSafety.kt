@@ -7,4 +7,11 @@ internal object DataHubSyncSafety {
         !hasKnownRevision -> serverRevision == 0
         else -> knownRevision == serverRevision
     }
+
+    /**
+     * Same server behind a new address (home network, then Tailscale): every confirmed module
+     * must still have the same revision and checksum. An empty or different archive never matches.
+     */
+    fun sameServer(confirmed: Map<String, DataHubProtocol.State>, remote: Map<String, DataHubProtocol.State>): Boolean =
+        confirmed.isNotEmpty() && confirmed.all { (name, state) -> remote[name] == state }
 }

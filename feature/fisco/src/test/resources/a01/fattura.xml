@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<p:FatturaElettronica xmlns:p="urn:ge360:prova">
+ <FatturaElettronicaHeader>
+  <CedentePrestatore><DatiAnagrafici>
+   <IdFiscaleIVA><IdPaese>IT</IdPaese><IdCodice>22222222222</IdCodice></IdFiscaleIVA>
+   <Anagrafica><Denominazione>Impianto di prova</Denominazione></Anagrafica>
+  </DatiAnagrafici></CedentePrestatore>
+  <CessionarioCommittente><DatiAnagrafici>
+   <IdFiscaleIVA><IdPaese>IT</IdPaese><IdCodice>11111111111</IdCodice></IdFiscaleIVA>
+   <Anagrafica><Denominazione>Cliente di prova</Denominazione></Anagrafica>
+  </DatiAnagrafici></CessionarioCommittente>
+ </FatturaElettronicaHeader>
+ <FatturaElettronicaBody>
+  <DatiGenerali><DatiGeneraliDocumento>
+   <TipoDocumento>TD01</TipoDocumento><Divisa>EUR</Divisa>
+   <Data>2026-03-31</Data><Numero>TEST-A01</Numero>
+   <ImportoTotaleDocumento>183.00</ImportoTotaleDocumento>
+  </DatiGeneraliDocumento></DatiGenerali>
+  <DatiBeniServizi><DatiRiepilogo>
+   <ImponibileImporto>150.00</ImponibileImporto><Imposta>33.00</Imposta>
+  </DatiRiepilogo></DatiBeniServizi>
+ </FatturaElettronicaBody>
+</p:FatturaElettronica>

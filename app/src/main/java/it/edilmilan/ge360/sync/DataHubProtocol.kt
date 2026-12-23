@@ -34,12 +34,22 @@ internal object DataHubProtocol {
         val declared = (0 until rows.length()).mapNotNull { rows.opt(it) as? String }.toSet()
         return wanted.filter { it in declared }.toSet()
     }
-    private val LATER_MODULES = setOf("compensi", "agenda")
+    /** Strict contracts, one request each: a refusal stops that module only. Evidence precedes its costs. */
+    private val ISOLATED = listOf("compensi", "agenda", "fisco_registro",
+        "materiali_prove", "materiali_costi", "ripartizioni", "avanzamento")
+    private val LATER_MODULES = ISOLATED.toSet()
+    /** Declared by servers that accept only one write for each revision. */
+    fun appliesOnce(capabilities: JSONObject?): Boolean {
+        val rows = capabilities?.optJSONArray("features") ?: return false
+        return (0 until rows.length()).any { rows.opt(it) == "sync.compare-and-set-v1" }
+    }
+
+    /** Small requests: on a weak mobile link one failure must not void every module. */
+    private const val MAX_BATCH = 4
     fun pushBatches(names: Collection<String>): List<List<String>> {
         require(names.distinct().size == names.size)
-        val isolated = setOf("compensi", "agenda")
-        return listOf(names.filterNot { it in isolated }, names.filter { it == "compensi" },
-            names.filter { it == "agenda" }).filter { it.isNotEmpty() }
+        return names.filterNot { it in LATER_MODULES }.chunked(MAX_BATCH) +
+            ISOLATED.filter { it in names }.map { listOf(it) }
     }
 
     fun state(response: JSONObject): Map<String, State> {

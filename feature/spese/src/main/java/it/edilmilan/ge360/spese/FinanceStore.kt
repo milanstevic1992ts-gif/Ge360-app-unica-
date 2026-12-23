@@ -533,6 +533,9 @@ class FinanceStore(context: Context) : PreservingSQLiteOpenHelper(context, DB_NA
         return root.toString(2)
     }
 
+    /** Data Hub copy: private movements and history never leave the phone. */
+    fun exportForSyncJson(): String = FinanceSyncExport.businessOnly(JSONObject(exportJson())).toString()
+
     /** Semicolons, decimal comma and byte order mark: the format an Italian spreadsheet opens correctly. */
     fun exportCsv(): String = buildString {
         append('\uFEFF')

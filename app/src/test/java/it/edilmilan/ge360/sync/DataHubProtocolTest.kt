@@ -18,10 +18,37 @@ class DataHubProtocolTest {
     }
 
     @Test fun newContractsAreIsolatedFromLegacyBatches() {
-        assertEquals(listOf(listOf("clienti", "spese"), listOf("compensi"), listOf("agenda")),
-            DataHubProtocol.pushBatches(listOf("clienti", "agenda", "spese", "compensi")))
+        assertEquals(listOf(listOf("clienti", "spese"), listOf("compensi"), listOf("agenda"), listOf("fisco_registro")),
+            DataHubProtocol.pushBatches(listOf("fisco_registro", "clienti", "agenda", "spese", "compensi")))
         assertEquals(listOf(listOf("agenda")), DataHubProtocol.pushBatches(listOf("agenda")))
         assertTrue(DataHubProtocol.pushBatches(emptyList()).isEmpty())
+    }
+
+    @Test fun materialArchivesTravelAloneAndEvidenceComesBeforeCosts() {
+        assertEquals(listOf(listOf("clienti"), listOf("materiali_prove"), listOf("materiali_costi"),
+            listOf("ripartizioni"), listOf("avanzamento")),
+            DataHubProtocol.pushBatches(listOf("avanzamento", "materiali_costi", "clienti", "ripartizioni", "materiali_prove")))
+        assertEquals(setOf("clienti"), DataHubProtocol.supported(null,
+            listOf("clienti", "materiali_prove", "materiali_costi", "ripartizioni", "avanzamento")))
+    }
+
+    @Test fun batchesStaySmallAndKeepEveryModule() {
+        val names = (1..18).map { "m$it" } + "agenda"
+        val batches = DataHubProtocol.pushBatches(names)
+        assertTrue(batches.all { it.size <= 4 })
+        assertEquals(names, batches.flatten())
+        assertEquals(listOf("agenda"), batches.last())
+    }
+    @Test fun onlyDeclaredServersAllowAutomaticRetry() {
+        fun caps(vararg f: String) = JSONObject().put("features", JSONArray(f.toList()))
+        assertTrue(DataHubProtocol.appliesOnce(caps("sync.push", "sync.compare-and-set-v1")))
+        assertFalse(DataHubProtocol.appliesOnce(caps("sync.push")))
+        assertFalse(DataHubProtocol.appliesOnce(null))
+    }
+    @Test fun olderServersNeverReceiveTheFiscalRegister() {
+        assertEquals(setOf("clienti"), DataHubProtocol.supported(null, listOf("clienti", "fisco_registro")))
+        val declared = JSONObject().put("syncModules", JSONArray(listOf("clienti")))
+        assertEquals(setOf("clienti"), DataHubProtocol.supported(declared, listOf("clienti", "fisco_registro")))
     }
 
     @Test fun validCreatedUpdatedAndUnchanged() {
