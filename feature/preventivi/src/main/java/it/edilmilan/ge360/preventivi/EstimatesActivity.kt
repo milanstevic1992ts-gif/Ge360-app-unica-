@@ -1418,6 +1418,7 @@ class EstimatesActivity : AppCompatActivity() {
                     check(previewValid) { "Anteprima non verificabile: riapri il PDF" }
                     check(EstimatePdfRenderer.hash(prepared.file) == prepared.hash) { "PDF modificato: rigeneralo" }
                     store.recordPreparedPdf(record, prepared.content, prepared.hash)
+                    SentEstimatePdfs.keep(this, record.ge360Id, prepared)
                     action()
                 }.onFailure { toast(it.message ?: "Operazione PDF non disponibile") }
             }

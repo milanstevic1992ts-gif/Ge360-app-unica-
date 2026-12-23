@@ -13,6 +13,8 @@ import it.edilmilan.ge360.core.bridge.BridgeServiceConfig
 import it.edilmilan.ge360.core.bridge.JsonHttpClient
 import it.edilmilan.ge360.core.bridge.SecureBridgeSettings
 import it.edilmilan.ge360.galleria.GalleryStore
+import it.edilmilan.ge360.preventivi.EstimateStore
+import it.edilmilan.ge360.preventivi.SentEstimatePdfs
 import it.edilmilan.ge360.scanner.DocumentStore
 import java.io.File
 import java.io.InputStream
@@ -45,7 +47,7 @@ internal object FileSyncPolicy {
 }
 
 /**
- * Copies photos and scanned PDFs to the GE360 File Vault.
+ * Copies photos, scanned PDFs and the estimates given to clients to the GE360 File Vault.
  * Local files are only read: nothing is moved, changed or deleted on the phone,
  * and deleting a photo here does not delete the copy on the server.
  */
@@ -95,8 +97,8 @@ object DataHubFileSync {
         if (!config.configured || config.token.isBlank()) return Summary(0, 0, 0, "File: server non configurato")
         val http = JsonHttpClient()
         val features = http.request(config, "/api/v1/capabilities").jsonObject().optJSONArray("features")
-        val supported = features != null && (0 until features.length()).any { features.optString(it) == "file-vault.sync-v1" }
-        if (!supported) return Summary(0, 0, 0, "File: il server installato non riceve ancora foto e documenti")
+        fun declares(name: String) = features != null && (0 until features.length()).any { features.optString(it) == name }
+        if (!declares("file-vault.sync-v1")) return Summary(0, 0, 0, "File: il server installato non riceve ancora foto e documenti")
 
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val endpoint = config.baseUrl.trimEnd('/')
@@ -104,7 +106,7 @@ object DataHubFileSync {
         if (prefs.getString(KEY_ENDPOINT, null) != endpoint)
             check(prefs.edit().clear().putString(KEY_ENDPOINT, endpoint).commit())
 
-        val pending = items(app).filter { item ->
+        val pending = items(app, estimates = declares("file-vault.estimates-v1")).filter { item ->
             val known = prefs.getString(FILE + item.module + ":" + item.record, null)
             known != item.stamp && known != "refused|" + item.stamp
         }
@@ -176,7 +178,8 @@ object DataHubFileSync {
         return true
     }
 
-    private fun items(app: Context): List<Item> {
+    /** An older server would refuse the estimates for good: they wait until it declares them. */
+    private fun items(app: Context, estimates: Boolean): List<Item> {
         val result = mutableListOf<Item>()
         val gallery = GalleryStore(app)
         try {
@@ -201,6 +204,18 @@ object DataHubFileSync {
                     listOf(file.length(), file.lastModified(), document.jobsiteId).joinToString("|")) { file.inputStream() }
             }
         } finally { documents.close() }
+        if (estimates) {
+            val root = SentEstimatePdfs.root(app)
+            val store = EstimateStore(app)
+            try {
+                SentEstimatePdfs.all(root).forEach { (id, pdf) ->
+                    val file = FileSyncPolicy.managedPdf(pdf, listOf(root)) ?: return@forEach
+                    val jobsite = store.getByGe360Id(id)?.jobsiteId.orEmpty()
+                    result += Item("preventivi", id, jobsite, "application/pdf",
+                        listOf(file.length(), file.lastModified(), jobsite).joinToString("|")) { file.inputStream() }
+                }
+            } finally { store.close() }
+        }
         return result
     }
 }
