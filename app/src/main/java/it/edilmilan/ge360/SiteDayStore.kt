@@ -193,6 +193,21 @@ internal object SiteDayStore {
         tools.deleteJobResource(row.id)
     }
 
+    /** «Preso»: è sul furgone. Se era da comprare, anche la richiesta d'acquisto è chiusa come comprata. */
+    fun taken(context: Context, row: JobResource, done: Boolean, buy: Boolean) = ToolsStore(context).use { tools ->
+        if (!done) return@use place(tools, row, if (buy) SiteDayPlanner.State.TO_BUY else SiteDayPlanner.State.TO_LOAD)
+        requestsOf(tools, row).filter { buy && it.status in openRequests }.forEach { it.status = "Comprato"; tools.saveRequest(it) }
+        if (buy) { row.status = "Comprato"; tools.saveJobResource(row) } else place(tools, row, SiteDayPlanner.State.LOADED)
+    }
+
+    /** Rimette la voce com'era prima di un ordine a voce sbagliato. */
+    fun restore(context: Context, before: JobResource) = ToolsStore(context).use { tools ->
+        val now = tools.jobResources(before.jobsiteId).firstOrNull { it.ge360Id == before.ge360Id }
+        val row = before.copy(id = now?.id ?: 0)
+        if (SiteDayPlanner.stateOf(before.status).resourceStatus == before.status) place(tools, row, SiteDayPlanner.stateOf(before.status))
+        else tools.saveJobResource(row)
+    }
+
     private fun requestsOf(tools: ToolsStore, row: JobResource) =
         tools.requests(row.jobsiteId).filter { SiteDayPlanner.normalize(it.name) == SiteDayPlanner.normalize(row.name) }
 

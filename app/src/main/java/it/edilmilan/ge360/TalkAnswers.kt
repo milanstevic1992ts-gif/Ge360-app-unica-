@@ -84,24 +84,6 @@ internal object TalkAnswers {
         if (!complete) append("\nQualche dato non si legge: può mancare un avviso.")
     }
 
-    /** Senza server un «ricordami…» si salva lo stesso sul telefono, dopo la conferma. */
-    data class Reminder(val title: String, val due: LocalDate?)
-
-    private val remind = Regex("^(?:(?:ok|ehi|hey) )?(?:jarvis )?(?:ricordami|promemoria)(?: (?:di|che|per))?\\s+(.+)$", RegexOption.IGNORE_CASE)
-
-    fun reminder(spoken: String, today: LocalDate): Reminder? {
-        val raw = remind.find(spoken.trim().replace(Regex("\\s+"), " "))?.groupValues?.get(1)?.trim(' ', '.', ',') ?: return null
-        if (raw.isEmpty() || raw.length > 300) return null
-        // Un giorno diverso da oggi, domani e dopodomani resta scritto nel titolo: non si indovina una data.
-        val due = when {
-            Regex("\\bdopodomani\\b", RegexOption.IGNORE_CASE).containsMatchIn(raw) -> today.plusDays(2)
-            Regex("\\bdomani\\b", RegexOption.IGNORE_CASE).containsMatchIn(raw) -> today.plusDays(1)
-            Regex("\\boggi\\b", RegexOption.IGNORE_CASE).containsMatchIn(raw) -> today
-            else -> null
-        }
-        return Reminder(raw.replaceFirstChar { it.titlecase(Locale.ITALIAN) }, due)
-    }
-
     /** Quello che si legge ad alta voce: senza segni, e corto. Il resto si guarda sullo schermo. */
     fun aloud(text: String): String {
         val clean = text.replace(Regex("https?://\\S+"), "").replace(Regex("[*_#`|>]+"), "")

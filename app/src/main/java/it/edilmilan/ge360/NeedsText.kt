@@ -41,8 +41,15 @@ internal object NeedsText {
     private val leading = Regex("^(\\d+(?:[.,]\\d+)?)\\s*(.*)$")
     private val trailing = Regex("^(.+?)\\s+(?:x\\s*)?(\\d+(?:[.,]\\d+)?)\\s*(\\S+)?$", RegexOption.IGNORE_CASE)
 
+    /** Due parole che insieme sono un attrezzo solo. */
+    private val pairs = words("martello-demolitore martello-tassellatore martello-pneumatico trapano-avvitatore trapano-tassellatore trapano-miscelatore " +
+        "sega-cutter pistola-silicone scala-trabattello pennello-rullo nastro-carta carta-vetro teli-nylon telo-nylon tubo-corrugato rete-intonaco lana-roccia")
+
     private fun low(word: String) = word.lowercase(Locale.ITALIAN).trim('.', '!', '?', ':')
     private fun head(word: String) = low(word).let { it in tools || it in materials }
+    /** Vero se la parola, da sola, e' un attrezzo o un materiale. */
+    fun isThing(word: String) = head(word)
+    fun isUnit(word: String) = low(word) in units
     private fun number(word: String) = word.replace(',', '.').toDoubleOrNull()
 
     /** [known]: nomi dei pacchetti di lavoro, per riconoscere gli attrezzi che Milan ha gia' chiamato per nome. */
@@ -71,7 +78,7 @@ internal object NeedsText {
             val hasHead = current?.any { head(it) && low(it) !in units.keys } == true
             val starts = when {
                 current == null -> true
-                !hasHead || before in joins || before in takesNext && current.size == 1 -> false
+                !hasHead || before in joins || "$before-${low(word)}" in pairs || before in takesNext && current.size == 1 -> false
                 number(word) != null && next != null -> {
                     val after = all.getOrNull(i + 2)
                     if (low(next) in units) after != null && (head(after) || low(after) == "di") else head(next)

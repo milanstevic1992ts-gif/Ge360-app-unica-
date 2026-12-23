@@ -45,14 +45,6 @@ class TalkAnswersTest {
         assertEquals("Nessuna scadenza nei prossimi 30 giorni.", TalkAnswers.deadlines(Obligations(emptyList(), emptyList(), emptyList()), null))
     }
 
-    @Test fun reminderWithoutServerNeverGuessesADate() {
-        assertEquals(TalkAnswers.Reminder("Comprare la colla domani", today.plusDays(1)), TalkAnswers.reminder("Jarvis ricordami di comprare la colla domani", today))
-        assertEquals(TalkAnswers.Reminder("Chiamare Rossi dopodomani", today.plusDays(2)), TalkAnswers.reminder("ricordami di chiamare Rossi dopodomani", today))
-        assertEquals(TalkAnswers.Reminder("Venerdì il DURC", null), TalkAnswers.reminder("ricordami venerdì il DURC", today))
-        assertNull(TalkAnswers.reminder("cosa devo fare oggi", today))
-        assertNull(TalkAnswers.reminder("ricordami", today))
-    }
-
     @Test fun aloudIsShortAndWithoutMarks() {
         assertEquals("Clienti da seguire: Rossi: extra senza conferma. E un altro cliente.",
             TalkAnswers.aloud("Clienti da seguire:\n• Rossi: **extra** senza conferma\nE un altro cliente."))

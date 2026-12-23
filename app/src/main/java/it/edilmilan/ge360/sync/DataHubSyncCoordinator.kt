@@ -1,5 +1,7 @@
 package it.edilmilan.ge360.sync
 
+import it.edilmilan.ge360.AssistantLink
+import it.edilmilan.ge360.home.HomeJarvisChatView
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -686,6 +688,10 @@ object DataHubSyncCoordinator {
             SecretaryAnswers.receive(context, http.request(config, "/api/v1/secretary/decisions",
                 timeoutMs = STATE_TIMEOUT_MS, followRedirects = false).jsonObject())
         }.getOrDefault(0)
+        // What ULTRON asked to write in the lists: it leaves for the server with the next sync.
+        val ordered = if (!DataHubProtocol.hasAssistant(capabilities) || persistenceUncertain) emptyList() else runCatching {
+            AssistantLink.orders(context).onEach { HomeJarvisChatView.leave(context, it.text) }
+        }.getOrDefault(emptyList())
         val message = buildString {
             append("Data Hub: $pushed aggiornati, $unchanged invariati · $pending in coda")
             if (conflictNames.isNotEmpty()) append(" · ${conflictNames.size} conflitti [${conflictNames.sorted().joinToString(", ")}]")
@@ -696,6 +702,7 @@ object DataHubSyncCoordinator {
             if (retired.isNotEmpty()) append(" · moduli in coda non più disponibili")
             if (issues.isNotEmpty()) append(" · ${issues.joinToString("; ")}")
             if (decided > 0) append(if (decided == 1) " · 1 scelta del pannello applicata" else " · $decided scelte del pannello applicate")
+            if (ordered.isNotEmpty()) append(" · ${ordered.size} scritti da ULTRON")
             if (completed > 0) append(if (completed == 1) " · 1 dato completato dalla Segretaria" else " · $completed dati completati dalla Segretaria")
         }
         return SyncSummary(true, pushed, unchanged, conflictNames.size, failed, message, uncertain, pending = pending)

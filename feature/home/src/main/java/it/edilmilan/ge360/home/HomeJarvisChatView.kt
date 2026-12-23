@@ -24,6 +24,7 @@ import it.edilmilan.ge360.core.bridge.SecureBridgeSettings
 import it.edilmilan.ge360.core.common.ui.Ge360Brand
 import it.edilmilan.ge360.core.common.ui.applyGe360Card
 import it.edilmilan.ge360.core.common.ui.brandRounded
+import it.edilmilan.ge360.core.common.ui.geSecondaryButton
 import it.edilmilan.ge360.jarvis.JarvisActivity
 import it.edilmilan.ge360.jarvis.JarvisProtocol
 import it.edilmilan.ge360.jarvis.JarvisReliabilityPolicy
@@ -61,14 +62,19 @@ class HomeJarvisChatView @JvmOverloads constructor(
     private var generation=0L
     private var saving=false
 
-    /** Una risposta pronta sul telefono: se c'e', la domanda non va al server. Il lavoro gira in background. */
-    var answerHere: ((String) -> (() -> String)?)? = null
-    /** Promemoria ricavato dalla frase quando il server non risponde: passa comunque dalla conferma. */
-    var withoutServer: ((String) -> JarvisProtocol.Reminder?)? = null
+    /** Una risposta con i suoi pulsanti. [undo]: si puo' tornare indietro con un tocco. */
+    class Reply(val text: String, val actions: List<Choice> = emptyList(), val undo: (() -> Unit)? = null)
+    class Choice(val label: String, val run: () -> Reply)
+
+    /** Quello che il telefono capisce e fa da solo. Gira in background; null e la frase va avanti. */
+    var answerHere: ((String) -> Reply?)? = null
+    /** L'assistente personale, se c'e': vero quando ha ricevuto la frase e rispondera' lui. In background. */
+    var assistant: ((id: String, text: String) -> Boolean)? = null
     /** Il testo di ogni risposta, senza le note di servizio. */
     var onReply: ((String) -> Unit)? = null
 
     private lateinit var messages: LinearLayout
+    private lateinit var choices: LinearLayout
     private lateinit var status: TextView
     private lateinit var input: EditText
     private lateinit var send: MaterialButton
@@ -101,7 +107,7 @@ class HomeJarvisChatView @JvmOverloads constructor(
                             setTextColor(Ge360Brand.Forest)
                         })
                         addView(TextView(context).apply {
-                            text = "Scrivi come parli. Jarvis capisce, risponde e prepara il lavoro."
+                            text = "Parla in fretta: segno, ricordo e ti chiedo se hai preso."
                             textSize = 15.5f
                             setTypeface(typeface, Typeface.BOLD)
                             setTextColor(Ge360Brand.ForestDark)
@@ -128,6 +134,8 @@ class HomeJarvisChatView @JvmOverloads constructor(
                     orientation = VERTICAL
                 }
                 addView(messages, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                choices = LinearLayout(context).apply { orientation = VERTICAL }
+                addView(choices, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
                 addView(LinearLayout(context).apply {
                     orientation = HORIZONTAL
@@ -197,19 +205,33 @@ class HomeJarvisChatView @JvmOverloads constructor(
         return input.text.isEmpty()
     }
 
-    private fun answer(work: () -> String, text: String) {
+    /** Un messaggio che arriva da solo: la risposta dell'assistente, una domanda di Jarvis. */
+    fun incoming(reply: Reply) {
+        appendLine("assistant",reply.text)
+        showActions(reply)
+        onReply?.invoke(reply.text)
+    }
+
+    private fun showActions(reply: Reply) {
+        choices.removeAllViews()
+        val undo = reply.undo?.let { back -> listOf(Choice("Annulla") { back(); Reply("Annullato.") }) }.orEmpty()
+        (reply.actions + undo).forEach { choice ->
+            choices.addView(context.geSecondaryButton(choice.label) { if(send.isEnabled) work({ choice.run() }) {} },
+                LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        }
+    }
+
+    /** Esegue in background e mostra la risposta; [otherwise] quando non c'e' risposta. */
+    private fun work(job: () -> Reply?, otherwise: () -> Unit) {
         val current=++generation
-        input.text.clear()
-        appendLine("user",text)
-        setBusy(true,"Leggo i dati sul telefono…")
+        setBusy(true,"Un attimo…")
         thread(name="ge360-home-answer") {
-            val outcome=runCatching(work)
+            val outcome=runCatching(job)
             main.post {
                 if(!isAttachedToWindow || current!=generation) return@post
-                setBusy(false,if(outcome.isSuccess) "● Risposta dai tuoi dati" else "○ Dati non disponibili")
-                val reply=outcome.getOrElse { it.message ?: "Dati non disponibili" }
-                appendLine("assistant",reply)
-                onReply?.invoke(reply)
+                val reply=outcome.getOrElse { Reply(it.message ?: "Dati non disponibili") }
+                setBusy(false,if(outcome.isSuccess) "● Pronto" else "○ Non riuscito")
+                if(reply!=null) incoming(reply) else otherwise()
             }
         }
     }
@@ -220,13 +242,20 @@ class HomeJarvisChatView @JvmOverloads constructor(
         if(!JarvisReliabilityPolicy.validText(text)) {
             status.text="Scrivi una richiesta entro 12.000 caratteri"; return
         }
-        answerHere?.invoke(text)?.let { work -> answer(work,text); return }
+        input.text.clear()
+        choices.removeAllViews()
+        appendLine("user",text)
+        val here=answerHere ?: return askServer(text)
+        work({ here(text) }) { askServer(text) }
+    }
+
+    private fun askServer(text: String) {
         if(JarvisSessionScope.uncertain(context)) {
             status.text="Esito precedente incerto: apri Jarvis e verifica sul server"; return
         }
         val config=settings.get(BridgeService.JARVIS)
         if(!config.configured) {
-            status.text="Configura il backend in Jarvis"; return
+            incoming(Reply("Questa non l'ho capita. Prova così: «cantiere via Roma portare la colla». Per il resto serve il server: collegalo da APRI.")); return
         }
         val session=runCatching { JarvisSessionScope.session(context,config) }.getOrElse {
             status.text="Sessione non disponibile"; return
@@ -235,12 +264,21 @@ class HomeJarvisChatView @JvmOverloads constructor(
         val requestId=UUID.randomUUID().toString()
         val current=++generation
         val scopeRevision=JarvisSessionScope.revision()
-        input.text.clear()
-        appendLine("user",text)
         setBusy(true,"Jarvis sta analizzando…")
         val body=JSONObject().put("text",text).put("sessionId",session)
             .put("dryRun",true).put("clientDate",LocalDate.now().toString())
         thread(name="ge360-home-jarvis") {
+            // L'assistente risponde con calma: la frase e' consegnata, la risposta arriva da sola.
+            val handed=runCatching { assistant?.invoke(requestId,text) ?: false }
+            if(handed.getOrDefault(true)) {
+                main.post {
+                    JarvisSessionScope.release()
+                    if(!isAttachedToWindow || current!=generation) return@post
+                    setBusy(false,if(handed.isSuccess) "● Consegnato, aspetto la risposta" else "○ Non consegnato")
+                    if(handed.isFailure) incoming(Reply("Il tuo assistente adesso non risponde. Riprova tra poco."))
+                }
+                return@thread
+            }
             val response=runCatching {
                 val root=http.request(config,"/api/jarvis/text","POST",body,
                     timeoutMs=JarvisReliabilityPolicy.TIMEOUT_MS).jsonObject()
@@ -265,13 +303,6 @@ class HomeJarvisChatView @JvmOverloads constructor(
                     }
                     status.text="● Risposta ricevuta · nessuna esecuzione automatica"
                 }.onFailure {
-                    val local=withoutServer?.invoke(text)
-                    if(local!=null) {
-                        appendLine("assistant","Il server non risponde. Promemoria sul telefono: ${local.title}. Non ancora salvato.")
-                        onReply?.invoke("Il server non risponde. Il promemoria lo salvo sul telefono: controlla e premi Salva.")
-                        confirmReminder(local,requestId,current,config,session,scopeRevision)
-                        return@onFailure
-                    }
                     onReply?.invoke("Jarvis non risponde. Riprova tra poco.")
                     appendLine("assistant","Analisi non disponibile o risposta non valida. Riprova manualmente.")
                     status.text="○ Risposta non confermata"
@@ -455,6 +486,14 @@ class HomeJarvisChatView @JvmOverloads constructor(
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
+        /** Una riga arrivata mentre la chat e' chiusa: si vede alla prossima apertura. */
+        fun leave(context: Context, text: String) {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val array = runCatching { JSONArray(prefs.getString(KEY_HISTORY, "[]")) }.getOrDefault(JSONArray())
+            array.put(JSONObject().put("role", "assistant").put("text", text.take(MAX_MESSAGE_CHARS)).put("timestamp", System.currentTimeMillis()))
+            prefs.edit().putString(KEY_HISTORY, array.toString()).apply()
+        }
+
         const val VIEW_TAG = "ge360_home_jarvis_chat"
         private const val PREFS = "ge360_home_jarvis_chat"
         private const val JARVIS_PREFS = "ge360_jarvis_ui"
