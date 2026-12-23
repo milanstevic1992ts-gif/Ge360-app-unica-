@@ -2,6 +2,11 @@ name: Build GE360 APK
 
 on:
   workflow_dispatch:
+    inputs:
+      collaudo:
+        description: APK di prova, installabile accanto all'app vera
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -27,13 +32,23 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Reuse the trial signing key so trial updates install over each other
+        if: inputs.collaudo == true
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: ge360-collaudo-debug-key
       - name: Run complete regression gate
         run: |
           python3 -m unittest discover -s scripts -p 'test_core_stability_gate.py'
           python3 scripts/run_core_stability_tests.py
       - name: Build installable debug APK
-        run: gradle :app:assembleDebug --stacktrace
+        env:
+          COLLAUDO: ${{ inputs.collaudo == true }}
+        run: gradle :app:assembleDebug -Pge360Collaudo="$COLLAUDO" --continue --stacktrace
       - name: Verify APK structure, package identity, version and signature
+        env:
+          GE360_COLLAUDO: ${{ inputs.collaudo == true }}
         run: bash scripts/check_rc_apk.sh
       - name: Prepare verified test package
         run: |

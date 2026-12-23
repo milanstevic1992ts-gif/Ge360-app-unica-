@@ -18,7 +18,9 @@ badging=$("$bt/aapt" dump badging "$apk")
 code=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)[[:space:]]*$/\1/p' app/build.gradle.kts)
 version=$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)"[[:space:]]*$/\1/p' app/build.gradle.kts)
 test -n "$code"; test -n "$version"
-grep -Fq "package: name='it.edilmilan.ge360' versionCode='$code' versionName='$version'" <<< "$badging"
+package=it.edilmilan.ge360
+if [[ "${GE360_COLLAUDO:-false}" == true ]]; then package+=.collaudo; version+=-collaudo; fi
+grep -Fq "package: name='$package' versionCode='$code' versionName='$version'" <<< "$badging"
 grep -Fq "launchable-activity: name='it.edilmilan.ge360.MainActivity'" <<< "$badging"
 grep -Fxq 'application-debuggable' <<< "$badging"
 "$bt/apksigner" verify --verbose --print-certs "$apk"
