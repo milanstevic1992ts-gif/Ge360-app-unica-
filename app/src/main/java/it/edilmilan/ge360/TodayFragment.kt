@@ -82,8 +82,6 @@ import it.edilmilan.ge360.giornata.DailyStore
 import it.edilmilan.ge360.giornata.WorkSession
 import it.edilmilan.ge360.galleria.GalleryActivity
 import it.edilmilan.ge360.giornata.DailyWorkActivity
-import it.edilmilan.ge360.jarvis.ProactiveAlertsActivity
-import it.edilmilan.ge360.jarvis.JarvisActivity
 import it.edilmilan.ge360.scanner.ScannerActivity
 import it.edilmilan.ge360.spese.ExpensesActivity
 import java.time.LocalDate
@@ -111,11 +109,9 @@ import java.util.Locale
  * Il piano del giorno riusa [AgendaDayPlan], non lo riscrive: la vista completa
  * resta [OperationalDayActivity].
  *
- * **Ordine (restyling 2026-12).** Dall'alto: cosa sta succedendo adesso (timer),
- * i quattro gesti di ogni giorno, una sola lista "Da fare oggi" (paghe da
- * registrare, fatture da quadrare, impegni), poi le lavorazioni per cantiere e
- * in fondo tutto il resto. Prima la stessa schermata apriva con quattro file di
- * bottoni uguali e il timer stava a meta' pagina.
+ * **Ordine (dicembre 2026).** Dall'alto: il tasto per parlare con Jarvis e la sua
+ * checklist, il timer, i cantieri di oggi, i quattro gesti di ogni giorno e una
+ * sola lista "Da fare oggi". Quello che non serve ogni giorno sta in "Mostra altro".
  */
 class TodayFragment : Fragment() {
 
@@ -163,7 +159,10 @@ class TodayFragment : Fragment() {
     private lateinit var shortcutsBody: LinearLayout
     private lateinit var teamCard: View
     private lateinit var teamBody: LinearLayout
-    private lateinit var jarvisCard: View
+    private lateinit var checklist: ErrandChecklist
+    private lateinit var moreBody: LinearLayout
+    private lateinit var moreButton: TextView
+    private var moreOpen = false
     private lateinit var organizationCard: View
     private lateinit var dayHeader: TextView
     private var dailySites: DailySitesView? = null
@@ -208,53 +207,56 @@ class TodayFragment : Fragment() {
         dashboard = preferences.load()
         // 1. Chi sono, che giorno e'.
         body.addView(buildHeader(context))
-        // 2. Adesso: il timer in corso, o il bottone per farlo partire.
+        // 2. Un tocco e si parla. Subito sotto quello che gli hai detto: la checklist.
+        body.addView(context.gePrimaryButton("Parla con Jarvis") { startActivity(TalkActivity.listening(context)) }.apply {
+            minimumHeight = context.dp(GeTouch.COMFORTABLE + GeSpace.SM)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = context.dp(GeSpace.SM) }
+        })
+        checklist = ErrandChecklist(requireActivity(), all = false).also { body.addView(it) }
+        // 3. Adesso: il timer in corso, o il bottone per farlo partire.
         hero = context.geHeroCard()
         hero.show("Adesso", "Lettura timer…")
         hero.setAction("Ore e timer") { startActivity(SmartNavigation.intent(context, SmartNavigation.Route.HOURS)) }
         body.addView(hero.root)
-        // Un tocco e si parla: la risposta è scritta e letta ad alta voce.
-        body.addView(context.geSecondaryButton("Parla con Jarvis") { startActivity(TalkActivity.listening(context)) }.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                .apply { topMargin = context.dp(GeSpace.SM) }
-        })
-        // 2a. Un incontro appena finito: si segna subito, finche' te lo ricordi.
-        toLogBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(toLogBody)
-        // 2b. Passo 3: la fase di oggi per ogni cantiere e il carico di domani.
+        // 4. Dove si lavora oggi: la fase di ogni cantiere e il carico di domani.
         siteDayBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         body.addView(siteDayBody)
-        // 2c. I clienti con un rischio aperto, e «Segna su un altro cliente» sempre a portata di mano.
+        // 5. Solo se c'e' qualcosa: un incontro da segnare, un cliente a rischio, un avviso del server.
+        toLogBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(toLogBody)
         clientsBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        clientsBody.addView(checkInButton(context))
         body.addView(clientsBody)
-        // 3. I quattro gesti di ogni giorno, scelti in Personalizza.
-        shortcutsBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(shortcutsBody)
-        // 4. Una sola lista di cose da fare.
-        body.addView(buildDayCard(context))
-        // 5. Lavorazioni per cantiere.
-        body.addView(buildOperationsCard(context))
-        // Cantiere per cantiere: avanzamento, scadenze, da portare e da comprare.
-        insights = AgentInsightsView(context) { insight ->
+        insights = AgentInsightsView(context, onlyWhenNeeded = true) { insight ->
             when (insight.kind) {
                 "fatture" -> Intent(context, it.edilmilan.ge360.scanner.DocumentExpensesActivity::class.java)
                 "scadenze" -> Intent(context, ObligationsActivity::class.java)
                 else -> null
             }
         }.also { body.addView(it) }
-        dailySites = DailySitesView(context).also { body.addView(it) }
+        // 6. I quattro gesti di ogni giorno, scelti in Personalizza, e le cose da fare.
+        shortcutsBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(shortcutsBody)
+        body.addView(buildDayCard(context))
+        // 7. Tutto il resto c'e' ancora, ma si apre quando serve.
+        moreBody = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = if (moreOpen) View.VISIBLE else View.GONE }
+        moreButton = context.geSecondaryButton(if (moreOpen) "Mostra meno" else "Mostra altro") { toggleMore() }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = context.dp(GeSpace.MD) }
+        }
+        body.addView(moreButton)
+        body.addView(moreBody)
+        moreBody.addView(checkInButton(context))
+        moreBody.addView(buildOperationsCard(context))
+        dailySites = DailySitesView(context).also { moreBody.addView(it) }
         teamCard = buildTeamCard(context)
-        body.addView(teamCard)
-        jarvisCard = buildJarvisCard(context)
-        body.addView(jarvisCard)
+        moreBody.addView(teamCard)
         organizationCard = card(context) {
             addView(context.ge360Eyebrow("Organizzazione"))
             addView(buildShortcuts(context))
         }
-        body.addView(organizationCard)
-        // 6. Tutto il resto, una riga per voce invece di bottoni a coppie.
-        body.addView(buildMoreLinks(context))
+        moreBody.addView(organizationCard)
+        moreBody.addView(buildMoreLinks(context))
         applyDashboard()
 
         return ScrollView(context).apply {
@@ -275,8 +277,16 @@ class TodayFragment : Fragment() {
         loadSiteDay()
         loadClientAlerts()
         insights?.refresh()
-        dailySites?.refresh()
+        if (moreOpen) dailySites?.refresh()
+        checklist.refresh()
         startTicker()
+    }
+
+    private fun toggleMore() {
+        moreOpen = !moreOpen
+        moreBody.visibility = if (moreOpen) View.VISIBLE else View.GONE
+        moreButton.text = if (moreOpen) "Mostra meno" else "Mostra altro"
+        if (moreOpen) dailySites?.refresh()
     }
 
     override fun onPause() {
@@ -334,10 +344,7 @@ class TodayFragment : Fragment() {
             val context = context ?: return@submit
             clientsBody.removeAllViews()
             val alerts = result.getOrNull()
-            if (alerts != null && alerts.complete && alerts.rows.isEmpty()) {
-                clientsBody.addView(checkInButton(context))
-                return@submit
-            }
+            if (alerts != null && alerts.complete && alerts.rows.isEmpty()) return@submit
             clientsBody.addView(context.geSectionLabel("Clienti da seguire"))
             alerts?.rows.orEmpty().forEach { row ->
                 clientsBody.addView(context.geStatusRow(row.name + " · " + row.risk.title, row.risk.because, "",
@@ -349,7 +356,6 @@ class TodayFragment : Fragment() {
                 alerts?.others?.takeIf { it > 0 }?.let { if (it == 1) "E un altro cliente." else "E altri $it clienti." },
                 if (alerts == null || !alerts.complete) "Qualche dato non si legge: può mancare un avviso." else null).joinToString(" ")
             if (note.isNotEmpty()) clientsBody.addView(context.geSignatureText(note, GeType.BODY_SM))
-            clientsBody.addView(checkInButton(context))
         }
     }
 
@@ -516,7 +522,6 @@ class TodayFragment : Fragment() {
             context.geSecondaryButton("Personalizza") { customizeDashboard() }
         ))
         teamCard.visibility = if (dashboard.showTeam) View.VISIBLE else View.GONE
-        jarvisCard.visibility = if (dashboard.showJarvis) View.VISIBLE else View.GONE
         organizationCard.visibility = if (dashboard.showOrganization) View.VISIBLE else View.GONE
     }
 
@@ -524,7 +529,6 @@ class TodayFragment : Fragment() {
         val context = requireContext()
         var selected = dashboard.shortcuts
         val team = CheckBox(context).apply { text = "Squadra di oggi"; isChecked = dashboard.showTeam }
-        val jarvis = CheckBox(context).apply { text = "Jarvis"; isChecked = dashboard.showJarvis }
         val organization = CheckBox(context).apply { text = "Organizzazione"; isChecked = dashboard.showOrganization }
         context.geBottomSheet("Personalizza Oggi", "Scegli da 1 a 4 azioni. L'ordine segue la selezione.") { form, sheet ->
             DashboardPolicy.Shortcut.values().forEach { shortcut ->
@@ -543,8 +547,8 @@ class TodayFragment : Fragment() {
                 }
                 form.addView(choice)
             }
-            form.addView(context.geSectionLabel("Pannelli facoltativi"))
-            listOf(team, jarvis, organization).forEach {
+            form.addView(context.geSectionLabel("Pannelli in «Mostra altro»"))
+            listOf(team, organization).forEach {
                 it.minimumHeight = context.dp(GeTouch.MINIMUM)
                 form.addView(it)
             }
@@ -561,7 +565,7 @@ class TodayFragment : Fragment() {
                     if (selected.isEmpty()) {
                         Toast.makeText(context, "Scegli almeno un'azione", Toast.LENGTH_SHORT).show()
                     } else {
-                        dashboard = DashboardPolicy.Layout(selected, team.isChecked, jarvis.isChecked, organization.isChecked)
+                        dashboard = DashboardPolicy.Layout(selected, team.isChecked, organization.isChecked)
                         preferences.save(dashboard)
                         applyDashboard()
                         sheet.dismiss()
@@ -598,9 +602,9 @@ class TodayFragment : Fragment() {
         addView(context.geActionBar(
             context.geSecondaryButton("Calendario") { startActivity(Intent(context,OperationsPlanningActivity::class.java)) },
             context.geSecondaryButton("Altri strumenti") {
-                val options=listOf("Jarvis · briefing operativo","Rapportino giornaliero","Logistica · materiali e furgone")
+                val options=listOf("Rapportino giornaliero","Logistica · materiali e furgone")
                 context.geSearchChoice("Strumenti operativi",options) { i ->
-                    val screens=listOf(JarvisOperationsActivity::class.java,DailyReportEngineActivity::class.java,LogisticsActivity::class.java)
+                    val screens=listOf(DailyReportEngineActivity::class.java,LogisticsActivity::class.java)
                     startActivity(Intent(context,screens[i]))
                 }
             }))
@@ -1232,16 +1236,6 @@ class TodayFragment : Fragment() {
         else startActivity(Intent(context, JobsitesActivity::class.java))
     }
 
-    private fun buildJarvisCard(context: Context): View = card(context) {
-        addView(context.ge360Eyebrow("Assistente"))
-        addView(context.geSignatureText("Jarvis", GeType.H2, true))
-        addView(context.geSignatureText("Apri l'assistente per una domanda o un'azione.", GeType.BODY_SM))
-        addView(context.geActionBar(
-            context.geSecondaryButton("Apri Jarvis") { startActivity(Intent(context, JarvisActivity::class.java)) },
-            context.geSecondaryButton("Avvisi") { startActivity(Intent(context, ProactiveAlertsActivity::class.java)) }
-        ))
-    }
-
     // -----------------------------------------------------------------------
     // Azioni quotidiane, creazione diretta
     // -----------------------------------------------------------------------
@@ -1296,7 +1290,6 @@ class TodayFragment : Fragment() {
             add("Calendario", "Appuntamenti, lavori, scadenze e squadra", OperationsPlanningActivity::class.java)
             add("Note e attività", "Taccuino e cose da fare", AgendaActivity::class.java)
             add("Settimana cantieri", "Squadra, sopralluoghi, materiali", WeeklySitePlannerActivity::class.java)
-            add("Avvisi Jarvis", "Scadenze, materiali, anomalie costi", ProactiveAlertsActivity::class.java)
         }
 
     private fun shortcutRow(

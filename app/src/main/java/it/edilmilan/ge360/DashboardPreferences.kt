@@ -21,8 +21,7 @@ internal object DashboardPolicy {
     /** The four everyday gestures on site: hours, photos, an expense, a document. */
     val defaults = listOf(Shortcut.HOURS, Shortcut.PHOTO, Shortcut.EXPENSE, Shortcut.SCAN)
     data class Layout(val shortcuts: List<Shortcut> = defaults,
-                      val showTeam: Boolean = true, val showJarvis: Boolean = false,
-                      val showOrganization: Boolean = false)
+                      val showTeam: Boolean = true, val showOrganization: Boolean = false)
     fun parse(value: String?): List<Shortcut> {
         if (value == null) return defaults
         val valid = value.split(",").mapNotNull { name -> Shortcut.values().firstOrNull { it.name == name } }
@@ -41,11 +40,11 @@ internal class DashboardPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("ge360_dashboard_ui_v1", Context.MODE_PRIVATE)
     fun load() = DashboardPolicy.Layout(
         DashboardPolicy.parse(prefs.getString("shortcuts", null)),
-        prefs.getBoolean("team", true), prefs.getBoolean("jarvis", false),
+        prefs.getBoolean("team", true),
         prefs.getBoolean("organization", false))
     fun save(layout: DashboardPolicy.Layout) {
         prefs.edit().putString("shortcuts", layout.shortcuts.joinToString(",") { it.name })
-            .putBoolean("team", layout.showTeam).putBoolean("jarvis", layout.showJarvis)
+            .putBoolean("team", layout.showTeam)
             .putBoolean("organization", layout.showOrganization).apply()
     }
 }

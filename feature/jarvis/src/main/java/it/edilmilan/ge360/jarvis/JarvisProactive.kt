@@ -29,7 +29,8 @@ class JarvisProactiveSettings(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     var enabled: Boolean
-        get() = prefs.getBoolean(KEY_ENABLED, true)
+        // Spento finché Milan non lo accende: Jarvis parla già due volte al giorno, senza avvisi sparsi.
+        get() = prefs.getBoolean(KEY_ENABLED, false)
         set(value) { prefs.edit().putBoolean(KEY_ENABLED, value).apply() }
 
     var includeInfo: Boolean

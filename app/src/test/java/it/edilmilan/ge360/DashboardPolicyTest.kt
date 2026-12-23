@@ -21,7 +21,6 @@ class DashboardPolicyTest {
     @Test fun secondaryPanelsDoNotAffectRequiredPriorities() {
         val layout = DashboardPolicy.Layout()
         assertTrue(layout.showTeam)
-        assertFalse(layout.showJarvis)
         assertFalse(layout.showOrganization)
         assertEquals(4, layout.shortcuts.size)
         // Everyday gestures on site come first, without opening "Altro".

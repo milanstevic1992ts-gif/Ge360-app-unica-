@@ -1,12 +1,6 @@
 package it.edilmilan.ge360
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import android.os.Build
-import androidx.core.app.NotificationCompat
 import it.edilmilan.ge360.cantieri.JobsiteMilestone
 import it.edilmilan.ge360.cantieri.JobsiteProgressItem
 import it.edilmilan.ge360.cantieri.JobsiteRecord
@@ -17,15 +11,12 @@ import it.edilmilan.ge360.centrocantiere.WorkflowStatuses
 import it.edilmilan.ge360.core.common.economy.EconomicEngine as Money
 import it.edilmilan.ge360.preventivi.EstimatePaymentPlan
 import it.edilmilan.ge360.preventivi.EstimateRecord
-import it.edilmilan.ge360.core.common.JobsiteFlow
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Locale
 
 /** Collega le rate del preventivo accettato all'avanzamento del cantiere. */
 internal object PaymentRatesSync {
-    private const val CHANNEL_ID = "payment_rates"
-    private const val NOTIFICATION_BASE = 58_000
     private val closed = setOf(JobsiteStore.STATUS_ARCHIVED, JobsiteStore.STATUS_COMPLETED)
 
     fun rates(estimate: EstimateRecord, start: LocalDate, workingDays: Int, others: Boolean = false): List<PaymentRates.Rate> {
@@ -78,13 +69,13 @@ internal object PaymentRatesSync {
         }.onEach { jobs.setMilestoneStatus(it.id, JobsiteMilestone.STATUS_TO_REQUEST) }.map { it.ge360Id }.toSet()
     }
 
-    /** Controllo serale di tutti i cantieri aperti, con una notifica per cantiere. */
-    fun evening(context: Context) {
+    /** Controllo serale di tutti i cantieri aperti, una voce per cantiere: le dice Jarvis nel messaggio della sera. */
+    fun evening(context: Context): List<Pair<JobsiteRecord, List<String>>> {
         val app = context.applicationContext
         val today = SiteDayStore.today()
-        JobsiteStore(app).use { jobs ->
+        return JobsiteStore(app).use { jobs ->
             JobsiteWorkflowStore(app).use { workflow ->
-                jobs.list().filter { it.status !in closed && it.ge360Id.isNotBlank() }.forEach { job ->
+                jobs.list().filter { it.status !in closed && it.ge360Id.isNotBlank() }.map { job ->
                     val reached = sync(jobs, job.ge360Id, progress(jobs, workflow, job.ge360Id))
                     val lines = jobs.milestones(job.ge360Id).filter { PaymentRates.threshold(it.note) != null }.mapNotNull { row ->
                         PaymentRates.evening(PaymentRates.Open(row.title + " (" + LiveRules.euro(Money.cents(row.amount)) + " + IVA)",
@@ -92,33 +83,9 @@ internal object PaymentRatesSync {
                             LiveRules.date(row.dueDate), Instant.ofEpochMilli(row.updatedAt).atZone(SiteDayStore.ZONE).toLocalDate()),
                             row.ge360Id in reached, today)
                     }
-                    if (lines.isNotEmpty()) notify(app, job, lines)
-                }
+                    job to lines
+                }.filter { it.second.isNotEmpty() }
             }
         }
-    }
-
-    private fun notify(app: Context, job: JobsiteRecord, lines: List<String>) {
-        if (!GreetingReminders.canNotify(app)) return
-        val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Rate da chiedere", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "La sera, quando l'avanzamento del cantiere permette di chiedere una rata"
-            })
-        val id = NOTIFICATION_BASE + (job.id % 1000).toInt()
-        val open = PendingIntent.getActivity(app, id,
-            SmartNavigation.jobsiteIntent(app, SmartNavigation.Route.JOBSITE_HUB, job.ge360Id)
-                .putExtra(JobsiteFlow.EXTRA_PAGE, JobsiteFlow.MONEY)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val text = lines.joinToString("\n")
-        manager.notify(id, NotificationCompat.Builder(app, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_nav_conti)
-            .setContentTitle("Pagamenti · " + job.displayTitle())
-            .setContentText(lines.first())
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setAutoCancel(true)
-            .setContentIntent(open)
-            .build())
     }
 }

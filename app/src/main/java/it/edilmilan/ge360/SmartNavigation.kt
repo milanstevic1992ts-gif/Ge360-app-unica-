@@ -22,7 +22,6 @@ import it.edilmilan.ge360.agenda.OperationalDayActivity
 import it.edilmilan.ge360.agenda.OperationsPlanningActivity
 import it.edilmilan.ge360.agenda.WeeklySitePlannerActivity
 import it.edilmilan.ge360.attrezzi.ToolsHubActivity
-import it.edilmilan.ge360.jarvis.JarvisActivity
 import it.edilmilan.ge360.backup.BackupActivity
 import it.edilmilan.ge360.fisco.FiscalActivity
 import it.edilmilan.ge360.marketing.MarketingActivity
@@ -70,7 +69,7 @@ internal object SmartNavigation {
         Destination("Note e attività", "agenda taccuino appunti promemoria", Route.AGENDA),
         Destination("Scanner e documenti", "fatture pdf ocr fir", Route.DOCUMENTS),
         Destination("Attrezzi e materiali", "magazzino furgone", Route.TOOLS),
-        Destination("Jarvis", "assistente ia", Route.JARVIS),
+        Destination("Jarvis", "assistente ia segretaria ultron voce promemoria checklist", Route.JARVIS),
         Destination("Backup", "ripristino sicurezza", Route.BACKUP),
         Destination("Collaboratori", "squadra dipendenti operai pagamenti settimana promemoria", Route.COLLABORATORS),
         Destination("Collaboratori esterni", "artigiani idraulici elettricisti subappalti", Route.EXTERNAL),
@@ -122,7 +121,7 @@ internal object SmartNavigation {
         Route.CALENDAR -> Intent(context, OperationsPlanningActivity::class.java)
         Route.DOCUMENTS -> Intent(context, ScannerActivity::class.java)
         Route.TOOLS -> Intent(context, ToolsHubActivity::class.java)
-        Route.JARVIS -> Intent(context, JarvisActivity::class.java)
+        Route.JARVIS -> Intent(context, TalkActivity::class.java)
         Route.BACKUP -> Intent(context, BackupActivity::class.java)
         Route.COLLABORATORS -> Intent(context, CollaboratorsActivity::class.java)
         Route.EXTERNAL -> Intent(context, ExternalCollaboratorsActivity::class.java)

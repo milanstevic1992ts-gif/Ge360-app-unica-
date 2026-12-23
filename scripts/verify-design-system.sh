@@ -32,7 +32,6 @@ app/src/main/java/it/edilmilan/ge360/SiteDayStore.kt
 app/src/main/java/it/edilmilan/ge360/SiteDayUi.kt
 app/src/main/java/it/edilmilan/ge360/SiteLoadActivity.kt
 app/src/main/java/it/edilmilan/ge360/SiteDayPhaseActivity.kt
-app/src/main/java/it/edilmilan/ge360/SiteLoadReminders.kt
 app/src/main/java/it/edilmilan/ge360/DossierExport.kt
 app/src/main/java/it/edilmilan/ge360/ClientFolderActivity.kt
 app/src/main/java/it/edilmilan/ge360/JobsiteClosingActivity.kt
@@ -53,7 +52,6 @@ app/src/main/java/it/edilmilan/ge360/JobsiteArchivePage.kt
 app/src/main/java/it/edilmilan/ge360/JobsiteToday.kt
 app/src/main/java/it/edilmilan/ge360/JobsiteDayStore.kt
 app/src/main/java/it/edilmilan/ge360/CloseDayActivity.kt
-app/src/main/java/it/edilmilan/ge360/CloseDayReminders.kt
 app/src/main/java/it/edilmilan/ge360/NeedsText.kt
 app/src/main/java/it/edilmilan/ge360/ClosuresActivity.kt
 core/common/src/main/java/it/edilmilan/ge360/core/common/WorkCalendar.kt
@@ -66,6 +64,8 @@ app/src/test/java/it/edilmilan/ge360/JobsiteMoneyBoardTest.kt
 app/src/main/java/it/edilmilan/ge360/JobsiteMoneyBoard.kt
 core/common/src/main/java/it/edilmilan/ge360/core/common/ui/GeBlocks.kt
 app/src/main/java/it/edilmilan/ge360/TodayFragment.kt
+app/src/main/java/it/edilmilan/ge360/JarvisDay.kt
+app/src/main/java/it/edilmilan/ge360/TalkActivity.kt
 app/src/main/java/it/edilmilan/ge360/TodayList.kt
 feature/spese/src/main/java/it/edilmilan/ge360/spese/ExpensesActivity.kt
 feature/clienti/src/main/java/it/edilmilan/ge360/clienti/ClientJourneyUi.kt

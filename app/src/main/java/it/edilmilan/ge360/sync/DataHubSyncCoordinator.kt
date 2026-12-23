@@ -702,7 +702,7 @@ object DataHubSyncCoordinator {
             if (retired.isNotEmpty()) append(" · moduli in coda non più disponibili")
             if (issues.isNotEmpty()) append(" · ${issues.joinToString("; ")}")
             if (decided > 0) append(if (decided == 1) " · 1 scelta del pannello applicata" else " · $decided scelte del pannello applicate")
-            if (ordered.isNotEmpty()) append(" · ${ordered.size} scritti da ULTRON")
+            if (ordered.isNotEmpty()) append(" · ${ordered.size} segnati da Jarvis")
             if (completed > 0) append(if (completed == 1) " · 1 dato completato dalla Segretaria" else " · $completed dati completati dalla Segretaria")
         }
         return SyncSummary(true, pushed, unchanged, conflictNames.size, failed, message, uncertain, pending = pending)

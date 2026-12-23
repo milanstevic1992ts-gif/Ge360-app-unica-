@@ -23,7 +23,7 @@ import java.util.Locale
  * "Dal server": i consigli delle IA locali, con risposta che torna indietro (Fatto / Non serve).
  * Si mostra subito la copia locale; lo scambio con il server gira in background.
  */
-class AgentInsightsView(context: Context, private val target: (AgentInsight) -> Intent? = { null }) : LinearLayout(context) {
+class AgentInsightsView(context: Context, private val onlyWhenNeeded: Boolean = false, private val target: (AgentInsight) -> Intent? = { null }) : LinearLayout(context) {
     private val loader = GeReadLoader<FieldSync.Status>()
     private var status: FieldSync.Status? = null
 
@@ -46,6 +46,8 @@ class AgentInsightsView(context: Context, private val target: (AgentInsight) -> 
         removeAllViews()
         val cache = AgentInsightCache(context.applicationContext)
         val rows = AgentInsight.forToday(cache.insights(), cache.handled(), System.currentTimeMillis())
+        // In Oggi una sezione vuota è solo una riga in più da saltare.
+        visibility = if (onlyWhenNeeded && rows.isEmpty()) GONE else VISIBLE
         val current = status
         val subtitle = when {
             current != null && current.error.isNotBlank() -> current.error

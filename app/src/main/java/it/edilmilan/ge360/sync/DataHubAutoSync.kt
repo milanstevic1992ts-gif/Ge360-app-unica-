@@ -1,5 +1,7 @@
 package it.edilmilan.ge360.sync
 
+import it.edilmilan.ge360.JarvisDay
+import it.edilmilan.ge360.ServerReports
 import android.content.Context
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -71,6 +73,8 @@ class DataHubSyncWorker(context: Context, params: WorkerParameters) : Worker(con
         // Weak link, server restarting or VPN waking up: a few spaced retries, then the next period.
         if ((summary.offline || summary.skipped || summary.uncertain > 0) && !isStopped &&
             runAttemptCount < MAX_RETRIES) return Result.retry()
+        // La copia delle scadenze serve a Jarvis per il messaggio della mattina, anche senza rete.
+        if (!summary.offline && !summary.skipped && !isStopped) runCatching { ServerReports.read(app, JarvisDay.DEADLINES) }
         if (!summary.offline && !summary.skipped && !isStopped && DataHubFileSync.unmetered(app))
             DataHubFileSync.runBlocking(app, MAX_FILES)
         return Result.success()

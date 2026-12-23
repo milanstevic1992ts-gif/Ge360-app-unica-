@@ -15,20 +15,19 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import it.edilmilan.ge360.core.common.ui.*
 import it.edilmilan.ge360.home.HomeJarvisChatView
-import it.edilmilan.ge360.home.HomeJarvisChatView.Choice
 import it.edilmilan.ge360.home.HomeJarvisChatView.Reply
-import java.time.LocalDate
 import java.util.Locale
 
 /**
  * Jarvis fa da segretaria: Milan parla con la dettatura di Android, lui segna nelle liste, prepara la checklist,
- * ricorda e chiede «hai preso?». Quello che non capisce lo passa a ULTRON, e la risposta torna qui a voce.
+ * ricorda e chiede «hai preso?». Quello che non capisce lo passa all'assistente sul server, e la risposta torna qui a voce.
  * Ascolta solo dopo un tocco.
  */
 class TalkActivity : BaseGeActivity() {
     private lateinit var chat: HomeJarvisChatView
     private lateinit var scroll: ScrollView
-    private lateinit var checklist: LinearLayout
+    private lateinit var checklist: ErrandChecklist
+    private val questions by lazy { JarvisAsk(applicationContext) }
     private val prefs by lazy { getSharedPreferences("ge360_talk", MODE_PRIVATE) }
     private val main = Handler(Looper.getMainLooper())
     private var voice: TextToSpeech? = null
@@ -37,8 +36,6 @@ class TalkActivity : BaseGeActivity() {
     private var waiting: String? = null
     /** Si legge ad alta voce solo la risposta a una domanda fatta a voce. */
     private var spoken = false
-    /** Le cose di cui Jarvis ha appena chiesto: «sì» e «non ancora» valgono per queste. */
-    @Volatile private var asked: List<Errands.Item> = emptyList()
     private var visible = false
     private var listenUntil = 0L
 
@@ -58,13 +55,14 @@ class TalkActivity : BaseGeActivity() {
             assistant = { id, text -> AssistantLink.send(app, id, text).also { sent -> if (sent) main.post { follow() } } }
             onReply = { reply -> show(reply) }
         }
-        checklist = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        checklist = ErrandChecklist(this, all = true)
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(gePageTitle("Segretaria", "Jarvis") { finish() })
+            addView(gePageTitle("La tua segretaria", "Jarvis") { finish() })
             addView(checklist)
             addView(chat)
-            addView(geSignatureText("Prova: «domani in via Roma portare la colla», «comprare pittura per via Giulia», «togli la scala da via Roma», «cosa devo portare in via Roma», «che scadenze ho».", GeType.BODY_SM))
+            addView(geSignatureText("Prova: «domani in via Roma portare la colla», «comprare pittura per via Giulia», «togli la scala da via Roma», «cosa devo portare in via Roma», «io e Marco giornata intera in via Roma», «che scadenze ho».", GeType.BODY_SM))
+            if (TalkWidget.canPlace(context)) addView(geSecondaryButton("Metti il tasto sulla schermata del telefono") { TalkWidget.place(context) })
         }
         scroll = ScrollView(this).apply { addView(body) }
         setContentView(geScreen().apply {
@@ -86,19 +84,23 @@ class TalkActivity : BaseGeActivity() {
         }
         closeOnDestroy { voice?.shutdown(); voice = null; voiceReady = false }
         if (savedInstanceState != null) return
+        opened(intent)
+    }
+
+    private fun opened(intent: Intent) {
         if (intent.getBooleanExtra(LISTEN, false)) listen()
         if (intent.getBooleanExtra(ASK, false)) ask()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra(ASK, false)) ask()
+        opened(intent)
     }
 
     override fun onResume() {
         super.onResume()
         visible = true
-        refresh()
+        checklist.refresh()
         news.run()
     }
 
@@ -115,63 +117,20 @@ class TalkActivity : BaseGeActivity() {
 
     // --- capire -------------------------------------------------------------------------------------------------------
 
-    /** In background. Prima la risposta alla sua domanda, poi gli ordini, poi le domande; il resto è per ULTRON. */
-    private fun understand(app: Context, text: String): Reply? {
-        val open = asked
-        if (open.isNotEmpty()) Errands.answer(text, open)?.let { return settle(app, it) }
-        return Secretary.handle(app, text) ?: TalkAnswers.question(text)?.let { Reply(TalkReader.answer(app, it)) }
-    }
+    /** In background. Prima la risposta alla sua domanda, poi gli ordini, poi le domande; il resto va all'assistente sul server. */
+    private fun understand(app: Context, text: String): Reply? =
+        questions.answer(text) ?: Secretary.handle(app, text) ?: TalkAnswers.question(text)?.let { Reply(TalkReader.answer(app, it)) }
 
-    private fun settle(app: Context, answer: Errands.Answer): Reply {
-        asked = emptyList()
-        // Una voce tolta nel frattempo non ferma le altre.
-        answer.done.forEach { runCatching { ErrandStore.setDone(app, it, true) } }
-        val next = if (answer.left.isEmpty()) null else ErrandStore.later(app, answer.left)
-        ErrandReminders.dismiss(app)
-        val day = when (next) { null -> ""; LocalDate.now().plusDays(1) -> "domani"; else -> "il " + next.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM", Locale.ITALIAN)) }
-        return Reply(Errands.said(answer, day))
-    }
-
-    /** «Hai preso…?», aperto dall'avviso. */
-    private fun ask() = geLoad(work = { ErrandStore.list(applicationContext) }) { result ->
-        val today = SiteDayStore.today()
-        val items = result.getOrNull().orEmpty()
-        val question = Errands.question(items, today) ?: return@geLoad
-        val open = Errands.open(items, today)
-        asked = open
+    /** Aperto dall'avviso: fa lui le domande, una alla volta. */
+    private fun ask() = geLoad(work = { questions.next() }) { result ->
+        val question = result.getOrNull() ?: return@geLoad
         spoken = true
-        chat.incoming(Reply(question, listOf(
-            Choice("Sì, tutto") { settle(applicationContext, Errands.Answer(open, emptyList())) },
-            Choice("Non ancora") { settle(applicationContext, Errands.Answer(emptyList(), open)) })))
+        chat.incoming(question)
     }
 
-    // --- checklist ----------------------------------------------------------------------------------------------------
+    // --- l'assistente sul server -------------------------------------------------------------------------------------------------------
 
-    private fun refresh() {
-        geLoad(work = { ErrandStore.list(applicationContext) }) { result ->
-        checklist.removeAllViews()
-        val items = result.getOrNull() ?: return@geLoad
-        val today = SiteDayStore.today()
-        val tomorrow = today.plusDays(1)
-        listOf("Oggi" to Errands.forDay(items, today, today), "Domani" to Errands.forDay(items, tomorrow, today),
-            "Più avanti" to items.filter { it.due?.isAfter(tomorrow) == true }.sortedBy { it.due }).filter { it.second.isNotEmpty() }.forEach { (title, rows) ->
-            checklist.addView(geSectionLabel("$title · ${rows.count { !it.done }}"))
-            rows.forEach { item ->
-                val what = when (item.kind) { Errands.Kind.BUY -> "da comprare"; Errands.Kind.BRING -> "da portare"; Errands.Kind.TODO -> "da fare" }
-                checklist.addView(geCheckRow(item.name, listOf(item.amount, what, item.site).filter { it.isNotEmpty() }.joinToString(" · "), item.done) {
-                    geLoad(work = { ErrandStore.setDone(applicationContext, item, !item.done) }) { saved ->
-                        saved.onFailure { toast(it.message ?: "Non salvato") }
-                        refresh()
-                    }
-                })
-            }
-        }
-        }
-    }
-
-    // --- ULTRON -------------------------------------------------------------------------------------------------------
-
-    /** Dopo una frase per ULTRON si guarda spesso per qualche minuto; poi solo quando si riapre. */
+    /** Dopo una frase per lui si guarda spesso per qualche minuto; poi solo quando si riapre. */
     private fun follow() {
         listenUntil = System.currentTimeMillis() + FOLLOW_MS
         main.removeCallbacks(news)
@@ -210,7 +169,7 @@ class TalkActivity : BaseGeActivity() {
     }
 
     private fun show(reply: String) {
-        refresh()
+        checklist.refresh()
         scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
         if (spoken && prefs.getBoolean(ALOUD, true)) if (voiceReady) speak(reply) else waiting = reply
         spoken = false

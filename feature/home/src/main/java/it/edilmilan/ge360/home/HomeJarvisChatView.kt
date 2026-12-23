@@ -100,7 +100,7 @@ class HomeJarvisChatView @JvmOverloads constructor(
                     addView(LinearLayout(context).apply {
                         orientation = VERTICAL
                         addView(TextView(context).apply {
-                            text = "JARVIS CHAT"
+                            text = "JARVIS"
                             textSize = 12f
                             letterSpacing = 0.08f
                             setTypeface(typeface, Typeface.BOLD)
@@ -115,7 +115,7 @@ class HomeJarvisChatView @JvmOverloads constructor(
                         })
                     }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                     addView(MaterialButton(context).apply {
-                        text = "APRI"
+                        text = "SERVER"
                         textSize = 12f
                         setOnClickListener {
                             context.startActivity(Intent(context, JarvisActivity::class.java))
@@ -184,7 +184,7 @@ class HomeJarvisChatView @JvmOverloads constructor(
         status.text = if (config.configured) {
             "● Backend configurato · stessa sessione di Jarvis. Cronologia locale anche di sessioni precedenti."
         } else {
-            "○ Backend non configurato · tocca APRI per configurarlo"
+            "○ Backend non configurato · tocca SERVER per configurarlo"
         }
     }
 
@@ -255,7 +255,7 @@ class HomeJarvisChatView @JvmOverloads constructor(
         }
         val config=settings.get(BridgeService.JARVIS)
         if(!config.configured) {
-            incoming(Reply("Questa non l'ho capita. Prova così: «cantiere via Roma portare la colla». Per il resto serve il server: collegalo da APRI.")); return
+            incoming(Reply("Questa non l'ho capita. Prova così: «cantiere via Roma portare la colla». Per il resto serve il server: collegalo da SERVER.")); return
         }
         val session=runCatching { JarvisSessionScope.session(context,config) }.getOrElse {
             status.text="Sessione non disponibile"; return
@@ -275,7 +275,7 @@ class HomeJarvisChatView @JvmOverloads constructor(
                     JarvisSessionScope.release()
                     if(!isAttachedToWindow || current!=generation) return@post
                     setBusy(false,if(handed.isSuccess) "● Consegnato, aspetto la risposta" else "○ Non consegnato")
-                    if(handed.isFailure) incoming(Reply("Il tuo assistente adesso non risponde. Riprova tra poco."))
+                    if(handed.isFailure) incoming(Reply("Il server adesso non risponde. Riprova tra poco."))
                 }
                 return@thread
             }

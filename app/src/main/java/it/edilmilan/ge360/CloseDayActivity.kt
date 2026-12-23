@@ -166,7 +166,6 @@ class CloseDayActivity : BaseGeActivity() {
     }
 
     private fun closed(data: JobsiteDayStore.Read, message: String) {
-        runCatching { CloseDayReminders.dismiss(applicationContext, data.live.site.id) }
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         finish()
     }

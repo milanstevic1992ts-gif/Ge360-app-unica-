@@ -61,7 +61,7 @@ internal object AssistantLink {
                 val (done, note) = runCatching { Secretary.fromAssistant(context, order.text) }.getOrElse { false to "Non eseguito: ${it.message ?: "errore"}" }
                 outcomes.put(order.id, JSONObject().put("done", done).put("note", note.take(300)))
                 check(prefs(context).edit().putString(DONE, outcomes.toString()).commit()) { "Esito non salvato" }
-                if (done) shown += Said(order.id, "ULTRON ha scritto in lista. $note")
+                if (done) shown += Said(order.id, "Ho segnato in lista. $note")
             }
             runCatching { JsonHttpClient().request(config(context), "/api/v1/assistant/orders/${order.id}", "POST", outcomes.getJSONObject(order.id)) }
         }

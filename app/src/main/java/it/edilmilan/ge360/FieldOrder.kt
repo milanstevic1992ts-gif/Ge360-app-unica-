@@ -292,6 +292,12 @@ internal object FieldOrder {
 
     // --- parole -------------------------------------------------------------------------------------------------------
 
+    fun keysOf(text: String): List<String> = keys(words(text))
+    fun numberOf(word: String): Int? = numbers[word]
+
+    /** Il cantiere nominato in una frase che non è un ordine, e niente altro. */
+    fun siteIn(spoken: String, sites: List<Site>): List<Site> = findSite(words(spoken), sites).found
+
     private fun set(text: String) = text.split(' ').filter { it.isNotBlank() }.toSet()
     private fun keys(all: List<Word>) = all.map { it.key }
 

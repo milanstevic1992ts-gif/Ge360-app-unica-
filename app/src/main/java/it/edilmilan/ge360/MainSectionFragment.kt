@@ -1,5 +1,7 @@
 package it.edilmilan.ge360
 
+import it.edilmilan.ge360.core.common.ui.geSearchChoice
+import it.edilmilan.ge360.jarvis.ProactiveAlertsActivity
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Typeface
@@ -431,12 +433,17 @@ class MainSectionFragment : Fragment() {
         sectionTitle("Sistema")
         toolGrid(
             Tool("Marketing", "Lead, KPI e SEO", MarketingActivity::class.java),
-            Tool("Jarvis / IA", "Assistente GE360", JarvisActivity::class.java),
-            Tool("Centro agenti", "Risultati e proposte da valutare", AgentInboxActivity::class.java),
-            Tool("Ultron", "Incarichi e risposte Dot", UltronConnectActivity::class.java),
+            Tool("Jarvis", "Parla, checklist e promemoria", TalkActivity::class.java),
             Tool("Backup", "Backup e ripristino", BackupActivity::class.java),
             Tool("Centro diagnostico", "Integrità dati, documenti e backup", DiagnosticsActivity::class.java)
         )
+        // Un solo Jarvis per tutti i giorni; il resto serve a chi mette a punto il sistema.
+        secondaryButton("Jarvis · strumenti avanzati") {
+            val host = requireActivity()
+            val screens = listOf("Collegamento al server e addestramento" to JarvisActivity::class.java, "Avvisi dal server" to ProactiveAlertsActivity::class.java,
+                "Proposte degli agenti" to AgentInboxActivity::class.java, "Dots Bridge" to UltronConnectActivity::class.java, "Briefing operativo" to JarvisOperationsActivity::class.java)
+            host.geSearchChoice("Strumenti avanzati", screens.map { it.first }) { startActivity(Intent(host, screens[it].second)) }
+        }
         secondaryButton("Centro conflitti Data Hub") {
             val app = requireContext().applicationContext
             DataHubSyncCoordinator.inspectConflicts(app) { result ->

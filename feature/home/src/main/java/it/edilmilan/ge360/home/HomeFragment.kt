@@ -38,7 +38,6 @@ import it.edilmilan.ge360.galleria.GalleryActivity
 import it.edilmilan.ge360.giornata.DailyStore
 import it.edilmilan.ge360.giornata.DailyWorkActivity
 import it.edilmilan.ge360.giornata.DailyReport
-import it.edilmilan.ge360.jarvis.JarvisActivity
 import it.edilmilan.ge360.marketing.MarketingActivity
 import it.edilmilan.ge360.messaggi.MessagesActivity
 import it.edilmilan.ge360.preventivi.EstimateRecord
@@ -1150,6 +1149,8 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
     }
 
     private fun openModule(id: String) {
+        // Un solo Jarvis: quello con cui si parla sta nel modulo principale.
+        if (id == "jarvis") return startActivity(Intent().setClassName(requireContext(), "it.edilmilan.ge360.TalkActivity"))
         val target = when (id) {
             "clienti" -> ClientsActivity::class.java
             "agenda" -> AgendaActivity::class.java
@@ -1165,7 +1166,6 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             "messaggi" -> MessagesActivity::class.java
             "fisco" -> FiscalActivity::class.java
             "marketing" -> MarketingActivity::class.java
-            "jarvis" -> JarvisActivity::class.java
             "backup" -> BackupActivity::class.java
             else -> null
         } ?: return

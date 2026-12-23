@@ -1,12 +1,6 @@
 package it.edilmilan.ge360
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import android.os.Build
-import androidx.core.app.NotificationCompat
 import it.edilmilan.ge360.attrezzi.ResourceKind
 import it.edilmilan.ge360.attrezzi.ResourceRequest
 import it.edilmilan.ge360.attrezzi.ToolsStore
@@ -29,8 +23,6 @@ import java.util.UUID
 internal object PhaseSuppliesStore {
     private const val PREFS = "ge360_phase_supplies"
     private const val KEY_PREPARED = "prepared"
-    private const val CHANNEL_ID = "phase_supplies"
-    private const val NOTIFICATION_BASE = 59_000
     private const val BULK_ORIGIN = "Preventivo accettato"
     private val closed = setOf(JobsiteStore.STATUS_ARCHIVED, JobsiteStore.STATUS_COMPLETED)
     private val accepted = setOf(EstimateStatuses.ACCEPTED, EstimateStatuses.IN_PROGRESS, EstimateStatuses.COMPLETED)
@@ -127,13 +119,10 @@ internal object PhaseSuppliesStore {
         }
     }
 
-    fun evening(context: Context) {
+    fun evening(context: Context): List<Pair<JobsiteRecord, List<String>>> {
         val app = context.applicationContext
-        val jobs = JobsiteStore(app).use { it.list() }.filter { it.status !in closed && it.ge360Id.isNotBlank() }
-        jobs.forEach { job ->
-            val lines = runCatching { prepare(app, job.ge360Id) }.getOrDefault(emptyList())
-            if (lines.isNotEmpty()) notify(app, job, lines)
-        }
+        return JobsiteStore(app).use { it.list() }.filter { it.status !in closed && it.ge360Id.isNotBlank() }
+            .map { job -> job to runCatching { prepare(app, job.ge360Id) }.getOrDefault(emptyList()) }.filter { it.second.isNotEmpty() }
     }
 
     fun setBought(context: Context, request: ResourceRequest, bought: Boolean) = ToolsStore(context).use { tools ->
@@ -141,26 +130,5 @@ internal object PhaseSuppliesStore {
         fresh.status = if (bought) "Comprato" else ResourceRequest.REQUESTED
         tools.saveRequest(fresh)
         SiteDayStore.bought(tools, fresh, bought)
-    }
-
-    private fun notify(app: Context, job: JobsiteRecord, lines: List<String>) {
-        if (!GreetingReminders.canNotify(app)) return
-        val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Materiali della prossima fase", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Pochi giorni prima di ogni fase: cosa comprare e cosa controllare"
-            })
-        val id = NOTIFICATION_BASE + (job.id % 1000).toInt()
-        val open = PendingIntent.getActivity(app, id, PhaseSuppliesActivity.launch(app, job.ge360Id)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        manager.notify(id, NotificationCompat.Builder(app, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_site_load)
-            .setContentTitle("Prossima fase · " + job.displayTitle())
-            .setContentText(lines.first())
-            .setStyle(NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")))
-            .setAutoCancel(true)
-            .setContentIntent(open)
-            .build())
     }
 }

@@ -30,6 +30,10 @@ internal object ServerReports {
         return Loaded(saved, prefs.getLong("$path#at", 0L), true)
     }
 
+    /** L'ultima copia sul telefono, senza chiamare il server. */
+    fun saved(context: Context, path: String): JSONObject? = context.getSharedPreferences("ge360_server_reports", Context.MODE_PRIVATE)
+        .getString(path, null)?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() }
+
     /** Le modifiche vanno solo al server: senza conferma non si finge di averle salvate. */
     fun put(context: Context, path: String, body: JSONObject) {
         call { JsonHttpClient().request(config(context), path, "PUT", body) }

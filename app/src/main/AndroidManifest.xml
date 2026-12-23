@@ -63,8 +63,9 @@
         <activity android:name=".CrewStatsActivity" android:exported="false" />
         <activity android:name=".ObligationsActivity" android:exported="false" />
         <activity android:name=".SiteDayPhaseActivity" android:exported="false" />
+        <!-- I due messaggi di Jarvis: 6:45 e 18:00. -->
         <receiver
-            android:name=".SiteLoadReminderReceiver"
+            android:name=".JarvisDayReceiver"
             android:enabled="true"
             android:exported="false">
             <intent-filter>
@@ -74,31 +75,17 @@
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
-        <receiver
-            android:name=".CloseDayReminderReceiver"
-            android:enabled="true"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                <action android:name="android.intent.action.TIME_SET" />
-                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
-            </intent-filter>
+        <!-- Il tasto per parlare: sulla schermata del telefono e nella tendina. -->
+        <receiver android:name=".TalkWidget" android:exported="false" android:label="Parla con Jarvis">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/talk_widget" />
         </receiver>
-        <!-- Jarvis segretaria: checklist la mattina, domanda alle 17:30. -->
-        <receiver
-            android:name=".ErrandReceiver"
-            android:enabled="true"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                <action android:name="android.intent.action.TIME_SET" />
-                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
-            </intent-filter>
-        </receiver>
+        <service android:name=".TalkTile" android:exported="true" android:icon="@drawable/ic_jarvis_mic" android:label="Jarvis"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
         <activity android:name=".DailyReportEngineActivity" android:exported="false" />
-        <activity android:name=".TalkActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" />
+        <activity android:name=".TalkActivity" android:exported="false" android:launchMode="singleTop" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" />
         <activity android:name=".JarvisOperationsActivity" android:exported="false" />
         <activity android:name=".AgentInboxActivity" android:exported="false" />
         <activity android:name=".UltronConnectActivity" android:exported="false" />
